@@ -19,14 +19,6 @@ try:
 except ImportError:
     HAS_PANDERA = False
 
-# --- Phase 1.1: Rust Integration ---
-try:
-    import dmarket_parser_rs
-    HAS_RUST_PARSER = True
-except ImportError:
-    HAS_RUST_PARSER = False
-# -----------------------------------
-
 logger = structlog.get_logger("DmarketValidator")
 
 class DmarketSkinSchema:
@@ -47,7 +39,7 @@ if HAS_PANDERA:
 
 def parse_aggregated_prices(raw_json: str) -> list[dict[str, Any]]:
     """
-    Parse DMarket aggregated-prices response using Rust or Python fallback.
+    Parse DMarket aggregated-prices response (Python; orjson when available).
 
     Input: JSON from POST /marketplace-api/v1/aggregated-prices
     Response format: {"aggregatedPrices": [{title, orderBestPrice, offerBestPrice, ...}, ...]}
@@ -55,16 +47,8 @@ def parse_aggregated_prices(raw_json: str) -> list[dict[str, Any]]:
 
     Returns: [{title, best_ask, best_bid, ask_count, bid_count}, ...]
 
-    Speed: 5-10x faster with Rust (serde + direct PyList construction).
     """
-    # UNUSED IN PRODUCTION: market.py never calls this Rust path — see docs/MEMORY.md 'Dead Code Investigation' (2026-08-26). Kept as tested groundwork, not wired into runtime. Do not assume this executes.
-    if HAS_RUST_PARSER:
-        try:
-            return list(dmarket_parser_rs.parse_aggregated_prices_rs(raw_json))
-        except Exception as e:
-            logger.warning(f"Rust Aggregated Prices parser failed: {e}", exc_info=True)
-
-    # Python fallback
+    # Python parser
     result: list[dict[str, Any]] = []
     try:
         data = _loads(raw_json)
@@ -113,7 +97,7 @@ def parse_aggregated_prices(raw_json: str) -> list[dict[str, Any]]:
 def parse_aggregated_prices_from_dict(data: dict) -> list[dict[str, Any]]:
     """
     Parse aggregated-prices from an already-deserialized Python dict.
-    Falls back to Python parsing (no Rust re-serialization overhead).
+    Python parsing of an already-decoded dict (no JSON re-serialization).
     """
     result: list[dict[str, Any]] = []
     try:

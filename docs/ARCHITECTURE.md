@@ -177,7 +177,7 @@ src/
 │   ├── market_csgo_oracle.py      # Market.CSGO oracle
 │   ├── csfloat_oracle.py          # CSFloat oracle
 │   ├── candle_builder.py          # OHLCV candle construction
-│   └── dmarket_parser.py          # Response parsing (Rust/Python)
+│   └── dmarket_parser.py          # Response parsing (Python)
 │
 ├── risk/                          # Risk management (14 modules)
 │   ├── risk_manager.py            # Central risk orchestrator
@@ -229,7 +229,7 @@ src/
 
 ```mermaid
 flowchart TD
-    API[DMarket API] -->|Raw JSON| Parser[dmarket_parser_rs (Rust FFI)]
+    API[DMarket API] -->|Raw JSON| Parser[dmarket_parser.py (Python)]
     Parser -->|Parsed Data| AggDict[aggregated_prices dict]
     AggDict -->|Prices| Filter[filter.py]
     
@@ -251,7 +251,7 @@ flowchart TD
 | Module | Purpose | Key Data Handled (Reads/Writes) |
 |---|---|---|
 | **DMarket API** | External marketplace endpoints | JSON responses containing `best_bid` / `best_ask` |
-| **dmarket_parser_rs** | Fast JSON parsing (Rust) | Reads raw JSON, writes Rust structs -> Python dicts (`best_bid`, `best_ask`) |
+| **dmarket_parser.py** | JSON parsing (Python) | Reads raw JSON/dict, outputs Python dicts (`best_bid`, `best_ask`) |
 | **aggregated_prices** | In-memory cache | Holds current parsed prices (`best_bid`, `best_ask`) |
 | **filter.py** | Pre-trade filtering | Reads `best_bid`/`best_ask`, filters via `has_intra_spread`, `velocity gate` |
 | **demand_strategy.py** | OBI/OFI logic & selection | Reads filtered prices, outputs target items to snipe |
@@ -261,15 +261,10 @@ flowchart TD
 | **price_history/core.py**| Persistence layer | Writes successful trades and analytics to DB |
 
 ### Technical Boundaries & Crossings
-- **Rust → Python**: `dmarket_parser_rs` via PyO3. JSON strings are parsed in Rust, outputting Python dictionaries (`best_bid` / `best_ask` types cross here).
 - **Network (sync/async) → Application**: `DMarket API` interactions are wrapped via HTTP clients returning payloads that enter the synchronous or asynchronous processing pipeline.
 - **Memory → DB**: `cycle_orchestrator.py` hands off results to `price_history/core.py`, moving data from transient memory (dict lists) to persistent SQLite storage.
 
 ## Known & Fixed Bugs (Historical Record)
-
-### `src/rust_core` (Parser)
-- **[P0] Bid/Ask Inversion**: `best_bid` and `best_ask` were inverted during parsing, causing catastrophic strategy failures. (Fixed)
-- **[P1] $0.00 on Parse Failure**: Missing/malformed price data caused parser to return `$0.00` via `unwrap_or(0.0)` anti-pattern. (Open/Systemic Issue)
 
 ### `src/core/target_sniping` (Execution)
 - **Tracking by Title (72e25da)**: Purchases were tracked by `title` instead of `offerId`. Batch failures with identical titles recorded false successes. Fixed by using unique `offerId`.

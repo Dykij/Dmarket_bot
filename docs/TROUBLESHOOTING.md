@@ -14,7 +14,6 @@
 - [DMarket API](#dmarket-api)
 - [База данных](#база-данных-и-миграции)
 - [v14.4 Balance-Aware](#v144-balance-aware-специфичные-ошибки)
-- [Rust модуль](#rust-модуль)
 - [Исправленные баги](#исправленные-баги)
 
 ---
@@ -53,17 +52,8 @@ deploy:
 
 ### Docker build fails on ARM64 (Raspberry Pi)
 ```bash
-# Проверьте, что Dockerfile multi-stage компилирует Rust
-# Rust работает на ARM64 — dmarket_parser_rs должен собраться
-# Если Rust сборка падает — бот запустится в Python fallback режиме
+# Проверьте архитектуру базового образа и доступность piwheels / wheels для зависимостей
 ```
-
-### Rust module failed to compile in Docker
-Бот автоматически использует Python fallback. Лог покажет:
-```
-WARNING: Rust Signer not found, using Python (pynacl) fallback.
-```
-Это не критично — все функции работают, просто медленнее.
 
 ---
 
@@ -72,14 +62,6 @@ WARNING: Rust Signer not found, using Python (pynacl) fallback.
 ### Ошибка: ModuleNotFoundError
 ```bash
 pip install -r requirements.txt
-# Rust модуль опционален. Его отсутствие — не ошибка.
-```
-
-### Ошибка: Rust toolchain not found (при maturin develop)
-```bash
-# Установить Rust:
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-# Или пропустить — бот работает с Python fallback
 ```
 
 ### Ошибка: Database connection failed
@@ -181,26 +163,6 @@ chmod 600 data/*.db
 
 ### Sandbox: "Affordable: X | Missed: Y"
 Это нормальный вывод симуляции. Missed — предметы, которые бот мог бы купить при большем балансе.
-
----
-
-## Rust модуль
-
-### Rust module not found
-```bash
-cd src/rust_core && maturin develop --release
-```
-Или просто используйте Python fallback (не требует Rust).
-
-### Rust parse error (aggregated-prices)
-```
-WARNING: Rust Aggregated Prices parser failed, falling back to Python
-```
-Не критично. Python работает корректно.
-
-### dmarket_parser_rs ImportError
-**Причина:** `.so` файл не собран под вашу архитектуру.
-**Решение:** `maturin develop --release` соберёт под текущую платформу.
 
 ---
 

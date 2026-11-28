@@ -17,7 +17,7 @@
 
 ## 📋 Предварительные требования
 
-- ✅ Docker 20.10+ **или** Python 3.13+ + Rust toolchain
+- ✅ Docker 20.10+ **или** Python 3.13+
 - ✅ Telegram Bot Token ([@BotFather](https://t.me/BotFather))
 - ✅ DMarket API Keys ([DMarket Profile](https://dmarket.com/profile/api))
 - ✅ Free oracles (Market.CSGO + Waxpeer + CSFloat + Steam — no API key needed)
@@ -53,12 +53,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Rust модуль (опционально — есть Python fallback)
-cd src/rust_core
-maturin develop --release
-cd ../..
-
-# 4. Конфигурация
+# 3. Конфигурация
 cp .env.example .env
 # Заполните ключи
 

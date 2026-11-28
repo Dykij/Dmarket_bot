@@ -5,7 +5,6 @@
 ### Order Book Imbalance (OBI) Trading Bot for DMarket Marketplace
 
 ![Python](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.96-000000?logo=rust&logoColor=white)
 ![Strategy](https://img.shields.io/badge/Strategy-OBI%20Demand-44CC11)
 ![Version](https://img.shields.io/badge/Version-17.11-purple)
 
@@ -44,14 +43,14 @@ DMarket Quantitative Engine — это автономный торговый б�
 | **Peak Avoidance** | Медианная оценка + проверка тренда (не покупать на пике) |
 | **30+ алгоритмов** | GARCH, HMM, OU, Hawkes, Bollinger, DEMA, MACD, Hurst, VPIN |
 | **21 microstructure фильтров** | OBI, OFI, VWAP, VPIN, CVD, Queue Imbalance, Hawkes |
-| **Rust Core** | Ed25519 подпись через PyO3 (zero-copy) |
+| **Ed25519 подпись** | Подпись запросов через PyNaCl Ed25519 |
 
 ### Стек технологий
 
 | Компонент | Технология |
 |-----------|-----------|
 | Язык | Python 3.13+ |
-| Подпись | Rust (PyO3) + Ed25519 |
+| Подпись | PyNaCl + Ed25519 |
 | БД | SQLite (WAL mode) |
 | API | DMarket REST API v2 |
 | Логирование | structlog |
@@ -112,7 +111,6 @@ DMarket Quantitative Engine — это автономный торговый б�
 ### Требования
 
 - Python 3.13+
-- Rust (для компиляции PyO3 модуля)
 - DMarket API ключи
 
 ### Установка
@@ -128,9 +126,6 @@ source .venv/bin/activate
 
 # Установить зависимости
 pip install -r requirements.txt
-
-# Собрать Rust модуль
-cd rust_core && maturin develop --release && cd ..
 ```
 
 ### Настройка

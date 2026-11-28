@@ -1,7 +1,7 @@
 # AGENTS.md - Cross-Instrument Truth
 
 ## Stack & Architecture
-- **Language Stack:** Python (venv located in `.venv/`), Rust (located in `src/rust_core` integrated via PyO3).
+- **Language Stack:** Python (venv located in `.venv/`).
 - **Core Integration:** DMarket API is the sole trading platform.
 - **Architectural Borders:** 
   - `main` branch is strictly for the infra-perimeter.
@@ -11,7 +11,6 @@
 ## Execution Commands
 - **Tests:** `pytest tests/` (весь набор долгий); точечно: `pytest tests/<каталог или файл>`
 - **Linters:** Use `ruff` and `basedpyright`.
-- **Rust Build:** Compile the Rust extension via `maturin develop`.
 
 ## Permanent Constraints & Rules
 - Do NOT remove `DRY_RUN` without explicit confirmation.

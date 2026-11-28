@@ -110,8 +110,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-**Важно**: Dockerfile автоматически компилирует Rust-модуль под ARM64. 
-Python wheels с ARM64-поддержкой есть для всех зависимостей (через piwheels).
+**Важно**: Для всех зависимостей есть Python wheels с ARM64-поддержкой (через piwheels). Подпись и парсинг выполняются на Python (PyNaCl / orjson).
 
 ---
 
@@ -132,7 +131,6 @@ Python wheels с ARM64-поддержкой есть для всех завис�
 ### Требования
 
 - Python 3.13+ (или 3.11+)
-- Rust toolchain (только для `maturin`)
 - Linux (Debian/Ubuntu recommended)
 
 ### Установка
@@ -141,16 +139,12 @@ Python wheels с ARM64-поддержкой есть для всех завис�
 # Системные зависимости (Debian/Ubuntu)
 sudo apt install build-essential curl pkg-config libssl-dev
 
-# Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
 # Проект
 git clone https://github.com/Dykij/Dmarket_bot.git
 cd Dmarket_bot
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cd src/rust_core && maturin develop --release && cd ../..
 
 # Конфигурация
 cp .env.example .env

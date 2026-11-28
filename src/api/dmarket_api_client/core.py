@@ -183,18 +183,6 @@ class DMarketAPIClient(  # type: ignore[misc]
         self._signing_key = None
         is_sandbox = Config.DRY_RUN
 
-        # Performance: Check for Rust core (v7.8)
-        self._has_rust_signer = False
-        self._rust_signer: Any = None
-        try:
-            import dmarket_parser_rs as rust_core
-
-            self._has_rust_signer = True
-            self._rust_signer = rust_core.generate_signature_rs
-            logger.info("🚀 High-performance Rust signer active.")
-        except ImportError:
-            logger.warning("Rust Signer not found, using Python (pynacl) fallback.")
-
         # v16.4: Use local variable for raw secret to prevent traceback leakage.
         # If any exception occurs during key derivation, structlog's exc_info=True
         # captures frame locals — a local variable is del'd before the frame exits,
@@ -223,24 +211,23 @@ class DMarketAPIClient(  # type: ignore[misc]
         self.secret_key = "VAULT_REDACTED"
         self._vault_redacted = True
 
-        # Python Fallback Initialization
-        if not self._has_rust_signer:
-            try:
-                if self._encrypted_secret and len(self._encrypted_secret) > 128:
-                    clean_secret = self._decrypt_secret()
-                    if clean_secret:
-                        self._signing_key = SigningKey(bytes.fromhex(clean_secret))
-                        self._secure_zero(clean_secret)
-                if not self._signing_key and not is_sandbox:
-                    logger.error("DMarket Secret Key is invalid or missing in Production!")
-                elif not self._signing_key:
-                    self._signing_key = SigningKey(bytes.fromhex("0" * 64))
-            except Exception as e:
-                if not is_sandbox:
-                    logger.error(f"Failed to initialize Ed25519 key: {e}", exc_info=True)
-                else:
-                    logger.debug(f"Skipping key initialization in Sandbox: {e}")
-                    self._signing_key = SigningKey(bytes.fromhex("0" * 64))
+        # Python (PyNaCl) Signing Key Initialization
+        try:
+            if self._encrypted_secret and len(self._encrypted_secret) > 128:
+                clean_secret = self._decrypt_secret()
+                if clean_secret:
+                    self._signing_key = SigningKey(bytes.fromhex(clean_secret))
+                    self._secure_zero(clean_secret)
+            if not self._signing_key and not is_sandbox:
+                logger.error("DMarket Secret Key is invalid or missing in Production!")
+            elif not self._signing_key:
+                self._signing_key = SigningKey(bytes.fromhex("0" * 64))
+        except Exception as e:
+            if not is_sandbox:
+                logger.error(f"Failed to initialize Ed25519 key: {e}", exc_info=True)
+            else:
+                logger.debug(f"Skipping key initialization in Sandbox: {e}")
+                self._signing_key = SigningKey(bytes.fromhex("0" * 64))
 
         # Fee Cache (v7.7)
         self._fee_cache: dict[str, dict[str, Any]] = {}
@@ -367,18 +354,9 @@ class DMarketAPIClient(  # type: ignore[misc]
                 "Check VAULT_ENCRYPTION_KEY and encrypted_secret. Cannot sign requests."
             )
 
-        # Try Rust first (microsecond precision)
-        if self._has_rust_signer and raw_secret:
-            try:
-                result = self._rust_signer(method, api_path, body, timestamp, raw_secret)
-                self._secure_zero(raw_secret)
-                return result
-            except Exception as e:
-                logger.warning(f"Rust signer failed, falling back to Python: {e}", exc_info=True)
-
-        # Python Fallback
+        # Python (PyNaCl) Ed25519 signature
         if self._signing_key is not None:
-            signature_prefix = f"{method.upper()}{api_path}{body}{timestamp}"
+            signature_prefix = f"{method.upper()}{api_path}{body}{timestamp}"  # rs2:sign-msg
             signed_message = self._signing_key.sign(signature_prefix.encode("utf-8"))
             result = signed_message.signature.hex()
             self._secure_zero(raw_secret)

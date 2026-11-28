@@ -22,7 +22,6 @@ This project and everyone participating in it is governed by our Code of Conduct
 ### Prerequisites
 
 - Python 3.13+ (3.11+ with minor adjustments)
-- Rust toolchain (for `maturin` — optional, Python fallback available)
 - Git
 - Docker 20.10+ (optional, for containerized development)
 
@@ -44,9 +43,6 @@ source .venv/bin/activate
 
 # Install dependencies
 pip install -r requirements.txt
-
-# Build Rust module (optional — Python fallback if skipped)
-cd src/rust_core && maturin develop --release && cd ../..
 
 # Pre-commit hooks
 pre-commit install

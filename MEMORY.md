@@ -39,10 +39,10 @@ best_bid > best_ask × (1 + FEE_RATE + WITHDRAWAL_FEE + MIN_MARGIN)
 - `FEE_RATE=0.05` (realistic for CS2)
 
 ### Technical Stack
-- **Languages**: Python 3.13+ (Asyncio, aiohttp, NumPy), Rust (PyO3, serde, ed25519-dalek).
+- **Languages**: Python 3.13+ (Asyncio, aiohttp, NumPy).
 - **Storage**: SQLite (WAL mode, dual DB — OLTP state + OLAP history).
 - **Deployment**: Docker multi-stage (x86_64 + ARM64), docker-compose with volumes.
-- **Security**: Fernet vault (fixed in v14.9), Rust Ed25519 signing, log redaction.
+- **Security**: Fernet vault (fixed in v14.9), PyNaCl Ed25519 signing, log redaction.
 
 ### v14.4 Balance-Aware Trading (8 Features)
 

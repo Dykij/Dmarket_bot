@@ -1,13 +1,12 @@
 # ============================================================================
 # DMarket Quantitative Engine — Production Dockerfile (v15.5)
-# Multi-stage build: compiles Rust module, keeps final image ~250 MB.
+# Multi-stage build: keeps final image slim.
 # Works on x86_64, aarch64 (Raspberry Pi 4/5), and ARM64 mini-PCs.
 #
 # v15.5 improvements:
-#   - BuildKit cache mounts for pip + cargo (2-5 min faster rebuilds)
+#   - BuildKit cache mounts for pip (faster rebuilds)
 #   - STOPSIGNAL SIGTERM for graceful trading bot shutdown
 #   - Deeper health check (DB + API + last cycle)
-#   - LTO + strip for smaller Rust binary
 # ============================================================================
 
 # syntax=docker/dockerfile:1
@@ -20,7 +19,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# System deps: build tools for Python C-extensions + Rust
+# System deps: build tools for Python C-extensions
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
@@ -28,10 +27,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     libssl-dev \
     && rm -rf /var/lib/apt/lists/*
-
-# Install Rust toolchain (required for dmarket_parser_rs)
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
-ENV PATH="/root/.cargo/bin:${PATH}"
 
 WORKDIR /app
 
@@ -42,17 +37,6 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --upgrade pip setuptools wheel \
     && pip install -r requirements.txt
 
-# Copy Rust crate source and build
-# v15.5: BuildKit cache mounts for cargo registry + build target
-COPY src/rust_core/ src/rust_core/
-WORKDIR /app/src/rust_core
-RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/root/.cargo/git \
-    --mount=type=cache,target=/app/src/rust_core/target \
-    maturin build --release \
-    && pip install --no-deps target/wheels/*.whl
-
-WORKDIR /app
 COPY src/ src/
 COPY pyproject.toml .
 
@@ -76,12 +60,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /usr/local/lib/python3.13/site-packages/ /usr/local/lib/python3.13/site-packages/
 COPY --from=builder /usr/local/bin/ /usr/local/bin/
 
-# Copy application source (skip rust_core — .so already in site-packages)
+# Copy application source
 WORKDIR /app
 COPY --from=builder /app/src/ /app/src/
 COPY --from=builder /app/pyproject.toml /app/
-# Clean up Rust build artifacts if they leaked through
-RUN rm -rf /app/src/rust_core/target/ 2>/dev/null || true
 
 # Create non-root user
 RUN groupadd --gid 1000 bot \

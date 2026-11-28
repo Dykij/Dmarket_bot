@@ -25,15 +25,13 @@ class _OffersClient(_OffersMixin):
         return {}
 
 
-def test_parse_aggregated_prices_bid_cents_to_usd(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.api.dmarket_parser.HAS_RUST_PARSER", False)
+def test_parse_aggregated_prices_bid_cents_to_usd() -> None:
     raw = '{"aggregatedPrices": [{"title": "T", "orderBestPrice": {"Amount": "1550"}}]}'
     res = parse_aggregated_prices(raw)
     assert res[0]["best_bid"] == 15.5
 
 
-def test_parse_aggregated_prices_ask_cents_to_usd(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.api.dmarket_parser.HAS_RUST_PARSER", False)
+def test_parse_aggregated_prices_ask_cents_to_usd() -> None:
     raw = '{"aggregatedPrices": [{"title": "T", "offerBestPrice": {"Amount": "2575"}}]}'
     res = parse_aggregated_prices(raw)
     assert res[0]["best_ask"] == 25.75
