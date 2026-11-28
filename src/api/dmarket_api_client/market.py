@@ -56,7 +56,7 @@ class _MarketMixin:
         Batch fetch of best_bid + best_ask + count for up to 100 items per request.
         Returns: {title: {"best_ask": float, "best_bid": float, "ask_count": int, "bid_count": int}}
 
-        Uses Rust parser (5-10x faster) when available, falls back to Python.
+        Parses via parse_aggregated_prices_from_dict (Python).
         """
         from src.api.dmarket_parser import parse_aggregated_prices_from_dict
 

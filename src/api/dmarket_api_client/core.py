@@ -194,7 +194,7 @@ class DMarketAPIClient(  # type: ignore[misc]
             try:  # noqa: SIM105
                 self._signing_key = SigningKey(bytes.fromhex(_raw_key[:64]))
             except Exception:
-                pass  # Rust is primary, Python is just backup
+                pass
 
             # Encrypt using the VaultProvider's Fernet (if available)
             try:
@@ -339,7 +339,7 @@ class DMarketAPIClient(  # type: ignore[misc]
     def _generate_signature(
         self, method: str, api_path: str, body: str, timestamp: str
     ) -> str:
-        """API v2 Ed25519 signature scheme. (Rust or NaCl bindings).
+        """API v2 Ed25519 signature scheme (PyNaCl).
         
         v12.9: Decrypts the stored encrypted key on-the-fly, signs, then
         zeros the plaintext key immediately. This prevents the raw secret
