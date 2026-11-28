@@ -147,7 +147,7 @@ class DMarketAPIClient(  # type: ignore[misc]
         "/marketplace-api/v2/offers": 10,           # 10 RPS (v2 marketplace)
         # F10: removed dead endpoint /exchange/v1/market/items (never called)
         "/marketplace-api/v1/aggregated-prices": 10, # 10 RPS
-        "/marketplace-api/v1/low-fee-items": 6,    # 6 RPS
+        "/exchange/v1/customized-fees": 6,         # 6 RPS
         "/trade-aggregator/v1/last-sales": 6,      # 6 RPS
         "/marketplace-api/v1/fee": 110,            # 110 RPS
     }

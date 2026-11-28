@@ -191,6 +191,40 @@ class _MarketMixin:
             logger.debug(f"Low-fee items fetch failed: {e}")
             return []
 
+    async def get_customized_fees_all(
+        self,
+        game_id: str,
+        page_limit: int = 20,
+        max_pages: int = 100,
+    ) -> dict[str, Any]:
+        """Fetch all pages of GET /exchange/v1/customized-fees using offset pagination."""
+        if page_limit <= 0 or max_pages <= 0:
+            return {"defaultFee": {}, "reducedFees": []}
+
+        default_fee: dict[str, Any] = {}
+        all_reduced: list[dict[str, Any]] = []
+        offset = 0
+
+        for _ in range(max_pages):
+            res = await self.make_request(
+                "GET",
+                "/exchange/v1/customized-fees",
+                params={"gameId": game_id, "limit": page_limit, "offset": offset},
+            )
+            if not isinstance(res, dict):
+                break
+            if not default_fee and isinstance(res.get("defaultFee"), dict):
+                default_fee = res["defaultFee"]
+            page_items = res.get("reducedFees") or []
+            if not page_items:
+                break
+            all_reduced.extend(page_items)
+            if len(page_items) < page_limit:
+                break
+            offset += page_limit  # f12:page-offset
+
+        return {"defaultFee": default_fee, "reducedFees": all_reduced}
+
     # --- v17.10: Targets by Title (demand signal) ---
     async def get_targets_by_title(
         self, game_id: str, title: str

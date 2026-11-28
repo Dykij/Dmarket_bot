@@ -1,0 +1,22 @@
+{
+  "defaultFee": {
+    "minAmount": 1,
+    "fraction": "0.1"
+  },
+  "reducedFees": [
+    {
+      "title": "Fictional Rifle | Alpha (Field-Tested)",
+      "fraction": "0.02",
+      "minPrice": 0,
+      "maxPrice": 50000,
+      "expiresAt": 1796155200
+    },
+    {
+      "title": "Fictional Pistol | Beta (Minimal Wear)",
+      "fraction": "0.03",
+      "minPrice": 100,
+      "maxPrice": 10000,
+      "expiresAt": 1796155200
+    }
+  ]
+}

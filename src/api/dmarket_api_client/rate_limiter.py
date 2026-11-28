@@ -91,7 +91,7 @@ class EndpointRateLimiter:
         "/marketplace-api/v2/offers": 10.0,           # v2 marketplace listing
         # F10: removed dead endpoint /exchange/v1/market/items (never called)
         "/marketplace-api/v1/aggregated-prices": 10.0,
-        "/marketplace-api/v1/low-fee-items": 6.0,
+        "/exchange/v1/customized-fees": 6.0,
         "/trade-aggregator/v1/last-sales": 6.0,
         "/marketplace-api/v1/fee": 110.0,
 
