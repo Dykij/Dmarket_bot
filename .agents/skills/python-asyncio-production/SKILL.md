@@ -1,7 +1,7 @@
 ---
 name: python-asyncio-production
 description: >
-  Production-grade asyncio patterns for Python 3.11+. Use when writing, reviewing, or debugging async code.
+  Production-grade asyncio patterns for Python 3.13+/3.14 (TaskGroup/timeout features require 3.11+). Use when writing, reviewing, or debugging async code.
   Trigger keywords: "asyncio bug", "event loop blocked", "task was destroyed", "gather vs TaskGroup", "cancellation handling", "async deadlock", "coroutine was never awaited".
   Covers TaskGroup, cancellation, timeouts, backpressure, ExceptionGroups, singleton init, pytest-asyncio.
 ---
@@ -12,7 +12,7 @@ description: >
 - Writing/reviewing `async def` functions, background workers, or WebSocket handlers
 - Designing task fan-out/fan-in with `asyncio.TaskGroup`
 - Adding timeouts to network calls (DMarket API, WebSocket)
-- Initializing shared singletons (DB pools, Rust FFI bindings)
+- Initializing shared singletons (DB connections, API clients)
 - Debugging hangs, leaked tasks, or silent exception swallowing
 - Writing pytest-asyncio tests for concurrent trading loops
 
@@ -56,15 +56,17 @@ async def shutdown(task_registry: dict[str, asyncio.Task]):
     await asyncio.gather(*task_registry.values(), return_exceptions=True)
 ```
 
-### Singleton Init (DB Pool)
-```python
-_db_pool: asyncpg.Pool | None = None
+### Singleton Init (PriceHistoryDB / sqlite3)
+> Примечание: в проекте используется `sqlite3` + `ThreadPoolExecutor` (`src/db/price_history/core.py:54`), а не `asyncpg.Pool`.
 
-async def get_db_pool() -> asyncpg.Pool:
-    global _db_pool
-    if _db_pool is None:
-        _db_pool = await asyncpg.create_pool(dsn=DB_DSN, min_size=2, max_size=10)
-    return _db_pool
+```python
+_db: PriceHistoryDB | None = None
+
+def get_price_db() -> PriceHistoryDB:
+    global _db
+    if _db is None:
+        _db = PriceHistoryDB()
+    return _db
 ```
 
 ### Bounded Queue for Backpressure

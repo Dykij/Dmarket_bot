@@ -15,17 +15,15 @@ description: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442
 
 ## Реализация (algo_pack)
 
-Калибровка коинтеграции (Cointegration Calibration) в боте:
+> **Ранее:** `src/analysis/algo_pack/pair_trading.py` → перенесён в `src/_archived/pair_trading.py` (`PairTradingEstimator`) без использования в рабочем контуре в `1055ff9` (2026-08-02).
+
+Архивный паттерн калибровки (в рабочем `src/analysis/algo_pack/` отсутствует):
 
 ```python
-from src.analysis.algo_pack import PairTrading, calibrate
+from src._archived.pair_trading import PairTradingEstimator
 
-# Проверка, образуют ли два предмета коинтегрированную пару
-# Если returns_a и returns_b высоко коррелируют, но не коинтегрированы -> false
-params = pair_trading.calibrate(returns_ak47_fn, returns_ak47_mw)
-
-if params.is_cointegrated:
-    print(f"Пара торгуема, Z-score спреда: {params.current_z_score}")
+estimator = PairTradingEstimator()
+# params = estimator.calibrate(returns_ak47_fn, returns_ak47_mw)
 ```
 
 ## Интеграция

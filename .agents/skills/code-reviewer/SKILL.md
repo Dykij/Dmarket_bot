@@ -67,7 +67,7 @@ STEP 4: Revise — remove unverified claims
 If the review request involves a large feature, a refactor across many files, or a deep audit of a whole subsystem, do **not** try to review everything in one monolithic pass. Instead:
 
 1. **Decompose** the review into focused sub-reviews, for example:
-   - API/oracle layer review
+   - API layer review
    - Trading strategy logic review
    - Risk-management layer review
    - Data/analytics layer review

@@ -180,6 +180,8 @@ Don't share `asyncio.Lock` across event loops; each loop has its own.
 
 ## DMarket Bot Specific
 
+> Стек проекта: Python 3.14 (`.venv`), Docker `python:3.13-slim`; БД — `sqlite3` (`PriceHistoryDB`, `asyncpg`/`psycopg2` не используются).
+
 ### Trading loop blocking
 ```python
 # BAD — blocks event loop

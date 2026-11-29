@@ -303,7 +303,7 @@ Check for:
 - Circuit breaker: consecutive failures triggering halt?
 - Idempotency: are duplicate orders being created?
 - Retry logic: exponential backoff working correctly?
-- Stale data: how old is the oracle cache?
+- Stale data: how old is the DMarket `price_db` / `aggregated-prices` cache?
 
 For each finding:
 - Severity: CRITICAL / WARNING / PRE_EXISTING / INFO
@@ -404,23 +404,21 @@ For each finding:
 Write findings to: /tmp/opencode-trading-xref/inventory_mgmt.json
 ```
 
-### Agent 8: Oracle & Data Quality
-**Focus:** MultiSourceOracle health, data freshness, price accuracy.
+### Agent 8: DMarket Data Quality
+**Focus:** DMarket API (`aggregated-prices`, `v2/offers`, `last-sales`) data freshness and `price_db` accuracy. (Ранее: `oracle` → внешние оракулы удалены без замены в `2b8dcc0`, 2026-08-05.)
 
 ```
-You are a data quality agent. Analyze ONLY oracle/data quality.
+You are a data quality agent. Analyze ONLY DMarket market/price_db data quality.
 
 Market context: {market_context}
 Research context: {research_context}
 
-Cross-reference: If research_context shows oracle issues → verify our fallback logic.
+Cross-reference: If research_context shows DMarket API data issues → verify our fallback logic.
 
 Check for:
-- Oracle connection: are all sources responding?
-- Data freshness: how old is the latest price data?
-- Price accuracy: do oracle prices match DMarket prices?
-- Source diversity: are we relying on single source?
-- Cache hit rate: is oracle cache effective?
+- DMarket data endpoints: are aggregated-prices, v2/offers, last-sales responding?
+- Data freshness: how old is the latest price data in price_db?
+- Price accuracy: do cached price_db values match live DMarket prices?
 - Stale data detection: items with no price update >1h?
 - Outlier detection: any suspicious price jumps?
 
@@ -429,7 +427,7 @@ For each finding:
 - Current data age / accuracy
 - Suggested action
 
-Write findings to: /tmp/opencode-trading-xref/oracle_quality.json
+Write findings to: /tmp/opencode-trading-xref/data_quality.json
 ```
 
 ### Agent 9: Telegram & Notifications
@@ -575,7 +573,7 @@ BEFORE launching any agents, estimate cost and confirm:
      "depth": "ultra",
      "market_context": {...},
      "agents_batch1": ["market_analysis", "risk_assessment", "strategy_validation", "api_health", "config_audit", "execution_analysis"],
-     "agents_batch2": ["inventory_mgmt", "oracle_quality", "notifications", "performance", "security", "hmm_regime"]
+     "agents_batch2": ["inventory_mgmt", "data_quality", "notifications", "performance", "security", "hmm_regime"]
    }
 ```
 
@@ -596,7 +594,7 @@ Each agent receives:
 - Instructions to include financial_impact estimate for each finding
 
 **Batch 1 (Agents 1-6):** Market Analysis, Risk Assessment, Strategy Validation, API Health, Config Audit, Execution Analysis
-**Batch 2 (Agents 7-12):** Inventory Management, Oracle Quality, Notifications, Performance, Security, HMM Regime Detection
+**Batch 2 (Agents 7-12):** Inventory Management, DMarket Data Quality, Notifications, Performance, Security, HMM Regime Detection
 
 ### Phase 1.5: Deduplication Engine (main session)
 
@@ -817,7 +815,7 @@ Run trading-agent with agents: market_analysis, risk_assessment
 
 ## Limitations
 
-- **No live market data**: Uses cached oracle data, not real-time WebSocket
+- **No live market data**: Uses cached DMarket / `price_db` data, not real-time WebSocket
 - **No backtest engine**: Cannot run actual backtests, only parameter analysis
 - **No ML predictions**: No GARCH/OU model training, only current state analysis
 - **Token cost**: 6-12x of single-agent analysis

@@ -14,7 +14,7 @@ Run a proposed trade through the full validation matrix from SOUL.md.
 
 ## Validation Matrix (from SOUL.md)
 1. **Syntax & Execution**: API compliance check
-2. **Resource Constraint**: Rate limits respected? Oracle rate limits OK?
+2. **Resource Constraint**: Rate limits respected?
 3. **Balance Check**: Does effective balance (total - reserve) support this position?
 4. **Drawdown Check**: Is balance above peak × 85%?
 5. **Profit Check**: Is net_margin > min_spread after fees?

@@ -63,22 +63,6 @@ Step 4: git-gate commit + push
 
 **Trigger phrases:** "telegram", "add command", "new button", "keyboard", "добавить команду"
 
-### Workflow: Rust Build
-
-Use when user modifies Rust parser or PyO3 bindings.
-
-```
-Step 1: rust-build
-        ↓ (zig linker, maturin develop, verify)
-Step 2: full-test-suite
-        ↓ (verify Python-Rust integration)
-Step 3: code-reviewer
-        ↓ (review unsafe blocks, bindings)
-Step 4: git-gate commit + push
-```
-
-**Trigger phrases:** "rebuild Rust", "собери Rust", "compile Rust", "maturin"
-
 ### Workflow: Strategy Update
 
 Use when user modifies trading strategy or risk parameters.
@@ -174,9 +158,6 @@ Route workflows based on file changes:
 IF file_changed("*.py") THEN
   Step 1: python-asyncio-check
   Step 2: code-reviewer
-ELSE IF file_changed("*.rs") THEN
-  Step 1: rust-build
-  Step 2: code-reviewer  
 ELSE IF file_changed("src/telegram/*") THEN
   Step 1: telegram-module-dev
   Step 2: code-reviewer

@@ -27,7 +27,7 @@ Unit tests that pass on hand-made lists prove the formula only, never the wiring
 - `src/analytics/backtester/` has no callers and no tests; it expects `PriceHistory` objects from `historical_data`, and nothing builds them from SQLite. `src/analytics/backtester.py` is shadowed by the package. Read the code and add tests before using it.
 - `src/analysis/backtest/obi_regression.py`: read its input assumptions first.
 - Algorithms gated on `price_history` (Bollinger, DEMA, MACD, Hurst, GARCH, PVC, peak-avoidance, bait, Kelly vol) receive an empty history, so their effect cannot be backtested from current logs.
-- Unreachable on 2026-10-07 (46 of 179 modules; re-run the walk): algo_pack event_driven/garch/info_theory/ou_process/sell_optimizer/sliding_window/thompson_sampling/vpin, analysis.backtest.obi_regression, risk circuit_breaker_manager/concentration_risk/dynamic_fee/incident_manager/lock_tracker/portfolio_optimizer, core.item_intel. ALGORITHMS.md is not evidence of wiring.
+- Unreachable on 2026-10-07 (46 of 179 modules; re-run the walk): algo_pack event_driven/garch/info_theory/ou_process/sell_optimizer/sliding_window/thompson_sampling/vpin, analysis.backtest.obi_regression, risk circuit_breaker_manager/concentration_risk/incident_manager/portfolio_optimizer (`dynamic_fee` и `lock_tracker` удалены без замены в `25aad53`), core.item_intel. ALGORITHMS.md is not evidence of wiring.
 
 ## Method (all mandatory)
 1. Entry = `best_ask` at the scan. Costs: sell fee 5.5% (`get_total_fee_rate`, per-item API fees may differ) and no instant sale.

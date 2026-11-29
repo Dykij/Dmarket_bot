@@ -7,7 +7,7 @@ description: "[НЕ РАБОТАЕТ: скрипт tests/sandbox_full_cycle.py �
 
 > ⚠ НЕ РАБОТАЕТ: `tests/sandbox_full_cycle.py` удалён 2026-07-10 (коммит c787b54), MultiSourceOracle удалён (2026-08-05). Замены в репозитории нет. Команду ниже не запускать, сообщить пользователю.
 
-Validate the bot's trading strategy by running the sandbox dry-run against real DMarket + free multi-source oracle market data. Shows how many profitable candidates the bot finds and calculates potential profit.
+Validate the bot's trading strategy by running the sandbox dry-run against real DMarket market data. Shows how many profitable candidates the bot finds and calculates potential profit.
 
 ## Prerequisites
 
@@ -25,7 +25,7 @@ ENCRYPTION_KEY="validate-key" python -m tests.sandbox_full_cycle
 ## What It Shows
 
 1. **DMarket Connection** — Balance check
-2. **MultiSourceOracle** — Free multi-source oracle connection
+2. **Ранее:** `oracle` (MultiSourceOracle) → удалено без замены в `2b8dcc0` (2026-08-05)
 3. **Aggregated Prices** — Top 100 most-traded titles with bid/ask
 4. **Profitable Candidates** — Items where `(spread > fee*2+3%) AND net_profit > 0`
 5. **Market Scan** — 500 items sampled from marketplace

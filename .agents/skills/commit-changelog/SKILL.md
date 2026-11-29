@@ -39,7 +39,6 @@ Create properly formatted commits and update the project changelog.
 | `db` | `src/db/` |
 | `risk` | `src/risk/` |
 | `telegram` | `src/telegram/` |
-| `rust` | `src/rust_core/` |
 | `config` | `src/config.py` |
 | `test` | `tests/` |
 | `docs` | `*.md` documentation |

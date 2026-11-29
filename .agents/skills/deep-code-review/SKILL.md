@@ -198,11 +198,11 @@ a `file:line` citation with a **direct code quote** (the actual line content).
 
 ### Stale Documentation Detection
 
-When PR changes code that contradicts CLAUDE.md / AGENTS.md / SOUL.md:
+When PR changes code that contradicts GEMINI.md / AGENTS.md / SOUL.md:
 
 ```
 For each changed file:
-  1. Read relevant documentation files (CLAUDE.md, AGENTS.md, SOUL.md, REVIEW.md)
+  1. Read relevant documentation files (GEMINI.md, AGENTS.md, SOUL.md, REVIEW.md)
   2. Find statements that reference the changed code
   3. If code change makes a doc statement outdated → flag as Nit
   4. Example: "AGENTS.md line 45 says 'always use Half Kelly' but this PR changes to Full Kelly"
@@ -733,7 +733,7 @@ DMarket-specific error recovery checks:
   survive bot restart? (Check if `save_state_to_db` / `restore_state_from_db` exists)
 - Auth halt propagation: if DMarket returns 401/403, does the bot halt ALL trading
   or keep scanning with dead key?
-- Emergency liquidation fallback: when oracle fails, does the bot use last known
+- Emergency liquidation fallback: when DMarket API fails, does the bot use last known
   price from `price_db` or list at stale 95% of buy_price?
 - Circuit breaker recovery: after OPEN → HALF_OPEN → success, is cooldown reset?
 - Inventory sync on restart: does `_sync_inventory_statuses` run periodically
@@ -947,7 +947,7 @@ Check for:
   * Balance deduction timing (before or after trade?)
   * Inventory update after trade
   * PnL calculation after trade
-  * Oracle data freshness check before use
+  * DMarket market data freshness check before use
 - Error propagation:
   * Does error in stage N correctly halt stages N+1?
   * Partial failure handling (some items succeed, some fail)
@@ -959,7 +959,7 @@ Check for:
     (DMarket API uses cents in `price.USD`, bot uses dollars internally)
   * Fee application order: is fee applied AFTER buy, BEFORE sell?
   * Balance re-check timing: is balance re-checked between stages?
-  * Oracle data freshness: is oracle price checked before use or cached stale?
+  * DMarket data freshness: is `price_db`/API price checked before use or cached stale?
   * Inventory cap enforcement: pre-buy (cumulative) vs post-buy (stale DB)
   * Slippage re-verification: is listing price re-checked before execution?
 
@@ -1126,7 +1126,7 @@ BEFORE launching any agents, estimate cost and confirm:
    - Output: {history_context} per file
 
 8. Stale Documentation Detection (v2.1):
-   - Read CLAUDE.md, AGENTS.md, SOUL.md, REVIEW.md
+   - Read GEMINI.md, AGENTS.md, SOUL.md, REVIEW.md
    - For each changed file, find doc statements referencing changed code
    - If code change contradicts doc → flag as Nit: "Doc outdated: {file}:{line}"
    - Output: {stale_doc_findings} to merge in Phase 3

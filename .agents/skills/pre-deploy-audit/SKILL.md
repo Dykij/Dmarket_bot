@@ -99,7 +99,7 @@ ruff check src/ --select=F,E  # Only fatal/error checks
 | Security | 3/3 must pass |
 | DRY_RUN | Must be `false` |
 | Balance | ≥ 3 × MAX_SNIPING_PRICE_USD |
-| Sandbox | ≥ 1 profitable candidate |
+| Sandbox | N/A (`tests/sandbox_full_cycle.py` удалён без замены в `5e78ae5` (2026-07-10)) |
 | Ruff | 0 fatal errors |
 
 ## Related Files

@@ -68,8 +68,7 @@ When `git push` is attempted (or `git-gate push` command), create a disposable w
 # 6. Run pre-deploy audit (your pre-deploy-audit skill)
 # Checks: security, config, DRY_RUN, encryption keys
 
-# 7. Run Rust build (if rust files changed)
-# maturin develop --features pyo3/extension-module
+# 7. Ранее: сборка `src/rust_core` -> удалено без замены в 7f2bc37 (2026-11-28)
 ```
 
 **If any FULL check fails → show findings, user fixes and re-runs.**
@@ -95,8 +94,7 @@ User: git push origin my-branch
 │  4. Tests (full-test-suite skill)                       │
 │  5. Sandbox (strategy-validate skill)                  │
 │  6. Security audit (pre-deploy-audit skill)            │
-│  7. Rust build (rust-build skill, if needed)           │
-│  8. Push to origin + Open clean PR                      │
+│  7. Push to origin + Open clean PR                      │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -110,10 +108,7 @@ This skill **orchestrates** your existing skills:
 | Tests | `full-test-suite` | pytest + sandbox + simulation |
 | Strategy | `strategy-validate` | Sandbox run and profitability report |
 | Security | `pre-deploy-audit` | ENCRYPTION_KEY, DRY_RUN, config checks |
-| Rust | `rust-build` | PyO3 extension compilation |
 | Commit | `commit-changelog` | Conventional commit format, CHANGELOG update |
-| Reflexion | `research/reflexion/` | State/Snapshot + rollback for safe code changes |
-| CoT Audit | `research/cot_audit/` | Chain-of-Thought formatting + metadata cache |
 
 ## Commands
 
@@ -154,7 +149,6 @@ It does NOT:
 
 ## Related Files
 
-- Skills: `code-reviewer`, `full-test-suite`, `pre-deploy-audit`, `strategy-validate`, `rust-build`, `commit-changelog`
-- New modules: `reflexion/`, `workflow/`, `sandbox/`, `cot_audit/`
+- Skills: `code-reviewer`, `full-test-suite`, `pre-deploy-audit`, `strategy-validate`, `commit-changelog`
 - Based on: https://github.com/kunchenguid/no-mistakes
 - SkillsMP: https://skillsmp.com
