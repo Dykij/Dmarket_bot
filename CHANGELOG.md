@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-29 — Refresh remaining working docs (`505e929`)
+- **Before:** 15 working docs (docs/README.md, STRATEGY_ROADMAP, API_ANALYSIS, API_COMPLETE_REFERENCE, DATABASE_ANALYSIS, SECURITY.md ×2, REVIEW.md, TELEGRAM_BOT_API and others) described external oracles as live, flat 10 req/s limits, PostgreSQL, missing files (openapi.yaml, production.yaml, old tests) and an outdated Telegram command set; two external reference copies had no status.
+- **After:** each doc has a status line and current facts with file:line; removed items are written as "Previously: X -> Y" or "removed without replacement in <hash>"; DMARKET_API_FULL_SPEC.md and STEAM_API_REFERENCE.md carry a banner "external copy, not updated".
+- **How:** agent edits (md-e1) checked by check_claims.py and check_style.py; the owner's block added the EndpointRateLimiter origin (`db23378`).
+- **Why:** docs must give agents current context (owner decision 2026-11-29).
+- **Verification:** CLAIMS_BAD=0; banner files additions only; raw-evidence-auditor PASS; stop-criteria-guard PASS.
+
 ### 2026-11-29 — `walkthrough.md` required in `GEMINI.md` (`6173323`)
 - **Before:** `GEMINI.md` named `task.md` and `implementation_plan.md` as conversation artifacts; `walkthrough.md` was optional and the agent often skipped it.
 - **After:** section "Артефакты разговора" requires all three artifacts in the brain folder; `walkthrough.md` (steps, changed files, key `.out`, verdict excerpts, not-verified items) must exist before the final `*-DONE` line.
