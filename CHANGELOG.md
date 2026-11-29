@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-29 — `walkthrough.md` required in `GEMINI.md` (`6173323`)
+- **Before:** `GEMINI.md` named `task.md` and `implementation_plan.md` as conversation artifacts; `walkthrough.md` was optional and the agent often skipped it.
+- **After:** section "Артефакты разговора" requires all three artifacts in the brain folder; `walkthrough.md` (steps, changed files, key `.out`, verdict excerpts, not-verified items) must exist before the final `*-DONE` line.
+- **How:** new section after the rtk section in `GEMINI.md`.
+- **Why:** agent forgot walkthroughs (md-d1 needed a follow-up request); owner decision 2026-11-29.
+- **Verification:** `grep -n walkthrough GEMINI.md`.
+
 ### 2026-11-29 — Remove Rust skills and rust-auditor; refresh `.agents` skills (`ad9961b`)
 - **Before:** `.agents` held `rust-build`, `rust-performance` and the `rust-auditor` subagent; 16 skills/agents described Rust/maturin/PyO3, external oracles as live, old endpoints (`/exchange/v1/market/items`, `low-fee-items` limiter key), `asyncpg` pools and `algo_pack.PairTrading`.
 - **After:** the three Rust items are gone; skills describe DMarket-only data (`aggregated-prices`, `v2/offers`, `last-sales`), `GET /marketplace-api/v2/user/inventory`, limiter key `/exchange/v1/customized-fees`, `sqlite3`/`PriceHistoryDB`, archived `src/_archived/pair_trading.py`.
