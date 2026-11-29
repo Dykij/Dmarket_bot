@@ -1,42 +1,35 @@
-# DB Price History Subsystem — Subsystem Knowledge
+# src/db/price_history/
 
-## Архитектура и Роли
-Папка `src/db/price_history/` (несмотря на название) содержит логику работы со всей локальной базой данных бота (SQLite/PostgreSQL). 
+## Назначение
+SQLite-хранилище состояния бота (`dmarket_state.db` OLTP) и ценовой истории (`dmarket_history.db` OLAP) в режиме WAL через `PriceHistoryDB` и выделенный `ThreadPoolExecutor`.
 
-**Ядро БД:**
-- `core.py` — центральный класс `PriceDB`, инициализация пула соединений (через `asyncpg` или `aiosqlite`), миграции и создание всех таблиц. Импортирует все остальные модули.
-- `__init__.py` — реэкспорт `price_db` (глобальный инстанс БД).
+## Ключевые файлы
+- `src/db/price_history/core.py:PriceHistoryDB` (строки 51, 54, 83, 90): инициализация, пул `_db_executor`, `state_conn` и `history_conn`.
+- `src/db/price_history/__init__.py`: экспортирует синглтон `price_db`.
+- `src/db/price_history/inventory.py:_InventoryMixin` (строка 28): виртуальный инвентарь и позиции.
+- `src/db/price_history/asset_status.py:_AssetStatusMixin` (строки 21, 28, 59, 75, 82): `update_asset_status`, `get_asset_status`, `mark_reverted`, `is_known_item`.
+- `src/db/price_history/state.py:_StateMixin` (строка 21), `targets.py:_TargetsMixin` (строка 22), `history.py:_HistoryMixin` (строка 22).
+- `src/db/price_history/analytics_logs.py:_AnalyticsLogsMixin` (строка 19), `low_fee.py:_LowFeeMixin` (строка 18), `pump_blacklist.py:_PumpBlacklistMixin` (строка 38).
+- Связанные модули `src/db/`: `src/db/sqlite_helpers.py:apply_sqlite_pragmas` (строка 3), `src/db/db_retry.py:with_db_retry` (строка 64), `src/db/profit_tracker.py:ProfitTrackerDB` (строка 13, `dmarket_trading.db`).
 
-**Таблицы и Репозитории (Data Access Layer):**
-- `history.py` — история цен на предметы (используется для оценки трендов и средних цен).
-- `inventory.py` — кэш инвентаря бота, предметы на продаже.
-- `targets.py` — цели снайпинга (что мы хотим купить).
-- `pump_blacklist.py` — черный список предметов, которые подозреваются в пампе.
-- `asset_status.py` — статус конкретных активов (в процессе покупки, продажи и т.д.).
-- `analytics_logs.py` — логи для аналитики и подсчета профита.
-- `low_fee.py` — предметы с пониженной комиссией.
-- `state.py` — персистентное состояние бота.
+## Инварианты
+- Используется только `sqlite3` (WAL + `apply_sqlite_pragmas`), PostgreSQL/`asyncpg`/`aiosqlite` не применяются.
+- Запись и чтение идут через `PriceHistoryDB` и `_db_executor`, не вызывать долгие запросы прямо в event loop без обёртки.
+- `get_virtual_inventory` возвращает `dict` (контракт с вызывающим кодом в `control_bot`), не сырой `sqlite3.Row`.
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Недавние изменения
+- `5b34914` (2026-11-27): добавлен выбор колонок `strategy` и `exclusive` в `get_virtual_inventory`.
+- `f0fd199` (2026-11-26): `get_virtual_inventory` переведён с `sqlite3.Row` на `dict`.
+- `7df3dcf` (2026-09-15): Ранее: 27 мёртвых методов в `src/db/price_history/history.py` и соседних миксинах → удалены, PRAGMA вынесены в `src/db/sqlite_helpers.py`.
 
-**Входящие вызовы (Кто использует `price_history`):**
-Модуль используется практически повсеместно во всём проекте, так как `price_db` — это основной способ персистентного хранения.
-- `src/core/target_sniping/` (почти все файлы).
-- `src/core/` (`resale_pipeline.py`, `autonomous_scanner.py`, `item_intel.py`, `daily_briefing.py`).
-- `src/risk/` (`risk_manager.py`, `circuit_breaker_manager.py`, `liquidity_manager.py`).
-- `src/analytics/` (`event_calendar.py`, `self_reflection.py`).
-- `src/telegram/control_bot/` (`callbacks.py`, `resilience.py` и др.).
-- `src/telegram_reporter.py`, `src/utils/charts.py`.
-- `src/inventory_manager.py`.
+## Открытые задачи
+- **B3-rest**: в `src/db/price_history/core.py:83,90` и `src/db/profit_tracker.py:22` всё ещё выставляется `row_factory = sqlite3.Row`.
+- **N4**: в `src/db/price_history/asset_status.py:28-87` отсутствует ретеншн/очистка устаревших записей `asset_status`.
 
-**Исходящие вызовы (От чего зависит `price_history`):**
-- **DB Core:** `src.db.db_retry` (декоратор `with_db_retry` используется во всех файлах для устойчивости к локам SQLite/сбоям сети).
-- *Внутренняя структура (archy):* `core.py` и `__init__.py` централизуют доступ, импортируя все остальные файлы-репозитории. Сами репозитории независимы друг от друга.
+## Тесты
+- `tests/unit/test_row_dict_contract.py`
+- `tests/unit/test_price_history_db.py`
+- `tests/test_sqlite_basic_operations.py`
+- `tests/db/test_sqlite_retry_decorator.py`
 
-## Правила для агентов
-- **Не использовать глобальные транзакции на долгие процессы:** Запросы к БД должны быть короткими.
-- **Обязательно использовать `with_db_retry`:** Любой метод, делающий запрос к БД, должен быть обернут в декоратор `with_db_retry` для обработки `OperationalError` (особенно важно при использовании SQLite в WAL-режиме под нагрузкой).
-- При добавлении новой таблицы обязательно добавить её создание в `core.py`.
-
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

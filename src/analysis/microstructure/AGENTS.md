@@ -1,35 +1,26 @@
 # Microstructure Analysis Subsystem — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/analysis/microstructure/` содержит чистые математические модели для анализа микроструктуры рынка (анализ стакана заявок, микро-трендов, волатильности). Это критически важный пакет для работы `target_sniping`.
+## Назначение
+`src/analysis/microstructure/` — чистые функции анализа стакана DMarket (OBI/OFI, микро-волатильность, объём/VWAP, композитные сигналы).
 
-**Компоненты:**
-- `obi.py` — расчет Order Book Imbalance (дисбаланса стакана). Позволяет предсказывать краткосрочные движения цены на основе перевеса покупателей/продавцов.
-- `volatility.py` — расчет исторической и подразумеваемой волатильности (micro-volatility, tick-level volatility).
-- `volume.py` — анализ объемов торгов (Volume Profile, VWAP, анализ аномальных всплесков).
-- `signals.py` — генератор торговых сигналов (комбинирует OBI, объемы и волатильность в конкретные триггеры Buy/Sell).
-- `__init__.py` — оркестратор пакета, реэкспортирующий функции для внешнего использования.
+## Ключевые файлы
+- `src/analysis/microstructure/obi.py:21` (`stoikov_micro_price`), `:113` (`normalized_obi`), `:135` (`ofi`), `:226` (`reservation_price`)
+- `src/analysis/microstructure/signals.py:16` (`smart_reprice_signal`), `:69` (`composite_buy_score`)
+- `src/analysis/microstructure/volatility.py:60` (`kyle_lambda`), `:144` (`realized_vol_std`), `:265` (`bollinger_bands`)
+- `src/analysis/microstructure/volume.py:21` (`compute_vwap`), `:52` (`vwap_bands`), `:129` (`compute_vpin`)
+- Фасад: `src/analysis/microstructure.py` → реэкспорт через `src/analysis/microstructure/__init__.py`
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Инварианты
+- Чистые функции: никаких сетевых вызовов и чтений БД; векторные вычисления, без медленных циклов.
+- Источник данных — только DMarket; изменения в `obi.py` и `signals.py` требуют полного бэктеста до деплоя.
 
-**Входящие вызовы (Кто использует `microstructure`):**
-- **Главный фасад:** `src/analysis/microstructure.py`
-- **Trading Core (`src/core/target_sniping`):** Пакет глубоко интегрирован в торговый пайплайн. Вызывается из:
-  - `microstructure_pipeline.py` (основной потребитель)
-  - `cycle_orchestrator.py`
-  - `demand_strategy.py`
-  - `resale.py` & `resale_prod.py`
-  - `validations.py`, `ranking.py`
+## Недавние изменения
+- `decbc6e` (2026-08-01): отклонение предметов с `ask_count=0` в `src/analysis/microstructure/obi.py`.
 
-**Исходящие вызовы:**
-- Пакет является **листовым (leaf) модулем** в дереве зависимостей.
-- `__init__.py` делает внутренние импорты из `obi`, `signals`, `volatility`, `volume`.
-- Сами модули расчетов не зависят от остального кода `src.*` — они работают исключительно с DataFrame и числовыми массивами.
+## Открытые задачи
+- Нет открытых задач роадмапа (B/N) в `src/analysis/microstructure/`.
 
-## Правила для агентов
-- **Strictly pure functions:** Модули в этой папке не должны делать сетевых запросов или читать базу данных. Все данные (снимки стакана, тики) передаются в функции как аргументы.
-- **Производительность:** Это критический путь. Не использовать медленные циклы `for` в Python; все расчеты должны быть векторизованы (через `pandas` / `numpy` / `numba`).
-- Любые изменения в `obi.py` или `signals.py` требуют обязательного прогона на `backtester` перед деплоем, так как они напрямую меняют логику покупок бота.
+## Тесты
+- `tests/unit/test_microstructure_pipeline.py`, `tests/unit/test_obi_ofi_pipeline.py`.
 
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

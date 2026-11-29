@@ -1,34 +1,27 @@
 # Analysis Subsystem — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/analysis/` содержит высокоуровневые аналитические модули для торгового ядра, а также служит корнем для вложенных аналитических подпапок (`algo_pack`, `microstructure`, `backtest`).
+## Назначение
+`src/analysis/` — аналитический расчёт стакана, сезонности и фасад к `src/analysis/microstructure/` и `src/analysis/algo_pack/` (данные строго из DMarket).
 
-**Модули корневого уровня:**
-- `orderbook.py` — глубокий анализ книги ордеров (Orderbook Analysis), выявление крупных стенок (buy/sell walls), спуфинга и распределения ликвидности.
-- `seasonal.py` — сезонный анализ цен (выявление паттернов по дням недели, времени суток или внутриигровым циклам CS2).
-- `microstructure.py` — фасад (точка входа) для вложенной подсистемы `src/analysis/microstructure/`.
-- `__init__.py` — реэкспорт.
+## Ключевые файлы
+- `src/analysis/orderbook.py:15` (`find_gap_price`), `:52` (`compute_depth_profile`), `:106` (`detect_spoofing`)
+- `src/analysis/seasonal.py:32` (`get_seasonal_multiplier`), `:66` (`get_timing_multiplier`)
+- `src/analysis/microstructure.py:1` — фасад к пакету `src/analysis/microstructure/`
+- Вложенные пакеты: `src/analysis/algo_pack/`, `src/analysis/microstructure/`, `src/analysis/backtest/`
 
-*(Вложенные подсистемы описаны в их собственных `AGENTS.md`).*
+## Инварианты
+- Чистые функции: сетевые вызовы и запросы к БД в `orderbook.py` и `seasonal.py` запрещены.
+- Данные только с DMarket (`2b8dcc0`); формульные изменения не вносятся без полного бэктеста.
+- Входящие потребители: `src/core/target_sniping/` (`cycle_orchestrator.py`, `demand_strategy.py`, `position_guard.py`, `microstructure_pipeline.py`, `resale.py`, `resale_prod.py`, `filter.py`, `validations.py`, `ranking.py`).
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Недавние изменения
+- `8af1715` (2026-10-07): изоляция `DMARKET_DATA_DIR` в `src/analysis/backtest/` без хардкода `data/`.
+- `8d7929f` (2026-08-06): раннее OBI/OFI логирование всех отсканированных позиций (survivorship bias).
 
-**Входящие вызовы (Кто использует `analysis`):**
-- **Trading Core (`src/core/target_sniping`):** Пакет массово используется в торговой логике:
-  - `cycle_orchestrator.py`
-  - `demand_strategy.py`
-  - `position_guard.py`
-  - `microstructure_pipeline.py`
-  - `resale.py`, `resale_prod.py`
-  - `filter.py`, `validations.py`, `ranking.py`
+## Открытые задачи
+- Нет открытых задач роадмапа (B/N) в корневых файлах `src/analysis/`.
 
-**Исходящие вызовы:**
-- `microstructure.py` импортирует внутренний пакет `src.analysis.microstructure`.
-- Модули `orderbook.py` и `seasonal.py` являются независимыми утилитами (leaf nodes) и не зависят от остального кода `src.*`.
+## Тесты
+- `tests/unit/test_obi_ofi_pipeline.py`, `tests/unit/test_microstructure_pipeline.py`, `tests/test_algo_pack.py`.
 
-## Правила для агентов
-- **Strictly pure functions:** Модули в корне этой папки (особенно `orderbook.py`) выполняют сложную векторизованную математику. Они не должны делать сетевых запросов.
-- При редактировании `orderbook.py` учитывайте, что он может вызываться каждую итерацию торгового цикла для десятков предметов, поэтому `pandas/numpy` оптимизации критически важны.
-
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

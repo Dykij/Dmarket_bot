@@ -1,42 +1,28 @@
 # Algo Pack — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/analysis/algo_pack/` содержит набор независимых математических, статистических и количественных (quant) алгоритмов для анализа рынка и управления позициями. 
-Здесь нет бизнес-логики бота — только чистая математика. Каждый модуль самодостаточен и реализует конкретную модель.
+## Назначение
+`src/analysis/algo_pack/` — библиотека 15 независимых квантовых и статистических моделей для анализа рынка DMarket и расчёта размера позиций.
 
-**Основные алгоритмы:**
-- `__init__.py` — Инициализация пакета. Содержит метаданные об источниках алгоритмов (CP-Algorithms, arXiv, Habr, GeeksforGeeks), адаптированных для стратегии мгновенной перепродажи DMarket.
-- `bayesian_stats.py` — Байесовская статистика (оценка win rate, Beta-распределения).
-- `event_driven.py` — Событийно-ориентированные вычисления.
-- `ewma.py` — Экспоненциально взвешенное скользящее среднее (EWMA) и волатильность.
-- `garch.py` — Модель GARCH (Generalized Autoregressive Conditional Heteroskedasticity) для прогнозирования волатильности.
-- `hawkes.py` — Процессы Хоукса (Hawkes processes) для моделирования кластеризации сделок.
-- `hmm_regime.py` — Скрытые марковские модели (Hidden Markov Models) для определения режимов рынка.
-- `info_theory.py` — Метрики теории информации (энтропия и др.).
-- `ou_process.py` — Процесс Орнштейна-Уленбека для mean-reverting стратегий.
-- `regime_detector.py` — Определение текущего режима рынка (тренд, флэт, высокая волатильность).
-- `sell_optimizer.py` — Оптимизация цен продажи.
-- `sliding_window.py` — Вычисления в скользящем окне.
-- `thompson_sampling.py` — Сэмплирование Томпсона (для балансировки exploration/exploitation).
-- `trend_strength.py` — Оценка силы тренда (ADX и т.д.).
-- `vpin.py` — Индикатор токсичности потока ордеров VPIN (Volume-Synchronized Probability of Informed Trading).
+## Ключевые файлы
+- `bayesian_stats.py:199` (`bayesian_kelly`), `:225` (`confidence_weighted_kelly`)
+- `ewma.py:23` (`ewma`), `:53` (`ewma_volatility`), `:87` (`ewma_volatility_regime`)
+- `garch.py:71` (`GARCH11Estimator`), `hawkes.py:56` (`HawkesEstimator`), `hmm_regime.py:90` (`HMMRegimeDetector`)
+- `ou_process.py:61` (`OUProcessEstimator`), `regime_detector.py:40` (`MarkovRegimeDetector`), `:132` (`hurst_exponent`)
+- `sell_optimizer.py:76` (`find_optimal_sell_price`), `trend_strength.py:50` (`trend_strength`), `vpin.py:55` (`VPINEstimator`)
+- Прочие модули: `event_driven.py:280` (`EventDrivenStrategy`), `info_theory.py:43`, `sliding_window.py:19`, `thompson_sampling.py:109`
 
-## Зависимости (Cross-Module)
-*Данные подтверждены через RAW-grep и archy.*
+## Инварианты
+- Чистая математика без сетевых запросов и обращений к `price_db` (известное отклонение: `ou_process.py` и `event_driven.py` импортируют `src.config`).
+- Изменение формул/порогов запрещено без полного бэктеста.
 
-**Входящие вызовы (Кто использует `algo_pack`):**
-- Подсистема `src/core/target_sniping/` активно импортирует эти модели, часто локально внутри функций:
-  - `position_guard.py` (импорт `ewma`)
-  - `microstructure_pipeline.py` (импорты `hawkes`, `ewma`, `regime_detector`, `hmm_regime`)
-  - `filter.py` (импорты `bayesian_stats`, `ewma`)
-  - `ranking.py` (импорты `regime_detector`, `trend_strength`)
+## Недавние изменения
+- **Ранее:** `spread_optimizer.py` → удалено из рабочего контура (перемещено в `src/_archived/`) без замены в `1055ff9` (2026-08-02); дубликат `sell_optimizer.py`.
+- `cb70b75` (2026-11-25): очистка остаточных упоминаний внешних площадок в `src/analysis/algo_pack/event_driven.py`.
 
-**Исходящие вызовы (От чего зависит `algo_pack`):**
-- **Отсутствуют внутренние зависимости от других частей `src/` (ЗА ИСКЛЮЧЕНИЕМ нарушения: `ou_process.py` и `event_driven.py` импортируют `Config` из `src.config`, что нарушает правило pure functions!).** Это чистая библиотека. Модули используют только внешние библиотеки (numpy, scipy и т.д.).
-- *Примечание по archy: Внутри `algo_pack` модули также полностью независимы друг от друга (нет внутренних импортов).*
+## Открытые задачи
+- Нет открытых задач роадмапа (B/N) в `src/analysis/algo_pack/`.
 
-## Правила для агентов
-- **Не добавлять бизнес-логику:** Эти файлы должны оставаться чистыми математическими функциями/классами (pure functions). Не импортировать сюда конфиги, базу данных (`price_db`) или API-клиенты.
-- Любые изменения в формулах требуют покрытия юнит-тестами, так как они критически влияют на расчет рисков и профита в снайпинге.
+## Тесты
+- `tests/test_algo_pack.py`.
 
-*Последнее обновление: 2026-09-02. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

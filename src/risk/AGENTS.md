@@ -1,42 +1,38 @@
-# Risk Subsystem — Subsystem Knowledge
+# src/risk/
 
-## Архитектура и Роли
-Папка `src/risk/` содержит все модули, отвечающие за управление рисками, обнаружение аномалий (пампов), управление портфелем и обработку инцидентов. 
+## Назначение
+Контроль торговых рисков до и после сделки: лимиты капитала, просадки и позиций, детектор пампов, валидация цен, концентрация портфеля, circuit breakers и менеджмент инцидентов.
 
-**Центральный оркестратор:**
-- `risk_manager.py` — главный класс `RiskManager`, который объединяет проверки из остальных модулей и вызывается в горячем контуре перед покупкой.
+## Ключевые файлы
+- `src/risk/risk_manager.py:PreTradeCheck` (строка 83), `RiskManager` (строка 91): центральный pre-trade гейт и учёт дневного PnL/лимитов.
+- `src/risk/pump_detector.py:PumpDetector` (строка 62): выявление аномальных всплесков цен/объёмов.
+- `src/risk/price_validator.py:validate_price` (строка 37), `validate_arbitrage_profit` (строка 74): проверка корректности цен и спреда.
+- `src/risk/liquidity_manager.py:LiquidityManager` (строка 7): лимиты ликвидности.
+- `src/risk/concentration_risk.py:ConcentrationRiskManager` (строка 44): контроль концентрации по предметам и категориям.
+- `src/risk/portfolio_optimizer.py:PortfolioOptimizer` (строка 44): оптимизация долей портфеля.
+- `src/risk/dynamic_manager.py:DynamicRiskManager` (строка 7): динамические пороги риска.
+- `src/risk/circuit_breaker_manager.py:CircuitBreakerManager` (строка 160): предохранители при сбоях и аномалиях.
+- `src/risk/incident_manager.py:IncidentManager` (строка 74): жизненный цикл инцидентов.
+- `src/risk/error_reporter.py:ErrorReporter` (строка 68): отчётность об ошибках.
+- `src/risk/fatal_errors.py:FatalError` (строка 27): классификация фатальных ошибок.
+- `src/risk/security_auditor.py:SecurityAuditor` (строка 5): проверка утечек секретов и ключей.
 
-**Модули защиты и проверок:**
-- `pump_detector.py` — алгоритмы выявления пампа цен (чтобы не купить раздутый предмет).
-- `price_validator.py` — проверка арбитражного окна и расчет ожидаемого профита.
-- `liquidity_manager.py` — отслеживание ликвидности предметов.
-- `concentration_risk.py` — контроль доли одинаковых предметов в портфеле.
-- `portfolio_optimizer.py` — оптимизация общего портфеля.
-- `dynamic_manager.py` — динамическое управление комиссиями и ставками.
+## Инварианты
+- Soft-halt в `RiskManager` жёстко блокирует торговые операции до снятия ограничения (`9044d45`, `7ba42ef`).
+- Модули `dynamic_fee.py` и `lock_tracker.py` удалены в `25aad53` — не импортировать их.
 
-**Обработка сбоев и инцидентов:**
-- `circuit_breaker_manager.py` — автоматическая остановка (circuit breaker) при серии ошибок.
-- `incident_manager.py` — управление инцидентами.
-- `error_reporter.py` — репортинг ошибок и сохранение exit-state.
-- `fatal_errors.py` — классификация фатальных ошибок, связь с `utils.exceptions`.
-- `security_auditor.py` — аудит безопасности.
+## Недавние изменения
+- `d7de137` (2026-11-26): Ранее: проверка ключей внешних площадок в `security_auditor.py` → паттерн удалён при очистке под одну площадку.
+- `25aad53` (2026-11-21): Ранее: `dynamic_fee.py` и `lock_tracker.py` → удалены как неиспользуемые модули.
+- `9044d45` / `7ba42ef` (2026-08-24): soft-halt переведён в жёсткую блокировку сделок.
 
-## Зависимости (Cross-Module)
-*В папке отсутствует `__init__.py`, из-за чего автоматический анализ `archy` пропускает эту директорию. Связи подтверждены через RAW-grep.*
+## Открытые задачи
+- **B5**: `src/risk/risk_manager.py:115,231` (`MAX_DAILY_LOSS_USD`, `MAX_CONCURRENT_POSITIONS`) и `src/risk/pump_detector.py:90,95,100` читают конфигурацию через `os.getenv` напрямую вместо `src/config.py`.
 
-**Входящие вызовы (Кто использует `src/risk/`):**
-- Точка входа `src/__main__.py`.
-- Базовые модули `src/core/` (`resale_pipeline.py`, `autonomous_scanner.py`).
-- Логика снайпинга `src/core/target_sniping/` (`core.py`, `scheduler.py`, `filter.py`, `validations.py`, `execution.py`, `resale_prod.py`).
-- Модуль логов `src/utils/logging_setup.py`.
+## Тесты
+- `tests/risk/test_risk_limits_and_drawdown.py`
+- `tests/risk/test_risk_enhanced_controls.py`
+- `tests/risk/test_security_auditor.py`
+- `tests/unit/test_price_validator.py`
 
-**Исходящие вызовы (От чего зависит `src/risk/`):**
-- **Infrastructure:** `src.config` (через отложенные импорты), `src.db.price_history`.
-- **API:** `src.api.dmarket_api_client` (вызовы API и ошибки CircuitOpenError).
-- **Utils:** `src.utils.exceptions` (Unified exception hierarchy).
-
-## Правила для агентов
-- Все импорты внешних систем (Config, API, DB) внутри `risk` делаются локально в функциях или под `TYPE_CHECKING`, чтобы избежать циклических зависимостей, так как многие подсистемы импортируют сам `risk`.
-- Не удалять и не отключать проверки в `risk_manager.py` и `pump_detector.py` — они критически важны для защиты капитала.
-
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

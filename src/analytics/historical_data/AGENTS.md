@@ -1,27 +1,27 @@
 # Historical Data Subsystem — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/analytics/historical_data/` содержит изолированную логику для скачивания, хранения и агрегации исторических данных по ценам CS2-предметов. Эти данные используются исключительно для аналитики и бэктестинга, не влияя напрямую на горячий торговый контур (в котором данные берутся из живой БД `src.db.price_history`).
+## Назначение
+`src/analytics/historical_data/` — сбор, валидация и хранение исторических ценовых точек DMarket (`PricePoint`, `PriceHistory`) для оффлайн-аналитики и `backtester/`.
 
-**Компоненты:**
-- `collector.py` — основной класс-сборщик. Запускает задачи на скачивание истории для списков предметов.
-- `sources.py` — классы-коннекторы к источникам данных (например, агрегация данных из сторонних API CS2-прайсинга, если таковые подключены).
-- `models.py` — Pydantic-модели и дата-классы для описания исторических баров (свечей) и точек данных.
-- `__init__.py` — реэкспорт.
+## Ключевые файлы
+- `src/analytics/historical_data/collector.py:26` (`HistoricalDataCollector`)
+- `src/analytics/historical_data/sources.py:48` (`collect_from_sales_history`), `:117` (`collect_from_aggregated`)
+- `src/analytics/historical_data/models.py:20` (`PricePoint`), `:70` (`PriceHistory`)
+- Точка импорта: `src/analytics/historical_data/__init__.py` (реэкспорт в `src/analytics/__init__.py:15`)
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Инварианты
+- Использует только интерфейс `IDMarketAPI` (`sources.py:43`), сторонние площадки удалены (`2b8dcc0`).
+- Не импортирует `src.db.price_history` — изолирован от боевой БД снайпера.
+- При чтении DMarket `aggregated-prices` цена парсится с переводом центов в USD (`Decimal / 100`, `sources.py:156-157`).
 
-**Входящие вызовы (Кто использует `historical_data`):**
-- **Backtester:** `src/analytics/backtester/engine.py` и `strategies.py` (используют эти модели и коллектор для получения данных перед прогоном тестов).
-- **Главный фасад:** `src/analytics/historical_data.py`.
+## Недавние изменения
+- `a13948f` (2026-09-16), `412f4f5` (2026-09-13): Pydantic-модели `AggregatedPriceItem` (`sources.py:32`) и разбор вложенных `{Currency, Amount}`.
+- `41dc4f9`, `7c041ac` (2026-09-15): сужение и уточнение перехвата исключений в `sources.py:110`.
 
-**Исходящие вызовы:**
-- Пакет является **полностью независимым** от остального кода `src.*`. Все нужные библиотеки импортируются глобально.
-- *Внутренняя структура (archy):* `collector.py` использует `sources` для стягивания данных и сериализует их в структуры из `models`. `sources` также зависит от `models`.
+## Открытые задачи
+- Нет открытых задач роадмапа (B/N) в `src/analytics/historical_data/`.
 
-## Правила для агентов
-- **Rate Limiting:** Модули `sources` и `collector` должны реализовывать строгий Rate Limiting (лимиты запросов) при вытягивании истории со сторонних API.
-- Пакет не должен импортировать классы из `src.db.price_history`. Его зона ответственности — внешние исторические данные для бэктестов, а не боевая БД снайпера.
+## Тесты
+- `tests/unit/test_historical_sources.py`.
 
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

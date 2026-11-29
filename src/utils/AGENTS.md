@@ -1,39 +1,32 @@
-# Utils Subsystem — Subsystem Knowledge
+# src/utils/
 
-## Архитектура и Роли
-Папка `src/utils/` содержит вспомогательные утилиты, кросс-системные инструменты и инфраструктурный код, используемый во всём приложении. 
-Все модули здесь утилитарны, не содержат бизнес-логики и могут вызываться из любого места.
+## Назначение
+Общие утилиты бота: конвертация денежных единиц, расчёт комиссий (статика и observe-only парсер `customized-fees`), конфиг-вотчер, health-сервер, синхронизация часов, профиль запросов и хранилище секретов.
 
-**Основные утилиты:**
-- `charts.py` — инструменты для построения графиков.
-- `clock_sync.py` — синхронизация времени (важно для API-запросов и подписей).
-- `config_watcher.py` — отслеживание изменений конфигурации.
-- `database.py` — базовая обертка над БД (исторически или для общих нужд).
-- `decimal_helpers.py` — помощники для точных вычислеваний с `Decimal`.
-- `exceptions.py` — единая иерархия исключений бота (CircuitBreakerOpen, RateLimitExceeded, TradingError и т.д.).
-- `fee_utils.py` — утилиты для расчета комиссий DMarket.
-- `health_server.py` — HTTP/FastAPI сервер для health-чеков (Docker/K8s).
-- `logging_setup.py` — конфигурация логирования (structlog или стандартный logging).
-- `query_profiler.py` — профилировщик SQL-запросов.
-- `vault.py`, `vault_client.py` — интеграция с Vault для управления секретами и ключами API.
+## Ключевые файлы
+- `src/utils/units.py:cents_to_usd` (строка 11), `usd_to_cents` (строка 16): единый конвертер центов DMarket в USD.
+- `src/utils/fee_utils.py:VERIFIED_DMARKET_FEE_RATE` (строка 28), `get_sell_fee_rate` (строка 31), `get_total_fee_rate` (строка 77): ставка 5% для расчёта комиссий.
+- `src/utils/fee_schedule.py:FeeSchedule` (строка 20), `parse_customized_fees` (строка 48): observe-only расписание комиссий из `/exchange/v1/customized-fees`.
+- `src/utils/config_watcher.py:ConfigWatcher` (строка 27): горячая перезагрузка конфигурации с синхронизацией `os.environ`.
+- `src/utils/clock_sync.py:ClockSync` (строка 31), `data_dir.py:get_data_dir` (строка 6), `decimal_helpers.py` (5), `exceptions.py` (35), `database.py` (18), `health_server.py` (85), `logging_setup.py` (100), `query_profiler.py` (58), `charts.py` (33), `vault.py` (17), `vault_client.py` (7).
 
-## Зависимости (Cross-Module)
-*В папке отсутствует `__init__.py`, из-за чего автоматический анализ `archy` пропускает эту директорию (`nodes: []`). Связи подтверждены через RAW-grep.*
+## Инварианты
+- Денежная математика должна использовать `cents_to_usd`/`usd_to_cents` (`units.py`) и `Decimal`, избегая дрейфа `float`.
+- Торговые решения сейчас используют `VERIFIED_DMARKET_FEE_RATE = 0.05` (`fee_utils.py:28`, `src/config.py:42`); не подключать `fee_schedule.py` в торговые решения без полного бэктеста (`26f4843`).
 
-**Входящие вызовы (Кто использует `utils`):**
-- **Главная точка входа:** `src/__main__.py`.
-- **Target Sniping:** Множество вызовов из `src/core/target_sniping/` (`resale_dry.py`, `cycle_orchestrator.py`, `telemetry.py`, `demand_strategy.py`, `position_guard.py`, `filter.py`, `ranking.py`, `resale_prod.py`).
-- **Базовые циклы:** `src/core/shadow_engine.py`, `src/core/resale_pipeline.py`, `src/core/autonomous_scanner.py`.
-- **API & Risk:** `src/risk/fatal_errors.py` (исключения), `src/api/dmarket_api_client/core.py`.
-- **Telegram Bot:** `src/telegram/control_bot/` (`formatters.py`, `__main__.py`, `commands/utils.py`, `commands/views.py`, `resilience.py`).
+## Недавние изменения
+- `26f4843` (2026-11-28): добавлен `src/utils/fee_schedule.py` в observe-only режиме (`FeeSchedule`, `parse_customized_fees`).
+- `51f41a7` (2026-11-24): добавлен `src/utils/units.py` (`cents_to_usd`, `usd_to_cents`).
+- `d635024` (2026-09-22): `config_watcher.py` синхронизирует `os.environ` при reload.
 
-**Исходящие вызовы (От чего зависит `utils`):**
-- **Infrastructure:** `src.config`, `src.db.price_history` (из `charts.py`).
-- *Внутренние зависимости:* `vault.py` импортирует `vault_client.py`. В остальном утилиты независимы.
+## Открытые задачи
+- **B11–B13**: `src/utils/fee_utils.py:28-74` — захардкоженная ставка `VERIFIED_DMARKET_FEE_RATE = 0.05` не верифицирована по актуальной документации DMarket; `fee_schedule.py` ещё не связан с принятием торговых решений.
 
-## Правила для агентов
-- **Не добавлять бизнес-логику:** Эта директория только для чистых функций и изолированных классов-помощников.
-- **Минимум внешних зависимостей:** Утилиты не должны зависеть от API или торговых модулей (кроме конфигов).
-- При добавлении новых исключений, добавлять их только в `exceptions.py`, чтобы сохранять единую иерархию (важно для перехвата в `risk/fatal_errors.py`).
+## Тесты
+- `tests/unit/test_f12_fee_schedule.py`
+- `tests/unit/test_units.py`
+- `tests/unit/test_fee_utils.py`
+- `tests/unit/test_config_watcher.py`
+- `tests/utils/test_http_health_endpoints.py`
 
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

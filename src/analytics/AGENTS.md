@@ -1,38 +1,27 @@
 # Analytics Subsystem — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/analytics/` является корневой для всех аналитических расчетов бота, включая оценку прибыльности, календари событий, отслеживание филлеров и наклеек, а также выступает точкой входа для вложенных аналитических подсистем.
+## Назначение
+`src/analytics/` — оценка событий, самоанализ спреда, надбавки за наклейки/филлеры и фасады к `backtester/` и `price_analytics/`.
 
-**Модули верхнего уровня:**
-- `event_calendar.py` — календарь игровых событий (например, турниры CS2), влияющих на волатильность цен.
-- `self_reflection.py` — модуль самоанализа профита бота (расчет реального P&L на основе истории покупок/продаж).
-- `stickers_evaluator.py` — оценка стоимости наклеек (stickers) на оружии CS2, расчет переплаты за редкие стикеры.
-- `filler_tracker.py` — отслеживание и аналитика предметов-филлеров.
+## Ключевые файлы
+- `src/analytics/event_calendar.py:95` (`EventCalendar`)
+- `src/analytics/self_reflection.py:64` (`SelfReflectionEngine`), `:250` (адаптация `MIN_SPREAD_PCT`)
+- `src/analytics/stickers_evaluator.py:229` (`StickerEvaluator`)
+- `src/analytics/filler_tracker.py:66` (`is_filler`), `:71` (`get_filler_multiplier`)
+- Фасады: `src/analytics/backtester.py`, `src/analytics/price_analytics.py`
 
-**Фасадные файлы (точки входа для подмодулей):**
-- `backtester.py` — фасад для подмодуля `src/analytics/backtester/`.
-- `price_analytics.py` — фасад для подмодуля `src/analytics/price_analytics/`.
-- `historical_data.py` — фасад для подмодуля `src/analytics/historical_data/`.
-- `__init__.py` — реэкспорт.
+## Инварианты
+- Доступ к `price_db` — только на чтение (исключение: кэши в `event_calendar.py:259` и `self_reflection.py`).
+- Использовать только данные DMarket (`cb70b75`).
 
-*(Вложенные подсистемы описаны в их собственных `AGENTS.md` в соответствующих подпапках).*
+## Недавние изменения
+- `cb70b75` (2026-11-25): обновлены комментарии в `src/analytics/stickers_evaluator.py` под DMarket-only (`2b8dcc0`).
+- `1055ff9` (2026-08-02): **Ранее:** `rare_valuation.py` → удалено из рабочего контура (`src/_archived/`) без замены; дубликат `pricing.py`.
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Открытые задачи
+- **B6:** `src/analytics/self_reflection.py:250,279` — адаптивная поправка `MIN_SPREAD_PCT` (используется в `scheduler.py:181-188` без жёсткого ограничителя).
 
-**Входящие вызовы (Кто использует `analytics` корневой уровень):**
-- **Trading Core:** `src/core/target_sniping/core.py`, `filter.py`, `ranking.py`.
-- **Resale / Scanners:** `src/core/resale_pipeline.py`, `src/core/item_intel.py`.
-- **Telegram Bot (UI):** `src/telegram/control_bot/commands/views.py`, `callbacks.py`.
-- **Strategies:** `src/strategies/market_maker.py`.
+## Тесты
+- `tests/unit/test_stickers_evaluator_v15_4.py`, `tests/test_price_history_and_event_shield.py`.
 
-**Исходящие вызовы (От чего зависит `analytics`):**
-- `src.config` (глобальная конфигурация).
-- `src.db.price_history` (получение исторических данных для анализа).
-- *Внутренняя структура (archy):* В корне папки файлы практически не зависят друг от друга, выполняя изолированные аналитические задачи (однако фасадные файлы и `__init__.py` пробрасывают зависимости во вложенные подсистемы).
-
-## Правила для агентов
-- Модули в `src/analytics/` должны быть read-only по отношению к БД (только чтение `price_db`), за исключением `self_reflection.py`, который может обновлять агрегированную статистику, и специализированных коллекторов.
-- Вся сложная математика для определения трендов или бэктестинга вынесена во вложенные пакеты. Корневые модули решают прикладные задачи бота (события, стикеры).
-
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)

@@ -1,28 +1,28 @@
 # API Subsystem — Subsystem Knowledge
 
-## Архитектура и Роли
-Папка `src/api/` является корневой для логики работы с внешними интерфейсами, но, помимо папки-клиента (`dmarket_api_client`), содержит набор независимых утилит для парсинга и обработки данных, приходящих от API.
+## Назначение
+`src/api/` — корневой слой парсинга JSON-ответов DMarket, построения свечей и health-чеков; HTTP-клиент вынесен в `src/api/dmarket_api_client/`.
 
-**Утилиты и Парсеры:**
-- `dmarket_parser.py` — парсер ответов DMarket (на базе Pydantic и `orjson` для ускорения). Осуществляет валидацию и нормализацию приходящих JSON (может дублировать функционал Rust-парсера в зависимости от контекста).
-- `candle_builder.py` — агрегация сырых трейдов в свечи (OHLCV) для графиков и аналитики.
-- `health.py` — эндпоинты проверки состояния API/бота.
-- `exceptions.py` — локальные исключения API-уровня.
+## Ключевые файлы
+- `src/api/dmarket_parser.py:40` (`parse_aggregated_prices`), `:97` (`parse_aggregated_prices_from_dict`) — чистый Python (`orjson` при наличии, `cents_to_usd`)
+- `src/api/candle_builder.py:31` (`Candle`), `:57` (`CandleBuilder`)
+- `src/api/health.py:10` (`HealthCheckResult`), `:24` (`check_database`), `:42` (`check_dmarket_api`)
+- `src/api/exceptions.py:10` (`RateLimitException`)
+- Вложенный клиент: `src/api/dmarket_api_client/` (см. `src/api/dmarket_api_client/AGENTS.md`)
 
-*(Взаимодействие непосредственно с DMarket описано в `dmarket_api_client/AGENTS.md`).*
+## Инварианты
+- Парсинг цен `aggregated-prices` переводит центы в USD через `cents_to_usd` (`src/api/dmarket_parser.py:3`, `09c6621`).
+- Утилиты верхнего уровня (`dmarket_parser.py`, `candle_builder.py`, `health.py`) не зависят от торговой логики `src/core/`.
 
-## Зависимости (Cross-Module)
-*Связи подтверждены через RAW-grep и archy.*
+## Недавние изменения
+- **Ранее:** нативное расширение `Cargo.toml`/`lib.rs` → удалено без замены в `7f2bc37` (2026-11-28); парсинг только на Python (`dmarket_parser.py:40`, `3a1174d`).
+- **Ранее:** `src/api/fair_price_calculator.py` → удалено без замены в `25aad53` (2026-11-21) как мёртвый код.
+- `09c6621` (2026-11-24): перевод центы/доллары в `dmarket_parser.py` через `src/utils/units.py:11`.
 
-**Входящие вызовы (Кто использует файлы `src/api/*.py`):**
-- **Target Sniping:** `src/core/target_sniping/filter.py` (вероятно, использует `dmarket_parser` или `fair_price`).
-- **DMarket Client:** `src/api/dmarket_api_client/market.py`.
+## Открытые задачи
+- Детали клиента DMarket (B10, B11–B13) см. в `src/api/dmarket_api_client/AGENTS.md`.
 
-**Исходящие вызовы:**
-- Файлы верхнего уровня полностью независимы от остального `src.*` кода. Они импортируют только внешние библиотеки (`orjson`, `pydantic`, `structlog`).
-- *Внутренняя структура (archy):* В корне папки файлы не связаны друг с другом (отсутствуют внутренние `edges`). Каждый скрипт — изолированная утилита.
+## Тесты
+- `tests/unit/test_units_call_sites.py`, `tests/unit/test_rs2_no_rust.py`, `tests/unit/test_candle_builder.py`, `tests/api/test_api_health_check.py`.
 
-## Правила для агентов
-- Парсинг ответов: если требуется высокая производительность для парсинга (hot-path), проверьте, нужно ли использовать `dmarket_parser.py` или Rust-модуль.
-
-*Последнее обновление: 2026-09-01. Обновлять при каждом изменении в этой подсистеме.*
+Последнее обновление: 2026-11-29 (HEAD 913346c)
