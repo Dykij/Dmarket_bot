@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-29 — Restore historical STRATEGY_ROADMAP and docs/README bodies (`3aaf88d`)
+- **Before:** `505e929` removed the v14.9/v17.3 strategy plan (213 lines) and the v14.9 docs overview (64 lines).
+- **After:** both files keep the current-state sections on top and the old text verbatim from `fbc8663` under "Историческая версия документа" with a banner.
+- **How:** owner's block appended `git show fbc8663:<file>` with headings demoted outside code fences.
+- **Why:** historical plans are agent context (e.g. FEE_RATE 3% → 5% in v14.9 is the origin of the 5% fee); history is bannered, not deleted (GEMINI.md "Документация после изменений").
+- **Verification:** removed lines vs `505e929` = 0 in both files; banner present once.
+
 ### 2026-11-29 — Refresh remaining working docs (`505e929`)
 - **Before:** 15 working docs (docs/README.md, STRATEGY_ROADMAP, API_ANALYSIS, API_COMPLETE_REFERENCE, DATABASE_ANALYSIS, SECURITY.md ×2, REVIEW.md, TELEGRAM_BOT_API and others) described external oracles as live, flat 10 req/s limits, PostgreSQL, missing files (openapi.yaml, production.yaml, old tests) and an outdated Telegram command set; two external reference copies had no status.
 - **After:** each doc has a status line and current facts with file:line; removed items are written as "Previously: X -> Y" or "removed without replacement in <hash>"; DMARKET_API_FULL_SPEC.md and STEAM_API_REFERENCE.md carry a banner "external copy, not updated".
