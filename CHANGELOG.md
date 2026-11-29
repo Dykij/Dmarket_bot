@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-29 — Remove `CLAUDE.md` (`b3342ff`)
+- **Before:** `CLAUDE.md` (138 lines, last changed in `db23378`, 2026-07-14) held RTK (Rust Token Killer) instructions for Claude Code: "always prefix commands with `rtk`", including `rtk cargo` commands.
+- **After:** no `CLAUDE.md`; agent instructions live in `GEMINI.md` and `AGENTS.md`. `rtk` 0.43.0 stays installed at `~/.local/bin/rtk` (outside the repo).
+- **How:** `git rm CLAUDE.md`.
+- **Why:** Claude Code is not used on this repo (no `claude` binary, no `~/.claude`); OpenCode-family tools read `CLAUDE.md` only when `AGENTS.md` is absent; the "always prefix with rtk" rule conflicts with raw-output evidence because rtk filters output (owner decision).
+- **Verification:** `git ls-files CLAUDE.md` is empty; `rtk --version` prints 0.43.0.
+
 ### 2026-11-28 — Remove dead Rust extension (`7f2bc37`, `3a1174d`)
 - **Before:** Unused Rust crate (`src/rust_core`, `rust_core_src`), `maturin` build step in `Dockerfile`, and Rust fallback comments in `core.py`/`market.py`.
 - **After:** Pure-Python Ed25519 signing via PyNaCl (`src/api/dmarket_api_client/core.py:SigningKey`) and Python JSON parsing (`src/api/dmarket_parser.py:parse_aggregated_prices` with `orjson` when installed).
