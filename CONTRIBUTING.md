@@ -1,5 +1,7 @@
 # Contributing to DMarket Quantitative Engine (v14.9)
 
+Current as of 2026-11-28 (HEAD `3a1174d`). Changes: `CHANGELOG.md`.
+
 First off, thank you for considering contributing to DMarket Quantitative Engine! 🎉
 
 ## Table of Contents
@@ -21,7 +23,7 @@ This project and everyone participating in it is governed by our Code of Conduct
 
 ### Prerequisites
 
-- Python 3.13+ (3.11+ with minor adjustments)
+- Python 3.14 (Docker runtime: `python:3.13-slim`)
 - Git
 - Docker 20.10+ (optional, for containerized development)
 
@@ -297,7 +299,7 @@ Our PR template will guide you through providing:
 
 ### Bug Report Template
 
-Use our [Bug Report Template](.github/ISSUE_TEMPLATE/bug_report.yml):
+Create a Bug Report in GitHub Issues including:
 
 - Clear description
 - Steps to reproduce
@@ -309,7 +311,7 @@ Use our [Bug Report Template](.github/ISSUE_TEMPLATE/bug_report.yml):
 
 ### Feature Request Template
 
-Use our [Feature Request Template](.github/ISSUE_TEMPLATE/feature_request.yml):
+Create a Feature Request in GitHub Issues including:
 
 - Problem statement
 - Proposed solution
@@ -367,10 +369,10 @@ Recommended settings (`.vscode/settings.json`):
 
 ```bash
 # Run with debug mode
-DEBUG=true python -m src.main
+DEBUG=true python -m src
 
-# DRY_RUN mode (no real API calls)
-DRY_RUN=true python -m src.main
+# DRY_RUN mode (no real trades)
+DRY_RUN=true python -m src
 ```
 
 ## Questions?

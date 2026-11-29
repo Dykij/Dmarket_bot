@@ -1,5 +1,20 @@
 # DMarket Bot — Architecture (v18.0)
 
+Current as of 2026-11-28 (HEAD `3a1174d`). Changes: `CHANGELOG.md`.
+
+## Current State (2026-11-28)
+
+- **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.2"`, `src/collector/obi_collector.py:33`).
+- **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
+- **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `rate_limiter.py:90-99` and `core.py:146-154`: `/marketplace-api/v2/offers` (`10.0` RPS), `/marketplace-api/v1/aggregated-prices` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `/marketplace-api/v1/fee` (`110.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
+- **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:162-211`); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
+- **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,342-366`).
+- **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:14`.
+- **Telegram commands:** 19 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py:33-51`: `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/prices`, `/test`, `/settings`, `/clock`, `/refresh`, `/help`), plus command routers `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` (`src/telegram/control_bot/commands/`).
+- **DRY_RUN:** `True` by default (`src/config.py:236,240-242`).
+- **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.2"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-data-collection.yml`, exports to `data` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 found no economically significant signal, owner decision).
+- **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`).
+
 ## Overview
 
 The DMarket Bot v18.0 is an **Order Book Imbalance (OBI) Demand-Based Trading System** for CS2 skins on the DMarket marketplace. 204 Python modules across 15+ packages, 30+ quantitative algorithms, 16 microstructure filters.
@@ -16,12 +31,8 @@ Key architectural properties:
 |--------|--------|---------|-------|
 | DMarket aggregated prices | **PRIMARY** | demand_strategy, filter | bid_count, ask_count, best_bid, best_ask |
 | DMarket targets-by-title | **ACTIVE** | demand_strategy | Direct demand signal (buy orders) |
-| Market.CSGO | DEPRECATED | — | oracle_discount (legacy) |
-| Waxpeer | DEPRECATED | — | oracle_discount (legacy) |
-| CSFloat | DEPRECATED | — | oracle_discount (legacy) |
-| Steam | DEPRECATED | — | oracle_discount (legacy) |
 
-**Decision:** Oracle-based strategies (has_oracle_discount, has_cross_market, has_dmarket_underpriced) are deprecated. Demand strategy uses only DMarket data. Oracle code preserved for future use.
+**Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено на DMarket-only логику (`agg_prices` в `filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; архивация в `8e793a9` 2026-08-03, `WITHDRAWAL_FEE_RATE=0.0` в `25aad53` 2026-11-21, очистка остаточных комментариев и `*_API_KEY` в `cb70b75`–`36de495` 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket по стакану OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 
 ## Reachability Table v18
 
@@ -61,22 +72,22 @@ Key architectural properties:
 ┌──────────────────────────────────────────────────────────────────┐
 │                    DMarket Bot v16.2                              │
 │                                                                  │
-│  ┌────────────┐  ┌────────────────┐  ┌─────────────┐            │
-│  │ Aggregated │  │ MultiSource    │  │ Price-Range │            │
-│  │ Prices API │  │ Oracle (4 src) │  │ Scanner     │            │
-│  │ (DMarket)  │  │ + FairPrice    │  │ (500 items) │            │
-│  └─────┬──────┘  └─────┬──────────┘  └──────┬──────┘            │
-│        │               │                    │                   │
-│        └───────────────┼────────────────────┘                   │
+│  ┌────────────┐  ┌─────────────┐                                │
+│  │ Aggregated │  │ Price-Range │                                │
+│  │ Prices API │  │ Scanner     │                                │
+│  │ (DMarket)  │  │ (500 items) │                                │
+│  └─────┬──────┘  └──────┬──────┘                                │
+│        │                │                                       │
+│        └────────────────┘                                       │
 │                        ↓                                        │
 │  ┌────────────────────────────────────────────────────────────┐ │
 │  │ 6-Stage Cycle Pipeline (CycleOrchestrator)                 │ │
 │  │                                                            │ │
-│  │  1. Prepare   — balance, oracle init, state reconciliation │ │
+│  │  1. Prepare   — balance, state reconciliation              │ │
 │  │  2. Scan      — aggregated prices, cheapest listings       │ │
-│  │  3. Prefetch  — bulk fees, oracle batch, pump detection    │ │
+│  │  3. Prefetch  — bulk fees (customized-fees), pump detect   │ │
 │  │  4. Evaluate  — 30+ filters, Kelly, value detection        │ │
-│  │  5. Execute   — slippage + oracle re-check + buy           │ │
+│  │  5. Execute   — slippage check + buy                       │ │
 │  │  6. Postproc  — auto-resale, reprice, telemetry            │ │
 │  └────────────────────────────────────────────────────────────┘ │
 │                        ↓                                        │
@@ -105,9 +116,8 @@ src/
 │   │   ├── validations.py         # Standalone validation checks (520 lines)
 │   │   ├── ranking.py             # Spread ranking + regime + trend
 │   │   ├── pricing.py             # Price calculations (float, pattern, fade)
-│   │   ├── execution.py           # Buy execution + slippage + oracle re-check
+│   │   ├── execution.py           # Buy execution + slippage check
 │   │   ├── position_guard.py      # Fee-aware stop-loss/take-profit
-│   │   ├── value_pipelines.py     # Dual-signal VALUE+SPREAD pipeline
 │   │   ├── scanner.py             # Market scanner + DOM cache
 │   │   ├── resale.py              # Resale mixin (DRY/PROD routing)
 │   │   ├── resale_prod.py         # Production resale + A-S pricing
@@ -140,7 +150,6 @@ src/
 │   │   ├── bayesian_stats.py      # Bayesian Kelly + confidence-weighted
 │   │   ├── regime_detector.py     # Markov regime + Hurst
 │   │   ├── sell_optimizer.py      # Ternary search optimal sell
-│   │   ├── spread_optimizer.py    # Binary search MIN_SPREAD
 │   │   ├── trend_strength.py      # LIS trend detection
 │   │   ├── sliding_window.py      # O(1) min/max deque
 │   │   ├── thompson_sampling.py   # Thompson Sampling A/B testing
@@ -159,23 +168,17 @@ src/
 │   ├── self_reflection.py         # Adaptive parameter tuning
 │   └── event_calendar.py          # CS2 Major / Steam Sale calendar
 │
-├── api/                           # External API clients + oracles
+├── api/                           # DMarket API client + parsing
 │   ├── dmarket_api_client/        # DMarket Trading API v2 (mixin-based)
 │   │   ├── core.py                # Ed25519 signing, rate limiting
-│   │   ├── market.py              # GET /exchange/v1/market/items
-│   │   ├── account.py             # GET /exchange/v1/user-inventory
+│   │   ├── market.py              # POST /marketplace-api/v1/aggregated-prices, GET /exchange/v1/customized-fees
+│   │   ├── account.py             # GET /marketplace-api/v2/user/inventory
 │   │   ├── offers.py              # batchCreate/batchUpdate/batchDelete
 │   │   ├── targets.py             # PATCH /exchange/v1/offers-buy + targets
 │   │   ├── fees.py                # Fee calculation
-│   │   ├── rate_limiter.py        # Token bucket
+│   │   ├── rate_limiter.py        # EndpointRateLimiter
 │   │   ├── backoff.py             # Circuit breaker
 │   │   └── exceptions.py          # API exceptions
-│   ├── multi_source_oracle.py     # 4-source oracle + freshness guard + caching
-│   ├── oracle_factory.py          # Oracle factory (game-specific)
-│   ├── steam_oracle.py            # Steam Community Market oracle
-│   ├── waxpeer_oracle.py          # Waxpeer oracle
-│   ├── market_csgo_oracle.py      # Market.CSGO oracle
-│   ├── csfloat_oracle.py          # CSFloat oracle
 │   ├── candle_builder.py          # OHLCV candle construction
 │   └── dmarket_parser.py          # Response parsing (Python)
 │
@@ -208,8 +211,7 @@ src/
 │   ├── base.py                    # BaseStrategy abstract class
 │   ├── almgren_chriss.py          # Optimal execution trajectory
 │   ├── twap.py                    # Time-Weighted Average Price
-│   ├── market_maker.py            # Market making
-│   └── cross_market.py            # Cross-market arbitrage
+│   └── market_maker.py            # Market making
 │
 ├── telegram/                      # Telegram bot interface
 │   ├── notifier.py                # Async notification sender
@@ -270,7 +272,7 @@ flowchart TD
 - **Tracking by Title (72e25da)**: Purchases were tracked by `title` instead of `offerId`. Batch failures with identical titles recorded false successes. Fixed by using unique `offerId`.
 - **TxFailed + dmOffersStatus (67f3124)**: When whole transaction failed (`TxFailed`), code still parsed sub-offers as "started" = true, recording false positives. Fixed by failing whole batch on `TxFailed`.
 - **Slippage Fallback (50edab6)**: Fallback to `current_listings[0]` allowed wrong prices to slip through. Fixed via fail-closed (`return None`).
-- **DRY_RUN Risk Code**: `adjusted_size_usd` continuous-math soft adjustments are dead code in PROD, as assets are indivisible and PROD `pre_trade_check` is a binary block.
+- **DRY_RUN Risk Code**: `adjusted_size_usd` continuous-math soft adjustments have no effect in PROD, as assets are indivisible and PROD `pre_trade_check` is a binary block.
 
 ## Filter Pipeline (30+ stages)
 
@@ -284,20 +286,13 @@ Kelly sizing       — Bayesian + EWMA adaptive (Half Kelly 50%)
 Microstructure     — OBI, OFI, VWAP, CVD, VPIN, adverse selection,
                      vol regime, roll spread, Hawkes, Bollinger, DEMA,
                      MACD, Hurst, HMM, slippage-at-risk, volume profile
-Cross-market arb   — inter-market opportunity evaluation
 Liquidity gate     — minimum liquidity threshold
 Crash detection    — market crash signals
 Wash trading       — wash trade pattern detection
 Volatility         — volatility validation
 Order book depth   — depth analysis
-Oracle resolution  — cs_snapshots (batch) → cache → per-item call
-Spread gate        — intra-spread, cross-market, oracle discount,
-                     dmarket-underpriced
-  └─ NOV-2: When ALL oracles down (cs_price==0),
-     blocks oracle-dependent strategies;
-     intra-spread (pure DMarket-internal) remains allowed
-Oracle overpricing — DMarket > 1.5× oracle → skip
-List price calc    — oracle ask, cross-market bid
+Spread gate        — intra-spread (DMarket-internal only; **Ранее:** oracle-валидация в `filter.py` → заменено на DMarket `agg_prices` в `2b8dcc0` 2026-08-05; комментарии обновлены в `cb70b75` 2026-11-25)
+List price calc    — DMarket best_bid / Avellaneda-Stoikov
 Value detection    — float premium, dirty BS, filler demand,
                      pattern/phase, sticker value, float-date
 Min margin check   — list_price < 1.02 × base → reject
@@ -315,23 +310,16 @@ Composite score    — reject if < 0.2
 | **Sell (batch)** | POST | `/marketplace-api/v2/offers:batchCreate` | `offers.py:62` |
 | **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py:83` |
 | **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py:97` |
-| **Market items** | GET | `/exchange/v1/market/items` | `market.py:39` |
-| **User offers** | GET | `/exchange/v1/user-offers` | `offers.py:33` |
-| **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py:120` |
-| **Create targets** | POST | `/marketplace-api/v1/user-targets/create` | `targets.py:61` |
-| **User inventory** | GET | `/exchange/v1/user-inventory` | `account.py:57` |
+| **Aggregated prices** | POST | `/marketplace-api/v1/aggregated-prices` | `market.py:69` |
+| **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:167` |
+| **User offers** | GET | `/exchange/v1/user-offers` | `offers.py` |
+| **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py` |
+| **Create targets** | POST | `/marketplace-api/v1/user-targets/create` | `targets.py` |
+| **User inventory** | GET | `/marketplace-api/v2/user/inventory` | `account.py:136` |
 
-## Multi-Source Oracle
+## External Oracles History
 
-| Source | Type | Update | Freshness |
-|--------|------|--------|-----------|
-| Market.CSGO | Batch, free | 5 min | Staleness check |
-| Waxpeer | Batch, free | 5 min | Staleness check |
-| CSFloat | Per-item, API key | 5 min | Staleness check |
-| Steam | Per-item, free | 30 min | Staleness check |
-| DMarket | Real-time | Each cycle | Always fresh |
-
-Caching: Dynamic TTL (5/15/30 min based on volatility) in `multi_source_oracle.py`.
+**Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → перенесены в `8e793a9` (2026-08-03), удалены и заменены в торговом контуре (`filter.py`, `resale_prod.py`, `resale_pipeline.py`) на DMarket-only логику (`agg_prices`) в `2b8dcc0` (2026-08-05), с последующей очисткой `ORACLE_*`/остатков в `090fc78` (2026-08-05) и `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Причина:** отказ от внешних оракулов, стратегия ограничена DMarket (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 
 ## Risk Management
 
@@ -355,8 +343,6 @@ Caching: Dynamic TTL (5/15/30 min based on volatility) in `multi_source_oracle.p
 | Control | Description |
 |---------|-------------|
 | Slippage Protection | Re-verify listing prices before buy; abort if >5% increase |
-| Oracle Re-check (NOV-3) | Fresh oracle price before buy; abort if >10% drift or below profitability |
-| Oracle-Down Guard (NOV-2) | Block oracle-dependent strategies when ALL oracles fail |
 | Idempotency Keys | SHA256(item_id + price_cents)[:16] — prevents duplicate orders |
 | Inventory Cap | Cumulative tracking prevents intra-batch overspending |
 | Circuit Breaker | Blocks requests when circuit is open (5 consecutive failures) |
@@ -378,10 +364,8 @@ The API client (`src/api/dmarket_api_client/targets.py`) retains `batch_create_t
 | `src/core/target_sniping/core.py` | Main SnipingLoop (10 mixins) |
 | `src/core/target_sniping/cycle_orchestrator.py` | 6-stage pipeline |
 | `src/core/target_sniping/filter.py` | 30+ filter evaluation |
-| `src/core/target_sniping/execution.py` | Buy execution + slippage + oracle re-check |
+| `src/core/target_sniping/execution.py` | Buy execution + slippage check |
 | `src/core/target_sniping/position_guard.py` | Fee-aware stop-loss/take-profit |
-| `src/core/target_sniping/value_pipelines.py` | Dual-signal VALUE+SPREAD |
-| `src/api/multi_source_oracle.py` | 4-source oracle + caching + freshness guard |
 | `src/api/dmarket_api_client/targets.py` | PATCH /exchange/v1/offers-buy |
 | `src/api/dmarket_api_client/offers.py` | Sell/reprice/cancel batch endpoints |
 | `src/db/price_history/core.py` | SQLite connection, WAL, migrations |

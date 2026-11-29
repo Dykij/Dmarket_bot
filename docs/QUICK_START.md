@@ -1,4 +1,6 @@
-# 🚀 Быстрый старт: DMarket Quantitative Engine (v14.9)
+# Быстрый старт: DMarket Quantitative Engine (v14.9)
+
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
 
 **Дата**: Июнь 2026 г.
 **Версия**: 14.9.0
@@ -17,10 +19,10 @@
 
 ## 📋 Предварительные требования
 
-- ✅ Docker 20.10+ **или** Python 3.13+
+- ✅ Docker 20.10+ **или** Python 3.14 (Docker: `python:3.13-slim`)
 - ✅ Telegram Bot Token ([@BotFather](https://t.me/BotFather))
 - ✅ DMarket API Keys ([DMarket Profile](https://dmarket.com/profile/api))
-- ✅ Free oracles (Market.CSGO + Waxpeer + CSFloat + Steam — no API key needed)
+- ✅ **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено в торговом контуре на DMarket `agg_prices` (`filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05); остаточные ссылки и `*_API_KEY` очищены в `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Причина:** стратегия ограничена DMarket OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 - ✅ Мини-ПК или Raspberry Pi 4/5 с Linux
 
 ---
@@ -91,20 +93,18 @@ DRY_RUN=true
 - **Drawdown Freeze**: При просадке >15% — стоп покупок
 - **Capital Velocity**: Минимум 0.5× оборота/неделю
 
-### Value Scanner (v14.9)
-- **Dual-Signal Pipeline**: VALUE (rarity-based) + SPREAD (intra-market)
-- **Relaxed Microstructure**: HFT фильтры отключены по умолчанию
-- **Expanded Coverage**: 500 titles/cycle, 50 oracle validations
+### Стратегия и сканер
+- **Single-Venue DMarket**: **Ранее:** `value_pipelines.py` и `multi_source_oracle.py` → `value_pipelines.py` удалён без замены из рабочего контура в `1055ff9` (2026-08-02, дубликат `filter.py`), а внешние оракулы удалены и заменены в `filter.py`/`resale_prod.py`/`resale_pipeline.py` на DMarket `agg_prices` в `2b8dcc0` (2026-08-05), с очисткой остатков в `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Причина:** стратегия ограничена DMarket (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
+- **OBI & Spread**: Внутрирыночный анализ стакана и спреда на DMarket (`src/core/target_sniping/`)
+- **Relaxed Microstructure**: HFT фильтры настраиваются в `src/config.py`
 
 ### Docker
 - Multi-stage build для x86_64 + ARM64 (Raspberry Pi, Celeron)
 - Health check `/healthz`, memory limits, persistent volumes
 
-### Архитектура (v14.9)
-- Модули разбиты: multi_source_oracle (5 файлов), microstructure (4), target_sniping (16+)
-- **NEW v14.9**: value_pipelines.py — Dual-signal evaluation (VALUE + SPREAD)
-- Telegram: 16 кнопок, все исправлены и протестированы
-- Тесты: 289 (unit + bottleneck + sandbox)
+### Архитектура
+- Модули: `microstructure` (4 файла), `target_sniping` (`src/core/target_sniping/`), `dmarket_api_client` (`src/api/dmarket_api_client/`)
+- Telegram: панель управления и команды в `src/telegram/control_bot/`
 
 ---
 

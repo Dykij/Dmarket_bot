@@ -1,4 +1,6 @@
-# 📚 ALGORITHMS.md — Полная документация по алгоритмам DMarket Bot
+# ALGORITHMS.md — Полная документация по алгоритмам DMarket Bot
+
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
 
 > **Версия:** v15.9 | **Дата:** 16 июля 2026  
 > **Количество алгоритмов:** 20  
@@ -402,8 +404,8 @@ O(1) amortized min/max через монотонный дек. Использу�
 Поиск адаптивного MIN_SPREAD через binary search. Находит минимальный спред, дающий целевой win rate.
 
 ### Где внедрён
-- **Файл:** `src/analysis/algo_pack/spread_optimizer.py`
-- **Параметры:** `Config.INTRA_MIN_SPREAD_PCT`
+- **Ранее:** `spread_optimizer.py` → удалено из рабочего контура (перемещено в `src/_archived/spread_optimizer.py`) без замены в `1055ff9` (2026-08-02). **Причина:** неиспользуемый дубликат `sell_optimizer`.
+- **Параметры:** `Config.INTRA_MIN_SPREAD_PCT` (`src/config.py:47`)
 
 ---
 

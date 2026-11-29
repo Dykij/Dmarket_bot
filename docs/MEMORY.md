@@ -1,5 +1,7 @@
 # Project Memory (MEMORY.md)
 
+> Historical record (2026-08 to 2026-09). Not updated. Current state — `docs/ARCHITECTURE.md` (Current State), changes — `CHANGELOG.md`.
+
 ## Current State & Recent Accomplishments
 - **Test Suite Performance:** Full test suite (1900+ tests) takes ~5.5-6 minutes. Binary search and `--durations=15` profiling confirm there are no hanging tests or deadlocks (slowest test is 3.23s, average is ~0.17s). The duration is objectively long but not pathological.
 - **Oracle Removal:** Fully removed external oracles (Market.CSGO, Waxpeer, CSFloat, Steam) in commit `2b8dcc0`. Strategy now exclusively depends on DMarket API.

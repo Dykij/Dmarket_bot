@@ -1,4 +1,6 @@
-# 🚀 Deployment Guide (v14.9)
+# Deployment Guide (v14.9)
+
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
 
 **Версия**: 14.9.0
 **Последнее обновление**: Июнь 2026
@@ -9,7 +11,7 @@
 
 Руководство по развертыванию DMarket Quantitative Engine. Поддерживаемые платформы:
 - **Docker** (рекомендовано) — x86_64 + ARM64 (Raspberry Pi 4/5, mini-PC, сервер)
-- **Bare metal** — Python 3.13+ напрямую на Linux
+- **Bare metal** — Python 3.14 напрямую на Linux (в Docker: `python:3.13-slim`)
 - **Совместимость**: Intel Celeron, Raspberry Pi 4/5, Steam Deck, любой Linux x86_64/aarch64
 
 ---
@@ -130,7 +132,7 @@ docker compose up -d
 
 ### Требования
 
-- Python 3.13+ (или 3.11+)
+- Python 3.14 (в Docker: `python:3.13-slim`)
 - Linux (Debian/Ubuntu recommended)
 
 ### Установка
@@ -191,7 +193,7 @@ sudo systemctl start dmarket-bot
 - [ ] Memory limits в docker-compose.yml (512M)
 - [ ] Health check настроен (HTTP :9091/healthz)
 - [ ] Баланс DMarket ≥ $20 (минимум для работы balance-аware)
-- [ ] Oracle rate limits configured
+- [ ] DMarket `EndpointRateLimiter` активен (`src/api/dmarket_api_client/rate_limiter.py`)
 - [ ] Telegram bot token жив и без конфликтов
 - [ ] Lock file механизм активен (bot.lock)
 

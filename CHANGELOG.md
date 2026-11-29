@@ -2,6 +2,127 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] - 2026-11-28
+
+### 2026-11-28 — Remove dead Rust extension (`7f2bc37`, `3a1174d`)
+- **Before:** Unused Rust crate (`src/rust_core`, `rust_core_src`), `maturin` build step in `Dockerfile`, and Rust fallback comments in `core.py`/`market.py`.
+- **After:** Pure-Python Ed25519 signing via PyNaCl (`src/api/dmarket_api_client/core.py:SigningKey`) and Python JSON parsing (`src/api/dmarket_parser.py:parse_aggregated_prices` with `orjson` when installed).
+- **How:** Deleted `src/rust_core/` (including 110 tracked build artifacts) and `rust_core_src/`, removed Rust build stage from `Dockerfile` and `maturin`/`pyo3-binconfig` from `requirements.in`/`requirements.txt`, updated `core.py`, `dmarket_parser.py`, `market.py`, docs, and added `tests/unit/test_rs2_no_rust.py` (`3a1174d` cleaned remaining stale Rust comments).
+- **Why:** Evaluation (`rs1`) showed loop CPU was 0.19–1.75% of limiter wait time, Rust signing was slower than PyNaCl (39.96 vs 25.27 µs), Rust parser diverged from Python on `<>$` in item titles, `pyo3 0.23` did not support Python 3.14, and Docker build failed on `.cargo/config.toml` linker `/tmp/zig-cc.sh`.
+- **Verification:** `tests/unit/test_rs2_no_rust.py`, `tests/unit/test_units_call_sites.py`; full suite 1912 passed, `podman` builder `rc=0`, 3/3 mutants killed.
+
+### 2026-11-28 — Agent workflow and hygiene rules in `GEMINI.md` (`6ffbe8b`, `1b5dfe5`)
+- **Before:** Ambiguity on where to store temporary files, `task.md`/`implementation_plan.md` artifacts, retry limits, and test-weakening rules.
+- **After:** Explicit rules in `GEMINI.md`: new repo files only when named, scratch files in `/tmp/agent_evals/`, `task.md`/`implementation_plan.md` in Antigravity brain folder, max 3 fix attempts per error, and no test skipping/weakening.
+- **How:** Updated `GEMINI.md` (`+7` lines in `6ffbe8b`, artifact path clarification in `1b5dfe5`).
+- **Why:** Prevent repository clutter, scope creep, and silent test degradation during autonomous agent runs.
+- **Verification:** Policy review in `GEMINI.md`.
+
+### 2026-11-28 — Customized-fees schedule parser and limiter key (`26f4843`)
+- **Before:** Limiter used stale key `/marketplace-api/v1/low-fee-items`; `market.py` fetched `/exchange/v1/customized-fees` with `limit=100` and no `offset` pagination.
+- **After:** `src/utils/fee_schedule.py:FeeSchedule` and `parse_customized_fees()` parse `defaultFee` and `reducedFees` tiers; `src/api/dmarket_api_client/market.py:get_customized_fees_all()` paginates via `offset`; limiter key updated to `/exchange/v1/customized-fees` (limit `6` RPS) in `rate_limiter.py:94` and `core.py:150`. Trading decisions still use `Config.FEE_RATE=0.05` (`F1.2` observe-only).
+- **How:** Added `src/utils/fee_schedule.py`, `get_customized_fees_all()` in `market.py`, updated limiter dicts in `rate_limiter.py` and `core.py`, added fixture `tests/fixtures/dmarket_customized_fees_sample.json`.
+- **Why:** Observe live DMarket customized-fees schedule (`defaultFee` 10%, `reducedFees` 2% on listed titles, changing daily) before any backtest-gated switch (`F1.3`), and align limiter key with the live endpoint (`B9`).
+- **Verification:** `tests/unit/test_f12_fee_schedule.py` (8 new + 1 characterization test), 5/5 mutants killed, full suite 1907 passed.
+
+### 2026-11-27 — `tradable=False` no longer means `trade_protected` (`7fdcd1f`)
+- **Before:** `get_user_inventory_detailed()` marked items as `trade_protected` whenever `attributes.tradable` was `False`, even with epoch/null `unlockDate` and no `revertPendingUntil`, causing `FinalizationTime=0.0` and permanent listing blocks in `_skip_if_locked`.
+- **After:** `trade_protected` is derived only from a future `unlockDate` or `revertPendingUntil` (`src/api/dmarket_api_client/account.py`); other non-reverted/non-sold items are `active`.
+- **How:** Updated lock-status derivation in `src/api/dmarket_api_client/account.py` (`+3/-1` lines).
+- **Why:** Per DMarket spec, `tradable` indicates Steam tradeability rather than DMarket Trade Protection (live `v2/offers` includes listed items with `tradable=False`).
+- **Verification:** `tests/unit/test_sel5_inventory_v2.py` (T6, T7), mutant `sel6:is-locked` killed, full suite 1898 passed.
+
+### 2026-11-27 — Migrate `get_user_inventory_detailed` to `v2 user/inventory` (`08867f7`, `4814c1a`)
+- **Before:** `get_user_inventory_detailed()` called `GET /exchange/v1/user-inventory`, which returned `404` and broke phantom/revert/trade-protection sync in `inventory.py`.
+- **After:** `get_user_inventory_detailed()` queries `GET /marketplace-api/v2/user/inventory` with cursor pagination (`src/api/dmarket_api_client/account.py:165-178`) and normalizes responses to the expected structure.
+- **How:** Rewrote `get_user_inventory_detailed()` in `src/api/dmarket_api_client/account.py`, updated `src/api/dmarket_api_client/AGENTS.md` (`4814c1a`), and added live-masked fixture `tests/fixtures/dmarket_v2_user_inventory_sample.json`.
+- **Why:** `/exchange/v1/user-inventory` was removed from DMarket API (`404`), silently disabling live inventory reconciliation.
+- **Verification:** `tests/unit/test_sel5_inventory_v2.py` (5 tests), 4/4 mutants killed, full suite 1896 passed.
+
+### 2026-11-27 — Single-flight guard for `/sell_item` confirm (`59ac46a`)
+- **Before:** Two rapid taps on the "Sell" confirmation button could both pass the `idle` check and list the same asset twice in live mode.
+- **After:** `execute_sell_item()` wraps `_execute_sell_item_once()` with an atomic in-flight row-ID guard returning `reason="in_progress"` on duplicate callbacks (`src/telegram/control_bot/commands/sell_item.py`).
+- **How:** Added in-flight tracking set with `try/finally` release in `src/telegram/control_bot/commands/sell_item.py`.
+- **Why:** Prevent duplicate live sell listings from double-tapped Telegram inline buttons.
+- **Verification:** `tests/unit/test_sel3_sell_paths.py` (T10, T11), 3/3 mutants killed.
+
+### 2026-11-27 — `/sell_item`, honest `/liquidate`, exclusive-safe `/sell`, `/help` cleanup (`3b9ed83`)
+- **Before:** `/sell` did not skip `exclusive` items; `/liquidate` fell back to `buy_price * 0.95` when `_current_agg_prices` was absent; `/help` referenced non-existent `/set`; no single-item manual sell command existed.
+- **After:** Added `/sell_item` (`src/telegram/control_bot/commands/sell_item.py`); `ResalePipeline.sell_inventory_items()` skips `exclusive`; `emergency_liquidate_all()` (`src/core/target_sniping/position_guard.py`) fetches fresh DMarket `best_bid` and skips items without a bid instead of `×0.95`; `/help` drops `/set` and lists `/sell_item`.
+- **How:** Added `sell_item.py`, updated `resale_pipeline.py`, `position_guard.py`, `callback_data.py`, `commands/__init__.py`, `commands/control.py`, `commands/lifecycle.py`, and `lifecycle.py`.
+- **Why:** Protect `exclusive` (keep-forever) items from accidental bulk sale, ensure `/liquidate` uses real market bids, and align `/help` with actual commands.
+- **Verification:** `tests/unit/test_sel3_sell_paths.py` (9 tests), `tests/unit/test_telegram_control.py`, 8/8 mutants killed, full suite 1889 passed.
+
+### 2026-11-27 — Stop-loss and take-profit skip `exclusive` items (`b852a87`)
+- **Before:** `check_stop_losses()` and `check_take_profits()` in `position_guard.py` could auto-sell `exclusive=1` (keep-forever) items at plain `best_bid`.
+- **After:** Both `check_stop_losses()` and `check_take_profits()` skip rows with `exclusive` set (`src/core/target_sniping/position_guard.py`).
+- **How:** Added `exclusive` guard in both loops in `src/core/target_sniping/position_guard.py` (`+4` lines).
+- **Why:** Prevent rare/sticker-valued items marked `exclusive` from being liquidated as plain copies.
+- **Verification:** `tests/unit/test_position_guard.py` (`TestExclusiveNotAutoSold`), 3/3 mutants killed.
+
+### 2026-11-27 — Select `strategy` and `exclusive` in `get_virtual_inventory` (`5b34914`)
+- **Before:** `get_virtual_inventory()` omitted `strategy` and `exclusive` columns from its `SELECT`, hiding keep-forever flags from `resale.py`, `formatters.py`, and `position_guard.py`.
+- **After:** `get_virtual_inventory()` selects `strategy` and `exclusive` (`src/db/price_history/inventory.py`).
+- **How:** Updated SQL `SELECT` in `src/db/price_history/inventory.py` (`+2/-1` lines).
+- **Why:** Expose persisted `exclusive` and `strategy` columns to downstream inventory consumers.
+- **Verification:** `tests/unit/test_row_dict_contract.py` (2 SQLite contract tests), 4/4 mutants killed.
+
+### 2026-11-26 — `get_virtual_inventory` returns `dict` instead of `sqlite3.Row` (`f0fd199`)
+- **Before:** `get_virtual_inventory()` returned `sqlite3.Row` objects without `.get()`, crashing `check_stop_losses()`, `cycle_orchestrator._stage_postprocess()`, `cmd_liquidate`, and `_sync_inventory_statuses`.
+- **After:** `get_virtual_inventory()` returns `list[dict]` (`src/db/price_history/inventory.py`), restoring stop-loss checks, inventory equity calculation, and `/liquidate`.
+- **How:** Converted returned rows with `dict(r)` in `src/db/price_history/inventory.py` (`+4/-2` lines).
+- **Why:** Callers relied on `.get()` while unit tests mocked dicts, masking the `AttributeError` in production SQLite runs.
+- **Verification:** `tests/unit/test_row_dict_contract.py` (4 SQLite tests), 4/4 mutants killed, full suite 1876 passed.
+
+### 2026-11-26 — Preserve parentheses in signed URLs and `params=` guard (`080bc78`, `0dc6884`)
+- **Before:** `_prepare_request_params()` and `market.get_market_items_v2()` stripped `(` and `)` from titles (breaking queries like `"AK-47 | Redline (Field-Tested)"`) because `yarl` re-quoted `%28/%29` and invalidated signatures.
+- **After:** Parentheses are preserved; requests use `yarl.URL(url, encoded=True)` so the wire query matches the signed string (`src/api/dmarket_api_client/core.py`, `market.py`), guarded by a test ensuring `_request_once` passes no `params=` to `session.request` (`0dc6884`).
+- **How:** Updated URL construction in `core.py` and `market.py` (`080bc78`); added `params=` guard assertion in `tests/unit/test_signing_parens.py` (`0dc6884`).
+- **Why:** Stripping parentheses caused `last-sales` to return 0 sales for wear-titled items (live check: 20 sales HTTP 200 after fix).
+- **Verification:** `tests/unit/test_signing_parens.py` (14 tests), 4/4 mutants killed, full suite 1883 passed.
+
+### 2026-11-26 — Remove remaining external-marketplace code, config, and secrets (`cb70b75`, `aca4e9e`, `7664393`, `d7de137`, `36de495`)
+- **Before:** Leftover external-marketplace code (`get_waxpeer_api`, `OracleResult`), Waxpeer/`ORACLE_*` keys in `.env.example`, `Config` fields (`MARKETCSGO_API_KEY`, `WAXPEER_API_KEY`, `CSFLOAT_API_KEY`, `STEAM_API_KEY`), broken `scripts/telegram_chain_test.py`, and `SecurityAuditor` CSFloat/Waxpeer patterns.
+- **After:** DMarket-only `Config`, `.env.example`, `SecurityAuditor`, and comments referencing DMarket `aggregated-prices` instead of `MultiSourceOracle`/`CSFloat`/`Steam`.
+- **How:** Removed dead functions/mocks/configs in `src/core/app_initialization.py`, `src/models/market.py`, `src/models/protocols.py`, `src/core/target_sniping/filter.py`, `src/core/target_sniping/scheduler.py`, `src/core/resale_pipeline.py`, `src/analytics/stickers_evaluator.py`, `src/analysis/algo_pack/event_driven.py` (`cb70b75`), `scripts/telegram_chain_test.py` (`aca4e9e`), `src/config.py` and `src/models/AGENTS.md` (`7664393`, `36de495`), `src/risk/security_auditor.py` (`d7de137`), and tests in `tests/core/test_core_initialization.py`, `tests/fixtures/__init__.py`, `tests/fixtures/mock_responses.py`, `tests/unit/test_market_models.py`, `tests/unit/test_strategies.py`, `tests/risk/test_security_auditor.py`.
+- **Why:** Strategy narrowed exclusively to DMarket-internal OBI/OFI trading (owner decision).
+- **Verification:** AST compare 14/14 OK (`cb70b75`), `Config` loads with `extra="ignore"`, `ruff` OK, full suite 1872 passed.
+
+### 2026-11-25 — Single wait on HTTP 429 (`e2d22db`)
+- **Before:** On HTTP 429, `_handle_response_error()` slept adaptive backoff and `tenacity` waited `RETRY_WAIT` (2–10s) a second time before retrying.
+- **After:** `make_request()` uses `_retry_wait`, returning `0` wait for HTTP 429 and `RETRY_WAIT` for other retryable errors (`src/api/dmarket_api_client/core.py`).
+- **How:** Added `_retry_wait` helper in `src/api/dmarket_api_client/core.py` (`+9/-1` lines).
+- **Why:** Eliminate redundant double-sleeping on 429 rate-limit responses.
+- **Verification:** `tests/unit/test_retry_wait_429.py` (6 tests), 3/3 mutants killed, full suite 1869 passed.
+
+### 2026-11-25 — Parse DMarket JSON error body (`dm_code`, `dm_message`) (`ffba51b`)
+- **Before:** HTTP error responses raised plain `aiohttp.ClientResponseError` without structured DMarket error fields.
+- **After:** `_handle_response_error()` raises `DMarketResponseError` (subclass of `ClientResponseError`) with `dm_code`, `dm_message`, and `dm_body` parsed from JSON (`src/api/dmarket_api_client/exceptions.py`, `core.py`).
+- **How:** Added `DMarketResponseError` in `exceptions.py` and JSON body parsing in `core.py`.
+- **Why:** Surface structured DMarket error codes/messages to callers while keeping `isinstance(..., ClientResponseError)` compatibility.
+- **Verification:** `tests/unit/test_api_error_body.py` (6 tests), 6/6 mutants killed, full suite 1863 passed.
+
+### 2026-11-24 — Explicit cents/USD unit conversion helpers (`51f41a7`, `09c6621`, `415428e`, `bb0bdc6`, `a588dfa`)
+- **Before:** Inline `/ 100.0` and `int(round(* 100))` conversions were scattered across API parsers and `target_sniping`.
+- **After:** `cents_to_usd()` and `usd_to_cents()` in `src/utils/units.py` centralize cents/USD conversion across `dmarket_parser.py`, `account.py`, `offers.py`, `market.py`, `models/market.py`, and `target_sniping` (`execution.py`, `filter.py`, `ranking.py`, `scanner.py`).
+- **How:** Added `src/utils/units.py` (`51f41a7`), migrated API layer (`09c6621`) and `target_sniping` (`bb0bdc6`), added call-site and `offers-buy` amount tests (`415428e`, `a588dfa`).
+- **Why:** Make cents vs. USD boundaries explicit across DMarket endpoints and trading logic (`Ф1.1`).
+- **Verification:** `tests/unit/test_units.py` (33 tests), `tests/unit/test_units_call_sites.py`, `tests/unit/test_filter_buy_offer_amount.py`; full suite 1850–1855 passed.
+
+### 2026-10-08 — OBI/OFI snapshot collector v1.2 & 6-week DRY_RUN test (`f7a746e`, `10dbb2c`, `1e7e8da`)
+- **Before:** No standalone fixed-cadence collector for `POST /marketplace-api/v1/aggregated-prices` snapshots.
+- **After:** `src/collector/obi_collector.py` (`VERSION = "1.2"`) polls 300 titles (`src/collector/titles_v1.txt`) every 300s via `.github/workflows/obi-data-collection.yml` and exports to the `data` branch (`src/collector/export_data.sh`; code commit `1e7e8da` tagged `collect-v1`). 6-week DRY_RUN test ran 2026-10-08 to ~2026-11-19.
+- **How:** Added `src/collector/obi_collector.py`, `titles_v1.txt`, `export_data.sh`, and `1e7e8da` metadata fix.
+- **Why:** Collect clean order-book snapshots to test OBI/OFI predictive power; outcome: no economically significant signal found (owner decision, not verified in repo).
+- **Verification:** `tests/unit/test_obi_collector.py`, `tests/unit/test_export_data_sh.py`.
+
+### 2026-08-05 — Archive oracle modules and clean dead oracle code (`8e793a9`, `090fc78`, `2b8dcc0`)
+- **Before:** Cross-market/oracle modules (`csfloat_oracle.py`, `market_csgo_oracle.py`, `multi_source_oracle.py`, `oracle_factory.py`, `rust_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`), P0 `if not ctx.oracle: return` gate blocking cycles, and `ORACLE_*` config/metrics/circuit-breaker fields.
+- **After:** External oracle modules removed (`2b8dcc0`), pipeline gate `if not ctx.oracle: return` removed, and `filter.py`, `resale_prod.py`, `resale_pipeline.py` switched to DMarket-only pricing (`agg_prices`, `_current_agg_prices`, `POST /marketplace-api/v1/aggregated-prices`).
+- **How:** Archived 7 oracle files to `src/_archived/oracles/` (`8e793a9`), removed dead `ORACLE_*` config/metrics/handlers in `src/config.py`, `src/risk/circuit_breaker_manager.py`, `src/risk/incident_manager.py`, `src/telegram_reporter.py`, `src/utils/health_server.py` (`090fc78`), and deleted `multi_source_oracle.py`, `csfloat_oracle.py`, `market_csgo_oracle.py`, `oracle_factory.py`, `rust_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py` plus oracle caches/guards across `src/core/resale_pipeline.py`, `src/core/target_sniping/core.py`, `cycle_orchestrator.py`, `execution.py`, `filter.py`, `position_guard.py`, `resale_dry.py`, `resale_prod.py`, `scheduler.py`, `validations.py`, `src/inventory_manager.py` (`2b8dcc0`).
+- **Why:** Unblock pipeline after 19h outage from `ctx.oracle` gate and remove dead external-oracle code (owner decision).
+- **Verification:** `tests/test_trading_config.py`, `tests/unit/test_filter.py`, `tests/unit/test_resale_pipeline.py`, `tests/unit/test_cycle_orchestrator.py` (88/88 passed on `8e793a9`, 190 on `090fc78`, 177 on `2b8dcc0`).
+
 ## [18.0] - 2026-08-01
 
 ### Added — OBI Demand Strategy (v17.0–v17.11)

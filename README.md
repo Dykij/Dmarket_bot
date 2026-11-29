@@ -2,9 +2,11 @@
 
 # DMarket Quantitative Engine
 
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+
 ### Order Book Imbalance (OBI) Trading Bot for DMarket Marketplace
 
-![Python](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
 ![Strategy](https://img.shields.io/badge/Strategy-OBI%20Demand-44CC11)
 ![Version](https://img.shields.io/badge/Version-17.11-purple)
 
@@ -49,7 +51,7 @@ DMarket Quantitative Engine — это автономный торговый б�
 
 | Компонент | Технология |
 |-----------|-----------|
-| Язык | Python 3.13+ |
+| Язык | Python 3.14 (Docker: `python:3.13-slim`) |
 | Подпись | PyNaCl + Ed25519 |
 | БД | SQLite (WAL mode) |
 | API | DMarket REST API v2 |
@@ -110,7 +112,7 @@ DMarket Quantitative Engine — это автономный торговый б�
 
 ### Требования
 
-- Python 3.13+
+- Python 3.14 (или Docker `python:3.13-slim`)
 - DMarket API ключи
 
 ### Установка
@@ -164,11 +166,15 @@ DRY_RUN=false python -m src
 
 | Команда | Описание |
 |---------|----------|
-| `/status` | Текущий статус бота, баланс, количество кандидатов |
-| `/positions` | Открытые позиции (включая demand items) |
+| `/start` | Открыть панель управления |
+| `/start_bot` | Запустить цикл снайпинга |
+| `/stop_bot` | Остановить цикл снайпинга |
+| `/status` | Текущий статус бота и equity |
+| `/balance` | Реальный баланс DMarket |
+| `/inventory` | Просмотр инвентаря |
+| `/portfolio` | Обзор портфеля |
 | `/pnl` | Прибыль/убыток по стратегиям |
-| `/stop` | Остановить бота |
-| `/start` | Возобновить работу |
+| `/panic` | Экстренная остановка и отмена ордеров |
 
 ### Метрики
 
@@ -188,14 +194,14 @@ DRY_RUN=false python -m src
 
 | Параметр | Значение по умолчанию | Описание |
 |----------|----------------------|----------|
-| `DEMAND_STRATEGY_ENABLED` | `True` | Включить OBI стратегию |
-| `DEMAND_MAX_HOLD_DAYS` | `3.0` | Максимум дней удержания |
-| `DEMAND_ADAPTIVE_THRESHOLDS` | `True` | Адаптивные пороги по цене |
-| `ORACLE_ENABLED_FOR_DEMAND` | `False` | Оракулы не используются |
-| `MAX_SNIPING_PRICE_USD` | `10.00` | Максимальная цена предмета |
-| `MIN_SPREAD_PCT` | `1.5` | Минимальный спред (%) |
-| `FEE_RATE` | `0.025` | Комиссия DMarket (2.5%) |
-| `WITHDRAWAL_FEE_RATE` | `0.0` | Комиссия вывода (0%: стратегия внутри DMarket, без вывода) |
+| `DEMAND_STRATEGY_ENABLED` | `True` | Включить OBI стратегию (`src/config.py:190`) |
+| `DEMAND_MAX_HOLD_DAYS` | `3.0` | Максимум дней удержания (`src/config.py:191`) |
+| `DEMAND_ADAPTIVE_THRESHOLDS` | `True` | Адаптивные пороги по цене (`src/config.py:192`) |
+| `MAX_SNIPING_PRICE_USD` | `25.00` | Максимальная цена предмета (`src/config.py:126`) |
+| `MIN_SPREAD_PCT` | `6.0` | Минимальный спред, % (`src/config.py:41`) |
+| `FEE_RATE` | `0.05` | Базовая комиссия DMarket, 5% (`src/config.py:42`) |
+| `TARGET_FEE_RATE` | `0.025` | Льготная комиссия по таргетам, 2.5% (`src/config.py:43`) |
+| `WITHDRAWAL_FEE_RATE` | `0.0` | Комиссия вывода (0%: стратегия внутри DMarket, `src/config.py:44`) |
 
 ### Параметры риск-менеджмента
 

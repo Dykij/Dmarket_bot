@@ -1,4 +1,6 @@
-# 🔧 Troubleshooting Guide — Все ошибки и их решения (v14.9)
+# Troubleshooting Guide — Все ошибки и их решения (v14.9)
+
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
 
 > **Объединённое руководство по устранению неполадок DMarket Quantitative Engine**
 > 
@@ -175,7 +177,7 @@ chmod 600 data/*.db
 
 ### Telegram
 - `_ADMIN_ID` → `_ADMIN_IDS` (множественное число)
-- `CrossMarketOracle` → `MultiSourceOracle` (dead import)
+- **Ранее:** `multi_source_oracle.py` в Telegram-командах (`commands/test.py`, `views.py`) → архивировано в `8e793a9` (2026-08-03) и удалено без замены в `2b8dcc0` (2026-08-05; остаточные комментарии обновлены в `cb70b75` 2026-11-25). **Причина:** стратегия ограничена DMarket (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 - MarkdownV2 escaping для всех сообщений
 - `sqlite3.Row.get()` → `_row_bool()` helper
 - `await analyze_recent_trades()` (был пропущенный await)

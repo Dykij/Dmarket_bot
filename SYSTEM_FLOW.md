@@ -1,5 +1,7 @@
 # SYSTEM_FLOW — DMarket Quantitative Engine (v17.3)
 
+Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+
 Логическая цепочка работы бота в режиме **v17.3 (30+ algorithms, 30+ filters, DMarket-only)**.
 
 ---
@@ -95,14 +97,14 @@ SPREAD SIGNAL (fallback):
 
 ```
 DMarket API (Single Source of Truth)
-  /prices/v1 → agg_prices (best_bid, best_ask, bid_count, ask_count)
-  /market/items/v2 → listings (offerId, priceCents, attributes)
-  /trade-aggregator → last_sales (price, timestamp)
-  /exchange/v1/fees → bulk_fees
-  /user/inventory → owned items
+  POST /marketplace-api/v1/aggregated-prices → agg_prices (best_bid, best_ask, bid_count, ask_count)
+  /trade-aggregator/v1/last-sales → last_sales (price, timestamp)
+  GET /exchange/v1/customized-fees → bulk_fees
+  GET /marketplace-api/v2/user/inventory → owned items
        │
        ▼
-FairPriceCalculator.calculate()        [fair_price_calculator.py — УДАЛЁН 2026-11-19 как мёртвый код; блок схемы историческая справка]
+DMarket pricing (`src/core/target_sniping/resale_prod.py`)
+  (**Ранее:** `FairPriceCalculator` (`src/api/fair_price_calculator.py`) → удалено без замены в `25aad53` (2026-11-21). **Причина:** мёртвый код, живых ссылок от точек входа нет; блок схемы ниже — историческая справка)
   │  1. Filter zero/invalid prices
   │  2. Outlier removal: min < 0.3× median, max > 2.0× median
   │  3. fair_price = median(adjusted)
@@ -168,10 +170,10 @@ PUMP DETECTOR:
 | Reprice (batch) | POST | `/marketplace-api/v2/offers:batchUpdate` |
 | Cancel (batch) | POST | `/marketplace-api/v2/offers:batchDelete` |
 | User offers | GET | `/exchange/v1/user-offers` |
-| User inventory | GET | `/exchange/v1/user-inventory` |
-| Aggregated prices | GET | `/marketplace-api/v1/aggregated-prices` |
+| User inventory | GET | `/marketplace-api/v2/user/inventory` |
+| Aggregated prices | POST | `/marketplace-api/v1/aggregated-prices` |
 | Last sales | GET | `/trade-aggregator/v1/last-sales` |
-| Fees | GET | `/marketplace-api/v1/fee` |
+| Fees | GET | `/exchange/v1/customized-fees` |
 
 ---
 
