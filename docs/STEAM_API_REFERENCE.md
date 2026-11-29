@@ -1,5 +1,7 @@
 # 📚 Steam API Reference для DMarket Арбитража
 
+> Копия внешней документации Steam Web API (`https://steamcommunity.com/dev`), снята Апрель 2026 (git `2026-06-28`). Не обновляется. Как бот использует API — `src/api/dmarket_api_client/AGENTS.md` и `docs/ARCHITECTURE.md` (`Current State`). Steam как источник цен не используется (`2b8dcc0`, `x1–x5`).
+
 > **Официальная документация Steam API и практические примеры**
 >
 > **Источник**: https://steamcommunity.com/dev

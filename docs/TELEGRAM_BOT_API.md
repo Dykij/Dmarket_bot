@@ -1,5 +1,9 @@
 # Telegram Bot API - Справочник
 
+Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+
+> Внешняя часть ниже — копия справочника Telegram Bot API 9.2 (`https://core.telegram.org/bots/api`, git `2026-06-28`). Не обновляется.
+
 **Версия Bot API**: 9.2 (обновление от 15 августа 2025 г.)
 **Базовый URL**: `https://api.telegram.org/bot<token>/METHOD_NAME`
 **Дата документа**: Январь 2026 г. (актуализировано: Июнь 2026)
@@ -7,11 +11,9 @@
 
 ---
 
-**🧩 Наш бот (@DmarketPayonnerBot): 16 inline-кнопок в 8 рядах**
-- STATUS, INVENTORY, BALANCE, SELL-TOP, ANALYZE, TEST, PRICES, CLOCK, REFRESH, PANIC, STOP, START, HELP, LOGOUT, DONATE, CANCEL
-- Админ-фильтр: `@_admin_only` на всех хендлерах
-- ThrottlingMiddleware: 0.5s cooldown между сообщениями
-- Форматирование: MarkdownV2 с `escape_md()` защитой
+**Актуальное описание нашего бота управления (`src/telegram/control_bot/AGENTS.md`)**:
+- 19 команд меню регистрируются в `set_commands` (`src/telegram/control_bot/lifecycle.py:30-51`), включая `/sell_item` (`src/telegram/control_bot/commands/sell_item.py:165`, `59ac46a`, `3b9ed83`) и роутер `/liquidate` (`src/telegram/control_bot/commands/control.py:448`); команды `/set` нет.
+- Примечание: прежняя сводка в шапке («16 inline-кнопок в 8 рядах») заменена на актуальный состав `set_commands` (`src/telegram/control_bot/lifecycle.py:30-51`) и команды `src/telegram/control_bot/commands/` (`3b9ed83`, 2026-11-27).
 
 ---
 

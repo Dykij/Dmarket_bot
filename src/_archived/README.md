@@ -1,5 +1,8 @@
-# Archived files — moved here on 2026-08-02
-# These files have zero calls from the trading path.
+# Archived files — moved here on 2026-08-02 (`1055ff9`)
+
+Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
+
+# These files have zero calls from the trading path (`1055ff9`).
 # See DEAD_CODE_INTEGRATION_PLAN.md for details.
 
 Archived files:

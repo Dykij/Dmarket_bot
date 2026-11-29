@@ -1,5 +1,7 @@
 # 🔐 Руководство по безопасности
 
+Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+
 **Дата**: Июнь 2026 г.
 **Версия**: 14.9.0
 **Последнее обновление**: Актуализация под v14.9
@@ -96,7 +98,7 @@ BALANCE_CHECK_INTERVAL=300     # Проверять баланс каждые 5 
 - [ ] ✅ **Уведомления работают** (проверить тестовое сообщение)
 - [ ] ✅ **Доступ к серверу** есть для экстренной остановки
 - [ ] ✅ **Время начала** записано
-- [ ] ✅ Прочитана документация [DEBUG_WORKFLOW.md](DEBUG_WORKFLOW.md)
+- [ ] ✅ Прочитана документация `AGENTS.md` и `docs/ARCHITECTURE.md` (`DEBUG_WORKFLOW.md` отсутствует в репозитории)
 
 ### 🛑 Процедура экстренной остановки
 
@@ -285,7 +287,7 @@ DMARKET_SECRET_KEY=your_secret_key_here
 TELEGRAM_BOT_TOKEN=your_bot_token_here
 
 # База данных
-DATABASE_URL=postgresql://user:password@localhost/dmarket_bot
+# SQLite БД в data/ (PostgreSQL не используется)
 
 # Redis
 REDIS_URL=redis://localhost:6379/0
@@ -367,31 +369,16 @@ query = f"SELECT * FROM users WHERE telegram_id = {user_id}"
 
 ### Безопасное подключение к БД
 
-```python
-# Используйте SSL для production
-DATABASE_URL = "postgresql://user:password@localhost/db?sslmode=require"
-```
+> В проекте используется `sqlite3` WAL (`PriceHistoryDB`, `src/db/price_history/core.py:54`) с правами файлов `0o600` (`core.py:104-105`), а не PostgreSQL.
 
 ### Регулярные бэкапы
 
 ```bash
 #!/bin/bash
-# Скрипт автоматического бэкапа БД
-
+# Пример резервного копирования SQLite БД (data/dmarket_state.db, data/dmarket_history.db)
 DATE=$(date +%Y%m%d_%H%M%S)
 BACKUP_DIR="/backups"
-
-# PostgreSQL бэкап
-pg_dump dmarket_bot_prod > "$BACKUP_DIR/dmarket_bot_$DATE.sql"
-
-# Шифрование бэкапа
-gpg --encrypt --recipient admin@example.com "$BACKUP_DIR/dmarket_bot_$DATE.sql"
-
-# Удаление незашифрованного бэкапа
-rm "$BACKUP_DIR/dmarket_bot_$DATE.sql"
-
-# Хранить только последние 30 дней
-find $BACKUP_DIR -name "*.sql.gpg" -mtime +30 -delete
+sqlite3 data/dmarket_state.db ".backup '$BACKUP_DIR/state_$DATE.db'"
 ```
 
 ---
@@ -600,7 +587,7 @@ sentry_sdk.init(
 
 ```dockerfile
 # Используйте non-root пользователя
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 # Создать непривилегированного пользователя
 RUN useradd -m -u 1000 botuser

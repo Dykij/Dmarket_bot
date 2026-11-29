@@ -1,5 +1,7 @@
 # DMarket API - Полная спецификация
 
+> Копия внешней документации DMarket Trading API (`https://docs.dmarket.com/v1/swagger.html`), снята 2026-01-04 (git `2026-06-03`). Не обновляется. Как бот использует API — `src/api/dmarket_api_client/AGENTS.md` и `docs/ARCHITECTURE.md` (`Current State`).
+
 **Версия API**: v1.1.0
 **Базовый URL**: `https://api.dmarket.com`
 **Дата документа**: 4 января 2026 г.

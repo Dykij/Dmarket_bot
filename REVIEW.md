@@ -1,5 +1,7 @@
 # Code Review Instructions — DMarket Bot
 
+Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
+
 ## What Important means here
 
 Reserve Important for findings that would:
@@ -30,8 +32,8 @@ Report at most 5 Nits per review. If you found more, say "plus N similar items" 
 
 ## Do not report
 
-- Anything CI already enforces: lint, formatting, type errors (ruff, ty)
-- Generated files (`.opencode/agents/prompts/*.txt`)
+- Anything CI already enforces: lint, formatting, type errors (`ruff check src/`, `basedpyright`)
+- Generated files (if any outside active `.agents/**`)
 - Test-only code that intentionally violates production rules
 - Pre-existing issues that existed before this PR
 
@@ -43,7 +45,7 @@ Report at most 5 Nits per review. If you found more, say "plus N similar items" 
 - Both buy AND sell fees are accounted in margin calculation
 - Idempotency keys are used for all orders
 - Circuit breaker halts after 5 consecutive failures
-- API rate limits are respected (10 req/s DMarket)
+- API rate limits are respected (`EndpointRateLimiter`, `src/api/dmarket_api_client/rate_limiter.py:80-99`: 6–110 req/s by endpoint)
 - Secrets are not logged or hardcoded
 - SQL queries use parameterized statements
 

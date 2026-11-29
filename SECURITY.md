@@ -1,13 +1,15 @@
 # Security Policy
 
+Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
+
 ## Supported Versions
 
 We release patches for security vulnerabilities. Which versions are eligible for receiving such patches depends on the CVSS v3.0 Rating:
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 14.9.x  | :white_check_mark: |
-| < 14.9  | :x:                |
+| Current (`HEAD`) | :white_check_mark: |
+| Legacy (`< 18.x`) | :x:              |
 
 ## Reporting a Vulnerability
 
@@ -79,9 +81,10 @@ Please include the following information in your report:
    - Validate all user inputs
 
 3. **Secrets Management**
-   - Use `detect-secrets` pre-commit hook
+   - Use `semgrep` and `SecurityAuditor` (`src/risk/security_auditor.py:5`)
    - Never hardcode credentials
-   - Use encryption for sensitive data
+   - Use encryption / vault (`src/utils/vault.py:17`) and `0o600` DB permissions (`src/db/price_history/core.py:104-105`)
+   - Keep `DRY_RUN=True` by default (`src/config.py:236`)
 
 4. **Rate Limiting**
    - Implement rate limiting for all external APIs

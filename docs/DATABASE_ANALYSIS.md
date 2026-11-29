@@ -1,4 +1,6 @@
-# Анализ базы данных — DMarket Bot (v16.2)
+# Анализ базы данных — DMarket Bot
+
+Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
 
 ## 1. Архитектура БД
 
@@ -171,7 +173,7 @@ dmarket_trading.db                   dmarket_shadow.db
 
 **`schema_version`** — Tracking миграций (same schema as state)
 
-**`price_history`** — Oracle price observations
+**`price_history`** — Исторические наблюдения цен (**заморожена с 2026-07-28**: **Ранее:** писатели `oracle` → удалены без замены в `2b8dcc0`, 2026-08-05)
 | Column | Type | Constraints |
 |--------|------|-------------|
 | id | INTEGER | PK AUTOINCREMENT |
@@ -310,7 +312,7 @@ def write_operation():
 Backoff: 50ms → 100ms → 200ms (max 3 attempts)
 
 ### 4.4 File Permissions
-State и History БД создаются с `0o600` (owner read/write only) — `core.py:115-116`.
+State и History БД создаются с `0o600` (owner read/write only) — `src/db/price_history/core.py:104-105`.
 
 ### 4.5 Batch Operations
 `executemany` используется для `low_fee_cache`, `trade_history`. Single-row inserts для остальных (низкочастотные записи).
@@ -351,8 +353,8 @@ for col, typedef in _ALLOWED_COLUMNS.items():
 
 | Параметр | Значение | Файл |
 |----------|----------|------|
-| max_workers | **4** | `core.py:50` |
-| thread_name_prefix | "db" | `core.py:50` |
+| max_workers | **4** | `src/db/price_history/core.py:51` (`_db_executor`) |
+| thread_name_prefix | `"sqlite"` | `src/db/price_history/core.py:51` |
 
 ---
 

@@ -1,6 +1,8 @@
 # 📚 API Complete Reference
 
-> **Объединённая документация** - включает OpenAPI спецификацию и детальный справочник API
+Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+
+> Примечание: локальные OpenAPI-файлы, YAML-конфиг продакшена и устаревший API-тест в репозитории отсутствуют; актуальная реализация клиента — `src/api/dmarket_api_client/` (`AGENTS.md`), внешняя спецификация — `docs/DMARKET_API_FULL_SPEC.md`.
 
 ---
 
@@ -21,53 +23,11 @@
 
 ## Обзор
 
-DMarket Telegram Bot предоставляет REST API для интеграции с внешними сервисами.
-
-**OpenAPI спецификация**: [`openapi.yaml`](./openapi.yaml)
+DMarket Telegram Bot использует внутренний клиент `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`); внешний Swagger DMarket API — [docs.dmarket.com/v1/swagger.html](https://docs.dmarket.com/v1/swagger.html) (локальный `openapi.yaml` в репозитории отсутствует).
 
 ## 🚀 Быстрый старт
 
-### Просмотр документации
-
-#### Swagger UI (рекомендуется)
-
-```bash
-# Установить swagger-ui-express
-npm install -g swagger-ui-watcher
-
-# Запустить просмотр
-swagger-ui-watcher docs/openapi.yaml
-```
-
-Откроется по адресу: http://localhost:8000
-
-#### Redoc
-
-```bash
-# Установить redoc-cli
-npm install -g redoc-cli
-
-# Сгенерировать HTML
-redoc-cli bundle docs/openapi.yaml -o docs/api.html
-
-# Открыть в браузере
-start docs/api.html
-```
-
-#### Online просмотр
-
-1. Зайти на https://editor.swagger.io/
-2. File → Import File → выбрать `docs/openapi.yaml`
-
-### Валидация спецификации
-
-```bash
-# Установить @apidevtools/swagger-cli
-npm install -g @apidevtools/swagger-cli
-
-# Валидировать
-swagger-cli validate docs/openapi.yaml
-```
+Актуальный обзор эндпоинтов, лимитов (`EndpointRateLimiter`, `rate_limiter.py:80`) и схем см. в `src/api/dmarket_api_client/AGENTS.md` и `docs/DMARKET_API_FULL_SPEC.md`.
 
 ## 🔐 Аутентификация
 
@@ -190,7 +150,7 @@ API имеет следующие лимиты:
 Эндпоинты со списками поддерживают cursor-based пагинацию:
 
 ```bash
-GET /market/items?game=csgo&limit=100&cursor=abc123
+GET /marketplace-api/v2/offers?gameId=a8db&limit=100&cursor=abc123
 ```
 
 **Response:**
@@ -248,75 +208,9 @@ curl -X GET http://localhost:8000/v1/users/123456789 \
   -H "Authorization: Bearer <token>"
 ```
 
-### Postman коллекция
+### Актуальный клиент DMarket API
 
-Импортируйте OpenAPI спецификацию в Postman:
-
-1. File → Import → выбрать `docs/openapi.yaml`
-2. Postman автоматически создаст коллекцию с запросами
-
-### Python примеры
-
-```python
-import requests
-
-API_URL = "http://localhost:8000/v1"
-TOKEN = "your-jwt-token"
-
-headers = {
-    "Authorization": f"Bearer {TOKEN}",
-    "Content-Type": "application/json"
-}
-
-# Сканирование арбитража
-response = requests.post(
-    f"{API_URL}/arbitrage/scan",
-    headers=headers,
-    json={
-        "level": "standard",
-        "game": "csgo",
-        "min_profit": 1.0
-    }
-)
-
-opportunities = response.json()["opportunities"]
-print(f"Found {len(opportunities)} opportunities")
-```
-
-## 🔧 Разработка
-
-### Обновление спецификации
-
-1. Отредактировать `docs/openapi.yaml`
-2. Валидировать изменения:
-   ```bash
-   swagger-cli validate docs/openapi.yaml
-   ```
-3. Сгенерировать документацию:
-   ```bash
-   redoc-cli bundle docs/openapi.yaml -o docs/api.html
-   ```
-
-### Генерация клиентов
-
-Используйте OpenAPI Generator для генерации клиентов:
-
-```bash
-# Установить openapi-generator-cli
-npm install -g @openapitools/openapi-generator-cli
-
-# Python клиент
-openapi-generator-cli generate \
-  -i docs/openapi.yaml \
-  -g python \
-  -o clients/python
-
-# TypeScript клиент
-openapi-generator-cli generate \
-  -i docs/openapi.yaml \
-  -g typescript-axios \
-  -o clients/typescript
-```
+Взаимодействие с DMarket API выполняется через `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`) с PyNaCl Ed25519 подписью (`core.py:342`). Локальная OpenAPI-генерация (`openapi.yaml`) в проекте не используется.
 
 ## 📚 Дополнительные ресурсы
 
@@ -507,11 +401,8 @@ async with DMarketAPI(public_key, secret_key) as api:
 #### Loading Configuration
 
 ```python
-# Load from environment variables only
-config = Config.load()
-
-# Load from YAML file + environment variables
-config = Config.load("config/production.yaml")
+# Актуальная конфигурация: src/config.py (Config, Pydantic Settings)
+from src.config import Config
 ```
 
 #### Configuration Sections
@@ -545,8 +436,8 @@ config = Config.load("config/production.yaml")
 #### Initialization
 
 ```python
-db = DatabaseManager("postgresql://user:pass@localhost/db")
-await db.init_database()
+# Актуальная БД проекта: sqlite3 (PriceHistoryDB, src/db/price_history/core.py:54)
+from src.db.price_history import price_db
 ```
 
 #### User Management
@@ -780,7 +671,7 @@ pytest
 pytest --cov=src --cov-report=html
 
 # Run specific test categories
-pytest tests/test_dmarket_api.py -v
+.venv/bin/pytest tests/unit/test_client_contract.py -v
 
 # Run tests in parallel
 pytest -n auto

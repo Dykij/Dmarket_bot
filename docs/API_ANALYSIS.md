@@ -1,5 +1,7 @@
 # Анализ API — DMarket Bot
 
+Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+
 ## 1. Типы анализа API
 
 ### 1.1 Анализ доступности (Availability Analysis)
@@ -67,7 +69,7 @@
 ---
 
 ### 1.5 Анализ кеширования (Cache Analysis)
-**Что делает:** Оценивает эффективность кеша оракулов.
+**Что делает:** Оценивает эффективность кеша DMarket (`price_db`, `low_fee_cache`). (**Ранее:** кеш `oracle` → внешние оракулы удалены без замены в `2b8dcc0`, 2026-08-05.)
 
 **Метрики:**
 | Метрика | Формула | Целевое значение |
@@ -89,19 +91,8 @@
 | 500 Server Error | Внутренняя ошибка DMarket | Retry 3 раза с backoff |
 | Timeout | Медленный ответ | Увеличить timeout до 30s |
 
-### 2.2 Ошибки MultiSourceOracle
-| Ошибка | Причина | Решение |
-|--------|---------|---------|
-| Timeout | Медленный ответ оракула | Использовать кеш (fallback) |
-| No data | Предмет не найден | Пропустить предмет, залогировать |
-| Stale data | Устаревшие цены | Проверять max_age_seconds |
-
-### 2.3 Ошибки Steam API
-| Ошибка | Причина | Решение |
-|--------|---------|---------|
-| 429 Rate Limit | Превышен лимит Steam | Кешировать ответы |
-| 502 Bad Gateway | Steam перегружен | Retry с backoff |
-| Null price | Предмет не торгуется | Пропустить предмет |
+### 2.2 Внешние оракулы и Steam API
+- **Ранее:** `MultiSourceOracle` и `Steam API` → удалены без замены в `2b8dcc0` (2026-08-05; очистка в `cb70b75`–`36de495`, 2026-11-25–2026-11-26). **Причина:** бот работает только по данным DMarket (`aggregated-prices`, `v2/offers`, `last-sales`).
 
 ---
 
@@ -135,12 +126,8 @@ if response.status == 429:
 
 ### 3.5 Graceful Degradation
 ```python
-try:
-    price = await oracle.get_price(item)
-except OracleTimeout:
-    price = cache.get(item)  # Fallback to cache
-except Exception:
-    price = None  # Skip item
+# Используется DMarketAPIClient (src/api/dmarket_api_client/core.py:133) и локальный кеш price_db
+# Ранее: oracle.get_price / OracleTimeout -> удалено без замены в 2b8dcc0 (2026-08-05)
 ```
 
 ---
@@ -172,8 +159,5 @@ position_size = min(
 ```
 
 ### 4.4 Rate Limit Coordination
-```python
-# Public endpoints: 10 RPS
-# Private endpoints: 2 RPS
-# Use adaptive delay based on X-RateLimit-Remaining header
-```
+- Актуальный ограничитель: `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-100`, введён в `db23378` 2026-07-14; лимит `/exchange/v1/customized-fees` добавлен в `26f4843`, 2026-11-28) вместо прежних плоских лимитов 10/2 RPS в этом документе.
+- Актуальные лимиты (`SAFETY_MARGIN = 0.5`): `v2/offers` (`10.0` RPS), `aggregated-prices` (`10.0` RPS), `customized-fees` (`6.0` RPS), `last-sales` (`6.0` RPS), `v1/fee` (`110.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
