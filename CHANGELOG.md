@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Remove STEAM_API_REFERENCE.md (`e190327`)
+- **Before:** docs/STEAM_API_REFERENCE.md (725 lines, copy of Steam Web API docs, April 2026) linked twice from docs/README.md.
+- **After:** file and links removed. Steam-related code that is part of DMarket inventory handling and the Steam-sale event calendar are unchanged.
+- **Why:** owner decision; Steam is not a price source for the bot.
+- **Verification:** no references to STEAM_API_REFERENCE outside CHANGELOG.
+
+### 2026-11-30 — Part D: fixes in 8 skills (`628ed32`)
+- **Before:** api-integration-specialist showed HMAC signing and a fake DMarketAPI client; security-audit mentioned smart contracts; ultra-review-pipeline wrote to /tmp/opencode and scanned archived modules; difftastic/libcst/tgrep names differed from folders; pre-deploy-audit cited two different deletion commits and required DRY_RUN=false; github-ci-triage cited a non-existent ruff.toml.
+- **After:** pointers to Ed25519 signing and DMarketAPIClient; dev-only descriptions; /tmp/ultra-review; names match folders; deletion commit 5e78ae5; DRY_RUN=false only with owner confirmation; ruff config in pyproject.toml. "Ранее" notes added where content was replaced.
+- **How:** owner block, every edit verified by exact match before writing.
+- **Verification:** skills_audit 53 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Remove cointegration-analysis and correlation-analysis (`d4cc38f`)
 - **Before:** two skills described pair trading / cross-asset correlation; the only code is src/_archived/pair_trading.py (0 importers, no tests). GEMINI.md and the Strategy Calibration workflow in skill-workflow-integrator referenced them.
 - **After:** both skills removed (4 files); GEMINI.md quant row lists the 4 remaining skills; the workflow drops the cointegration step and states what is wired, with a "Ранее" note.
