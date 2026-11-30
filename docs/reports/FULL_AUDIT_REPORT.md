@@ -1,3 +1,8 @@
+> **Историческая запись.** Дата документа: 2026-08-02; в репозитории с 2026-08-03 (`0ae9e0f`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `multi_source_oracle.py` → удалено без замены в `2b8dcc0`.
+> **Ранее:** Rust parser bridge (`src/rust_core`) → удалено без замены в `7f2bc37`.
+
 # FULL_AUDIT_REPORT.md — Полный файловый аудит + агенты + стикеры
 ## Date: 2026-08-02 | Branch: feature/full-audit-agents-stickers | READ-ONLY
 

@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-08-04; в репозитории с 2026-08-05 (`2b8dcc0`), последнее изменение 2026-08-05 (`2b8dcc0`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `csfloat_oracle.py`, `multi_source_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py` → удалено без замены в `2b8dcc0`.
+
 # Oracle Removal & Formula Audit Report
 
 **Date:** 2026-08-04

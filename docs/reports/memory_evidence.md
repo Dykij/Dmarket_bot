@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: не указана; в репозитории с 2026-08-23 (`ef0377a`), последнее изменение 2026-08-23 (`ef0377a`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py` → удалено без замены в `2b8dcc0`.
+
 # Memory Evidence (RAW Logs)
 
 <details>

@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-07-27; в репозитории с 2026-07-27 (`f3f35eb`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Устаревшие места в документе не проверялись.
+
 # ITERATIVE_AUDIT_FINAL_REPORT.md
 ## DMarket Bot — 14-Layer Iterative Audit
 ### Date: 2026-07-27 | Files: 204 src + 117 tests

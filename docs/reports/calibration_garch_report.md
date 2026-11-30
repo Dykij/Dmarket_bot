@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: не указана; в репозитории с 2026-08-23 (`ef0377a`), последнее изменение 2026-08-23 (`ef0377a`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Устаревшие места в документе не проверялись.
+
 Top 5 titles with OBI data: ['AK-47 | Elite Build (Battle-Scarred)', 'AK-47 | Elite Build (Minimal Wear)', 'AK-47 | Emerald Pinstripe (Well-Worn)', 'AK-47 | Breakthrough (Battle-Scarred)', 'AK-47 | Emerald Pinstripe (Battle-Scarred)']
 
 ============================================================

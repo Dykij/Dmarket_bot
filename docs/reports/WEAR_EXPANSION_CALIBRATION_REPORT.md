@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-08-02; в репозитории с 2026-08-03 (`0ae9e0f`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Устаревшие места в документе не проверялись.
+
 # WEAR_EXPANSION_CALIBRATION_REPORT.md
 ## Date: 2026-08-02 | Branch: feature/wear-expansion-calibration | READ-ONLY before review
 

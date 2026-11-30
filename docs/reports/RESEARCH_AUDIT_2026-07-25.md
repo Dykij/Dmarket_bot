@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-07-25; в репозитории с 2026-07-31 (`6a8991c`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** внешние оракулы (`csfloat_oracle.py`, `waxpeer_oracle.py`, `steam_oracle.py`, `market_csgo_oracle.py`) → удалено без замены в `2b8dcc0`.
+
 # Research Audit Report — DMarket Bot
 **Date:** 2026-07-25 | **Author:** MiMo Code Agent | **Scope:** Full project audit
 

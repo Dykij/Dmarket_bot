@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-08-02; в репозитории с 2026-08-02 (`5f1f890`), последнее изменение 2026-08-02 (`5f1f890`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `multi_source_oracle.py` → удалено без замены в `2b8dcc0`.
+
 # DEAD_CODE_INTEGRATION_PLAN.md — Полный аудит "что не работает/отключено"
 ## Date: 2026-08-02 | Branch: feature/dead-code-integration-plan | READ-ONLY
 

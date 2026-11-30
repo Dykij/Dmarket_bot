@@ -1,3 +1,8 @@
+> **Историческая запись.** Дата документа: 2026-08-04; в репозитории с 2026-08-05 (`dbd88ab`), последнее изменение 2026-08-05 (`59ca84e`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `MultiSourceOracle` (`multi_source_oracle.py`) → удалено без замены в `2b8dcc0`.
+> **Ранее:** Rust signer (`src/rust_core`) → удалено без замены в `7f2bc37`.
+
 # Oracle Removal Fixes Applied Report
 
 **Date:** 2026-08-04

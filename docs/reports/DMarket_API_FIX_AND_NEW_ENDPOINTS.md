@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-07-31; в репозитории с 2026-07-31 (`ac1657c`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Устаревшие места в документе не проверялись.
+
 # DMarket_API_FIX_AND_NEW_ENDPOINTS.md — Полный анализ DMarket API
 ## Date: 2026-07-31 | Version: v17.9 | Status: ALL ENDPOINTS VERIFIED
 

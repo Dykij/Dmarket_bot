@@ -1,3 +1,7 @@
+> **Историческая запись.** Дата документа: 2026-08-01; в репозитории с 2026-08-01 (`5c13925`), последнее изменение 2026-08-03 (`0ae9e0f`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> **Ранее:** `multi_source_oracle.py` (`multi_source_oracle`) → удалено без замены в `2b8dcc0`.
+
 # REFACTOR_V18_VERIFICATION.md — Верификация рефакторинга v18
 ## Date: 2026-08-01 | Branch: refactor/algo-wiring-v18 | Status: VERIFIED WITH FIXES
 
