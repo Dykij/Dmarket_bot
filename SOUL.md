@@ -1,3 +1,8 @@
+> **Историческая запись.** Дата документа: не указана (в шапке v17.11, в подписи «v16.0 | July 2026»); в репозитории с 2026-06-01 (`7a32285`), последнее изменение 2026-08-06 (`bbf83f1`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Список механизмов стратегии (GARCH, HMM, Hawkes, Pair Trading, Bollinger, DEMA/TEMA/MACD и др.) с кодом не сверялся.
+> На файл ссылаются навыки `audit-trade`, `deep-code-review`, `trading-agent` (Validation Matrix, принципы против галлюцинаций).
+
 # SOUL (System of Understanding Logic)
 ## DMarket Quantitative Engine (v17.11)
 

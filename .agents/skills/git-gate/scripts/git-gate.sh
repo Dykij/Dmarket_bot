@@ -1,6 +1,6 @@
 #!/bin/bash
 # git-gate.sh — Standalone gate script for DMarket bot
-# Run: ./.opencode/skills/git-gate/git-gate.sh <command>
+# Run: ./.agents/skills/git-gate/scripts/git-gate.sh <command>
 # Commands: commit, push, status, skip
 
 set -euo pipefail
