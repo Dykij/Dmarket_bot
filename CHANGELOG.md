@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Align difftastic/libcst/tgrep names; drop chains.py from ultra-review (`ed88973`)
+- **Before:** frontmatter names difftastic-semantic-diff, libcst-python-modifier, tgrep-fast-search did not match folders; GEMINI.md:88-90 used those names; ultra-review-pipeline listed chains.py as a bot module (it is research/workflow/chains.py).
+- **After:** names match folders in the skills and in GEMINI.md; chains.py removed from the scan rows, "Ранее" note extended.
+- **Correction:** the Part D entry and the `628ed32` commit message claimed the rename; it was skipped there and is done here.
+- **Verification:** no old names outside CHANGELOG and the skill folders; skills_audit 53 skills, no FM/IMPORT/NAME flags.
+
 ### 2026-11-30 — Remove STEAM_API_REFERENCE.md (`e190327`)
 - **Before:** docs/STEAM_API_REFERENCE.md (725 lines, copy of Steam Web API docs, April 2026) linked twice from docs/README.md.
 - **After:** file and links removed. Steam-related code that is part of DMarket inventory handling and the Steam-sale event calendar are unchanged.
@@ -12,7 +18,7 @@ All notable changes to this project will be documented in this file.
 
 ### 2026-11-30 — Part D: fixes in 8 skills (`628ed32`)
 - **Before:** api-integration-specialist showed HMAC signing and a fake DMarketAPI client; security-audit mentioned smart contracts; ultra-review-pipeline wrote to /tmp/opencode and scanned archived modules; difftastic/libcst/tgrep names differed from folders; pre-deploy-audit cited two different deletion commits and required DRY_RUN=false; github-ci-triage cited a non-existent ruff.toml.
-- **After:** pointers to Ed25519 signing and DMarketAPIClient; dev-only descriptions; /tmp/ultra-review; names match folders; deletion commit 5e78ae5; DRY_RUN=false only with owner confirmation; ruff config in pyproject.toml. "Ранее" notes added where content was replaced.
+- **After:** pointers to Ed25519 signing and DMarketAPIClient; dev-only descriptions; /tmp/ultra-review; names match folders (actually done in `ed88973`: skipped in `628ed32` because GEMINI.md referenced the old names; the `628ed32` commit message is wrong about this); deletion commit 5e78ae5; DRY_RUN=false only with owner confirmation; ruff config in pyproject.toml. "Ранее" notes added where content was replaced.
 - **How:** owner block, every edit verified by exact match before writing.
 - **Verification:** skills_audit 53 skills, no FM/IMPORT flags.
 
