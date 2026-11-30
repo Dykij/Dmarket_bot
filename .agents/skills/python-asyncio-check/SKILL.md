@@ -19,9 +19,9 @@ Asyncio is cooperative — one blocking call freezes the entire trading loop. Mo
 import json
 data = json.loads(huge_api_response)
 
-# RIGHT — use Rust parser for batch data
-from src.api.dmarket_parser import validate_batch_response
-data = validate_batch_response(raw_json)  # Uses Rust parser
+# RIGHT — parse large payloads off the event loop
+# (validate_batch_response в src/ отсутствует — grep 2026-11-30; Rust-парсер удалён в 7f2bc37)
+data = await asyncio.to_thread(json.loads, huge_api_response)
 ```
 
 ### 2. asyncio.gather without return_exceptions

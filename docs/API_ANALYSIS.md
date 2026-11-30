@@ -86,7 +86,7 @@
 | Ошибка | Причина | Решение |
 |--------|---------|---------|
 | 401 Unauthorized | Невалидный ключ | Проверить DMARKET_PUBLIC_KEY/SECRET_KEY |
-| 429 Rate Limit | Превышен лимит (10 req/s) | Exponential backoff + circuit breaker |
+| 429 Rate Limit | Превышен лимит эндпоинта (лимиты по эндпоинтам, `EndpointRateLimiter`, `rate_limiter.py:80`) | Exponential backoff + circuit breaker |
 | 409 Conflict | Дубликат target | Использовать уникальный order_id |
 | 500 Server Error | Внутренняя ошибка DMarket | Retry 3 раза с backoff |
 | Timeout | Медленный ответ | Увеличить timeout до 30s |

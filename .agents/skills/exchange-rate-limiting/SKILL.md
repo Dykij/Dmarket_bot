@@ -1,6 +1,6 @@
 ---
 name: exchange-rate-limiting
-description: 'Use when implementing API rate limiting, circuit breakers, backoff strategies, or handling 429 responses. Trigger keywords: "rate limit", "429", "backoff", "throttle", "circuit breaker", "API limits". Essential for DMarket API (10 req/s limit).'
+description: 'Use when implementing API rate limiting, circuit breakers, backoff strategies, or handling 429 responses. Trigger keywords: "rate limit", "429", "backoff", "throttle", "circuit breaker", "API limits". Essential for DMarket API (per-endpoint limits: EndpointRateLimiter in src/api/dmarket_api_client/rate_limiter.py, not a single flat limit).'
 ---
 
 # Exchange Rate Limiting
@@ -48,7 +48,7 @@ class TokenBucket:
 
             self.tokens -= tokens
 
-# Usage for DMarket API (10 req/s)
+# Illustrative flat limiter. Dmarket_bot uses per-endpoint EndpointRateLimiter (src/api/dmarket_api_client/rate_limiter.py:80)
 dmarket_limiter = TokenBucket(rate=10, capacity=10)
 
 async def dmarket_api_call(endpoint: str):
@@ -165,7 +165,7 @@ from dataclasses import dataclass
 
 @dataclass
 class DMarketRateLimiter:
-    """DMarket API rate limiter:10 req/s with burst handling."""
+    """Illustrative flat limiter with burst handling. Dmarket_bot uses per-endpoint EndpointRateLimiter instead."""
     requests_per_second: float =10.0
     burst_capacity: int =15
     min_request_interval: float =0.1  #100ms between requests

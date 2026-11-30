@@ -106,7 +106,7 @@ pip install -r requirements.txt
 **Причины:**
 1. Истёкшие API ключи
 2. Clock drift >120 секунд (авто-синхронизация через ClockSync)
-3. Rust подпись не совпадает с Python fallback
+3. **Ранее:** расхождение Rust-подписи с Python fallback; `src/rust_core` → удалено без замены в `7f2bc37`, подпись теперь только PyNaCl (Ed25519).
 
 **Решение:**
 ```bash

@@ -12,7 +12,7 @@ Use this agent for trading-specific tasks that require domain knowledge of the D
 ## Constraints
 - MUST check balance before any trade-related action
 - MUST validate profit margin > min_spread before execution
-- MUST respect rate limits (10 req/s DMarket API)
+- MUST respect per-endpoint rate limits (`EndpointRateLimiter`, `src/api/dmarket_api_client/rate_limiter.py`)
 - NEVER hardcode prices or amounts
 - NEVER skip validation steps
 

@@ -26,9 +26,9 @@ description: Comprehensive security audit for trading bots. Use before deploymen
 - [ ] Path traversal prevented in file operations
 
 ### 3. Authentication & Authorization
-- [ ] API signatures generated correctly (HMAC-SHA256)
+- [ ] API signatures generated correctly (Ed25519 via PyNaCl in `DMarketAPIClient`)
 - [ ] Timestamp replay protection (±300s window)
-- [ ] Rate limiting respected (DMarket: 10 req/s)
+- [ ] Rate limiting respected (DMarket: per-endpoint limits, `EndpointRateLimiter`, `src/api/dmarket_api_client/rate_limiter.py:80`)
 - [ ] No credential reuse across environments
 
 ### 4. Financial Safety

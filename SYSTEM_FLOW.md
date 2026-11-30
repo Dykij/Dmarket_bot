@@ -179,7 +179,8 @@ PUMP DETECTOR:
 
 ## Docker Deployment
 
-- **Multi-stage build**: Builder (Rust + Python) → Runtime (~250 MB)
+- **Multi-stage build**: Builder (Python) → Runtime (~250 MB, размер не перепроверялся)
+- **Ранее:** `rustup` и `maturin` в builder → удалено без замены в `7f2bc37`.
 - **Architectures**: x86_64 + aarch64/ARM64
 - **Health check**: `/healthz` on port 9091
 - **Persistence**: Docker volumes for `data/` (SQLite) and `logs/`
