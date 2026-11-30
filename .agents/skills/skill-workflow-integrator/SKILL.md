@@ -81,19 +81,19 @@ Step 4: git-gate commit + push
 
 ### Workflow: Strategy Calibration
 
-Use when the user wants to adapt the strategy based on the current market volatility regime, cointegration candidates, and trend strength.
+Use when reviewing or testing bot code that computes the volatility regime and trend/mean-reversion signals. Any threshold change still requires a backtest.
 
 ```
-Step 1: volatility-modeling (GARCH/EWMA calibration)
+Step 1: volatility-modeling (Bollinger, EWMA Kelly, check_vol_regime; garch.py не подключён)
         ↓
-Step 2: cointegration-analysis (pair validity check)
+Step 2: mean-reversion (hurst_exponent в ranking/microstructure_pipeline; ou_process.py не подключён)
         ↓
-Step 3: mean-reversion (Hurst/half-life on candidate pairs)
+Step 3: quant-analyst (существующий, Kelly sizing)
         ↓
-Step 4: quant-analyst (существующий, Kelly sizing)
-        ↓
-Step 5: backtest-validation (офлайн-бэктест по логам)
+Step 4: backtest-validation (офлайн-бэктест по логам)
 ```
+
+> Ранее (по `bac9e0c`): между волатильностью и mean-reversion был шаг `cointegration-analysis` (pair validity check). Навык удалён: кода парной торговли в боевой цепочке нет, только `src/_archived/pair_trading.py`.
 
 **Trigger phrases:** "calibrate strategy", "market regime calibration", "калибровка"
 

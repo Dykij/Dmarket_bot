@@ -95,7 +95,7 @@
 | Telegram-модуль | `telegram-module-dev` |
 | DMarket API, лимиты, 429 | `dmarket-api-reference`, `exchange-rate-limiting` |
 | Проверка сделки / скан рынка | `audit-trade` / `scan` |
-| Квант: коинтеграция, корреляция, волатильность, возврат к среднему, микроструктура | `cointegration-analysis`, `correlation-analysis`, `volatility-modeling`, `mean-reversion`, `market-microstructure`, `market-microstructure-traditional` |
+| Квант: волатильность, возврат к среднему, микроструктура | `volatility-modeling`, `mean-reversion`, `market-microstructure`, `market-microstructure-traditional` |
 | Статистика, p-value, Kelly/VaR | `statistical-rigor`, `quant-analyst` |
 | Оформление RAW-вывода | `raw-discipline` |
 | Делегирование проверки субагенту, формат вердикта | `audit-handoff` |
