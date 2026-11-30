@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Historical banners on 45 Markdown documents (`8888964`)
+- **Before:** 45 historical docs (docs/reports/*, dated docs/*_2026-*, ORACLE_*.md, docs/SESSION_LOG.md, DEAD_CODE_INTEGRATION_PLAN.md) had no marker; agents could read removed Rust/oracle facts as current.
+- **After:** each starts with a "Историческая запись" banner: document date, add/last commit, pointer to `docs/ARCHITECTURE.md` (Current State) and `CHANGELOG.md`; 18 "Ранее" claims in 15 docs (removals in `2b8dcc0`, `7f2bc37`), the rest "не проверялись".
+- **How:** agent prepared banners and manifest in /tmp (P4 part A, read-only); owner's block verified sha256, dates against `git log`, every claim token against `git show`, then prepended.
+- **Why:** history is bannered, not deleted (GEMINI.md "Документация после изменений").
+- **Verification:** removed lines = 0 in every file; `check_claims.py` on the real diff.
+
 ### 2026-11-29 — Restore historical STRATEGY_ROADMAP and docs/README bodies (`3aaf88d`)
 - **Before:** `505e929` removed the v14.9/v17.3 strategy plan (213 lines) and the v14.9 docs overview (64 lines).
 - **After:** both files keep the current-state sections on top and the old text verbatim from `fbc8663` under "Историческая версия документа" with a banner.
