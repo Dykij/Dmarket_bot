@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Remove .opencode copy; banner SOUL.md and IDENTITY.md (`e707f35`)
+- **Before:** `.opencode/**` (24 files from 2026-07-19: MiMo V2.5 Pro code-review runner, 15 reviewer prompts with stale facts such as "DMarket: 5% buy, 10% sell" and "10 req/s", a 1657-line deep-code-review SKILL.md); `SOUL.md` (v17.11 header, v16.0 footer) and `IDENTITY.md` (v14.9) read as current.
+- **After:** **Ранее:** `.opencode` → удалено без замены в `e707f35` (no callers; the live copy is `.agents/skills/deep-code-review`, explicit request only). `SOUL.md` and `IDENTITY.md` carry "Историческая запись" banners; SOUL mechanisms were not checked against code. `.env.example` MiMo comment and `git-gate.sh:3` usage comment point to existing paths.
+- **How:** owner's block; file list compared to an expected list; backup tar in `~/dmarket_audits/work/p5/`; `git rm` of exactly 24 files.
+- **Why:** P5 owner decision; dead tooling and stale identity docs mislead agents.
+- **Verification:** 24 deleted, 4 modified; banners removed 0 lines; `bash -n` on git-gate.sh.
+
 ### 2026-11-30 — Fix stale facts in agent rules, skills and working docs (`e505450`)
 - **Before:** 16 lines in 10 files still described a flat 10 req/s DMarket limit, HMAC-SHA256 signing, a Rust parser/builder/signature path, Serde structs, and project hook scripts in `.agents/scripts/`.
 - **After:** per-endpoint `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80`, introduced in `db23378`); Ed25519 via PyNaCl; Rust references marked removed in `7f2bc37`; `.agents/scripts` marked removed in `1010951` (hooks live in the global `~/.gemini/config/hooks.json`). `validate_batch_response` example replaced with `asyncio.to_thread(json.loads, ...)` — the function is absent from `src/`.
