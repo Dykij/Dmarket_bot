@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Part C: rewrite 4 algo/microstructure skills (`e205547`)
+- **Before:** descriptions stored as \uXXXX escapes; mean-reversion placed Hurst in ou_process.py; volatility-modeling named a non-existent GARCHEstimator; no file:line links or wiring status; 6 template/outdated references files.
+- **After:** dev-only B1/B2 format with Status first: mean-reversion partial (ou_process.py unwired, Hurst wired), volatility-modeling partial (garch.py unwired), market-microstructure wired, market-microstructure-traditional partial (algo_pack/vpin.py unwired). Units sections state only verified facts. references/ files removed.
+- **How:** agent prepared drafts in /tmp/skc (read-only); owner block verified every src link and every test mention (git grep -w), replaced an unsupported test claim for normalized_obi, edited units sections and applied.
+- **Why:** skills must describe the current code for development only.
+- **Verification:** 60 src links matched symbols at a4db07f; ou_process/garch/vpin import lines in src/ = 0; skills_audit 55 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Regenerate endpoints.md: units and call sites (`d414884`)
 - **Before:** the generated table (`d65e655`) cut unit sentences at "i.e.", showed the wrong balance sentence (no "cents"), and attributed `offers:batchCreate` to `GET /marketplace-api/v2/offers` by prefix match.
 - **After:** full unit sentences ("0.5 is 50 cents" for closed offers/targets and target creation; balance "coins (cents for USD)"), schema-field fallback when the description has none, exact literal match for call sites.
