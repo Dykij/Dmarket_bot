@@ -19,6 +19,7 @@ Since the full spec is large, it is split into domain-specific reference files.
 - `references/pricing.md`: Price histories and aggregations.
 - `references/auth.md`: Authentication, API keys, signature generation.
 - `references/rate-limits.md`: Official limits, errors, and backoff recommendations.
+- `references/endpoints.md`: все 30 операций спецификации v2.0.0 с единицами цены и местами вызова в коде (сгенерировано 2026-11-30).
 
 ## Usage
 

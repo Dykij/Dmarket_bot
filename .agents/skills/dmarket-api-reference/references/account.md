@@ -1,6 +1,6 @@
 # Account API Reference
 
-**Verified against live Swagger**: `https://docs.dmarket.com/v1/swagger.json` (DMarket trading API v2.0.0) on 2026-09-27.
+**Сверено** со встроенной спецификацией v2.0.0 в `https://docs.dmarket.com/v1/swagger.html` (заголовок «DMarket trading API») 2026-11-30. `swagger.json` устарел — не использовать.
 
 ## Endpoints
 

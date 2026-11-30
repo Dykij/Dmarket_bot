@@ -29,7 +29,7 @@ description: 'Use when writing, reviewing or testing bot code that requests or p
 - `.env` не читать (использовать только `.env.example`).
 
 ## Справка: спецификация (не код)
-- В устаревшем файле справки указан `GET /price-aggregator/v1/aggregated-prices` — `.agents/skills/dmarket-api-reference/references/pricing.md:8` (расхождение с кодом занесено в `refactor_backlog.tsv`; истина — код: `POST /marketplace-api/v1/aggregated-prices`).
+- Справочник навыка: `POST /marketplace-api/v1/aggregated-prices` — `.agents/skills/dmarket-api-reference/references/pricing.md:8` (исправлен 2026-11-30; прежняя версия справочника указывала `GET /price-aggregator/v1/aggregated-prices`).
 
 ## Ранее
 - Прежняя версия навыка указывала `/price-aggregator/v1/aggregated-prices`; в коде `/price-aggregator/v1` не встречается (grep по src/, HEAD 0a1e46f).
