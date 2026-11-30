@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Fix stale facts in agent rules, skills and working docs (`e505450`)
+- **Before:** 16 lines in 10 files still described a flat 10 req/s DMarket limit, HMAC-SHA256 signing, a Rust parser/builder/signature path, Serde structs, and project hook scripts in `.agents/scripts/`.
+- **After:** per-endpoint `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80`, introduced in `db23378`); Ed25519 via PyNaCl; Rust references marked removed in `7f2bc37`; `.agents/scripts` marked removed in `1010951` (hooks live in the global `~/.gemini/config/hooks.json`). `validate_batch_response` example replaced with `asyncio.to_thread(json.loads, ...)` — the function is absent from `src/`.
+- **How:** found by the P6 scan of non-bannered Markdown; owner's block with exact-match edits; every "Ранее" token verified against `git show`.
+- **Why:** rules and skills are loaded by the agent as current truth (GEMINI.md "Документация после изменений").
+- **Verification:** diff +17/−16 in 10 files; `check_claims.py` CLAIMS_BAD=0. Not changed: code comment `src/analysis/algo_pack/sliding_window.py:11` (10 req/s), `.opencode/**` (P5), `.agents/skills/.deleted/**`.
+
 ### 2026-11-30 — Historical banners on 2 more documents (`11fb094`)
 - **Before:** `docs/antigravity_hook_runner_bugreport_draft.md` (Antigravity 2.13.0, 2026-09-19) and `docs/tradebotcs2_demo_analysis.md` (2026-09-23) had no marker; they were outside the P4 criteria.
 - **After:** both start with a "Историческая запись" banner. Bug report: `.agents/hooks.json` and `.agents/scripts` → removed in `1010951` (hooks now in the global `~/.gemini/config/hooks.json`); scripts named in the draft were renamed with `ag_` prefix in `41e3e89`. Demo analysis: `TradeBotCS2_Demo/` was never in git; oracle mentions refer to the third-party demo.
