@@ -9,7 +9,6 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура v14.9 Value Scanner Engine |
 | [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 |
 | [API_COMPLETE_REFERENCE.md](API_COMPLETE_REFERENCE.md) | Краткий справочник всех API эндпоинтов |
-| [STEAM_API_REFERENCE.md](STEAM_API_REFERENCE.md) | Справочник Steam Web API |
 | [TELEGRAM_BOT_API.md](TELEGRAM_BOT_API.md) | Документация Telegram Bot API |
 | [SECURITY.md](SECURITY.md) | Руководство по безопасности |
 | [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker + bare metal) |
@@ -46,7 +45,6 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура v14.9 Value Scanner Engine |
 | [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 |
 | [API_COMPLETE_REFERENCE.md](API_COMPLETE_REFERENCE.md) | Краткий справочник всех API эндпоинтов |
-| [STEAM_API_REFERENCE.md](STEAM_API_REFERENCE.md) | Справочник Steam Web API |
 | [TELEGRAM_BOT_API.md](TELEGRAM_BOT_API.md) | Документация Telegram Bot API |
 | [SECURITY.md](SECURITY.md) | Руководство по безопасности |
 | [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker + bare metal) |
