@@ -1,35 +1,56 @@
 ---
 name: volatility-modeling
-description: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0434\u043B\u044F GARCH/EWMA \u043A\u0430\u043B\u0438\u0431\u0440\u043E\u0432\u043A\u0438 \u0432 \u043C\u043E\u0434\u0443\u043B\u0435 algo_pack \u0431\u043E\u0442\u0430 (src/analysis/algo_pack/), \u0430\u043A\u0442\u0438\u0432\u0438\u0440\u0443\u0435\u0442\u0441\u044F \u043F\u0440\u0438 \u0434\u0435\u0442\u0435\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0438 \u0440\u0435\u0436\u0438\u043C\u0430 \u0432\u043E\u043B\u0430\u0442\u0438\u043B\u044C\u043D\u043E\u0441\u0442\u0438 \u0432 ranking.py. Use when modeling GARCH, EWMA, or implied volatility surfaces for risk management and options pricing."
+description: 'Use when writing, reviewing or testing bot code that uses volatility, GARCH, EWMA Kelly or Bollinger Bands: GARCH11Estimator, garch_forecast_from_prices, adaptive_kelly_fraction, bollinger_pctb, bollinger_squeeze_signal, check_vol_regime. Development only: no live API or trading actions. Trigger keywords: "garch", "GARCH11Estimator", "adaptive_kelly_fraction", "bollinger_pctb", "bollinger_squeeze_signal", "check_vol_regime". Описывает код бота; живые запросы к API — только по фразе владельца.'
 ---
-# Моделирование волатильности (DMarket)
+# volatility-modeling
 
-Анализ и прогнозирование волатильности цен на предметы CS2 (DMarket). В отличие от акций, цены на скины подвержены как резким патчевым скачкам (jump diffusion), так и периодам стагнации из-за низкой ликвидности.
+## Статус
+- Статус: **частично** (сверено с кодом на HEAD `a4db07f`).
+- Модуль `garch.py` **не подключён**: `git grep -n "garch" -- src` показывает 0 импортёров в `src/` (есть только сам модуль и тесты).
+- **Подключены** (ленивыми импортами): `adaptive_kelly_fraction` (`ewma.py` → `filter.py`), `bollinger_pctb` и `bollinger_squeeze_signal` (`microstructure/volatility.py` → `ranking.py`, `microstructure_pipeline.py`), `check_vol_regime` (`validations.py` → `microstructure_pipeline.py`).
 
-## Режимы волатильности
+## Где в коде
+- `src/analysis/algo_pack/garch.py:71` — `GARCH11Estimator` (в `src/` не импортируется).
+- `src/analysis/algo_pack/garch.py:433` — `garch_forecast_from_prices` (в `src/` не вызывается).
+- `src/analysis/algo_pack/ewma.py:335` — `adaptive_kelly_fraction`.
+- `src/core/target_sniping/filter.py:751` — ленивый импорт `adaptive_kelly_fraction`.
+- `src/core/target_sniping/filter.py:764` — вызов `adaptive_kelly_fraction`.
+- `src/analysis/microstructure/volatility.py:296` — `bollinger_pctb`.
+- `src/analysis/microstructure/volatility.py:345` — `bollinger_squeeze_signal`.
+- `src/core/target_sniping/ranking.py:119` — ленивый импорт из `src.analysis.microstructure.volatility`.
+- `src/core/target_sniping/ranking.py:125` — вызов `bollinger_squeeze_signal`.
+- `src/core/target_sniping/ranking.py:126` — вызов `bollinger_pctb`.
+- `src/core/target_sniping/microstructure_pipeline.py:50` — поле датакласса `bollinger_pctb: float = 0.5`.
+- `src/core/target_sniping/microstructure_pipeline.py:157` — вызов `check_vol_regime`.
+- `src/core/target_sniping/microstructure_pipeline.py:213` — ленивый импорт из `src.analysis.microstructure.volatility`.
+- `src/core/target_sniping/microstructure_pipeline.py:218` — вызов `bollinger_squeeze_signal`.
+- `src/core/target_sniping/microstructure_pipeline.py:221` — вызов `bollinger_pctb`.
+- `src/core/target_sniping/validations.py:163` — `check_vol_regime`.
 
-В `src/analysis/microstructure/volatility.py` реализована функция `classify_volatility_regime`, оценивающая аннуализированную волатильность (через Parkinson estimator):
+## Тесты
+- `GARCH11Estimator`: `tests/unit/test_demand_strategy_v17.py`.
+- `adaptive_kelly_fraction`: `tests/test_algo_pack.py`.
+- `bollinger_pctb` и `bollinger_squeeze_signal`: `tests/unit/test_ranking.py`.
+- `check_vol_regime`: `tests/unit/test_validations.py`, `tests/unit/test_microstructure_pipeline.py`.
 
-- **Low**: < 20%
-- **Medium**: 20% – 50%
-- **High**: > 50% (Обычно приводит к блокировке покупки: `check_vol_regime` в `validations.py` отбрасывает предметы при высокой волатильности).
+## Единицы
+- Единицы входных цен (`prices`, `price_history`, `best_ask`) и масштаб возвращаемых величин по коду не сверены — см. «Не проверено». Сверять с `.agents/skills/dmarket-api-reference/references/endpoints.md`: у эндпоинтов DMarket центы и USD различаются.
 
-## GARCH(1,1)
+## Как использовать
+- Использовать офлайн для ревью и тестирования расчёта волатильности, Bollinger Bands и `adaptive_kelly_fraction`.
+- Не менять пороги и формулы без полного бэктеста; не подключать `garch.py` в `src/` без решения владельца.
+- Скрипты, импортирующие код бота, запускать с `DMARKET_DATA_DIR` во временной папке до импортов и флагами `python -I -B`.
 
-Прогнозирование условной дисперсии (conditional variance) реализовано в `src/analysis/algo_pack/garch.py` (`class GARCHParams`).
+## Безопасность
+- Не выполнять запрос к API DMarket самостоятельно. Живое чтение — только после фразы владельца «разрешаю: запрос к API DMarket <эндпоинт> (только чтение, лимит N)».
+- Запись на сервер не выполнять никогда; `DRY_RUN=true` не снимать; `.env` не читать (только `.env.example`).
 
-```python
-from src.analysis.algo_pack.garch import GARCHEstimator
+## Справка
+- Точки входа бота: `python -m src` (`Dockerfile`) и `python -m src.telegram.control_bot` (`docker-compose.yml`).
 
-garch = GARCHEstimator()
-params = garch.calibrate(returns)
-# Уравнение: h_t = ω + α*r_{t-1}^2 + β*h_{t-1}
-```
+## Ранее
+- Прежняя версия навыка описывала `GARCHEstimator` (фактическое имя в коде — `GARCH11Estimator`), не отражала статус «`garch.py` не подключён» и не содержала ссылок на `ewma.py`, `filter.py`, `ranking.py` и `microstructure_pipeline.py`.
 
-Конфигурация бота применяет штрафы к волатильности при негативных макро-факторах:
-
-
-`GARCH_PVC_FACTOR = 1.2` — если PVC (Price Volume Correlation) негативна, прогнозируемая волатильность искусственно увеличивается на 20% для запаса прочности.
-
-
-See references/content.md for detailed formulas and extended documentation.
+## Не проверено
+- Выполняются ли ленивые импорты и вызовы `adaptive_kelly_fraction`, `bollinger_pctb` и `check_vol_regime` в живом цикле бота (зависит от флагов `Config` и наличия истории цен).
+- Единицы входных цен и диапазоны возвращаемых величин (раздел «Единицы») по коду не сверены.

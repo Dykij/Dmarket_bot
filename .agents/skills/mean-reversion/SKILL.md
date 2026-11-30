@@ -1,51 +1,45 @@
 ---
 name: mean-reversion
-description: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0434\u043B\u044F \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u043E\u0432 \u041E\u0440\u043D\u0448\u0442\u0435\u0439\u043D\u0430-\u0423\u043B\u0435\u043D\u0431\u0435\u043A\u0430 \u0438 \u043E\u0446\u0435\u043D\u043A\u0438 \u044D\u043A\u0441\u043F\u043E\u043D\u0435\u043D\u0442\u044B \u0425\u0435\u0440\u0441\u0442\u0430 \u0432 src/analysis/algo_pack/ou_process.py. Use when backtesting or modeling mean-reversion trading strategies, Ornstein-Uhlenbeck processes, or statistical arbitrage pairs."
+description: 'Use when writing, reviewing or testing bot code that uses mean-reversion or Hurst exponent logic: OUProcessEstimator, hurst_exponent, regime_with_hurst. Development only: no live API or trading actions. Trigger keywords: "ou_process", "OUProcessEstimator", "hurst_exponent", "regime_with_hurst", "regime_detector". Описывает код бота; живые запросы к API — только по фразе владельца.'
 ---
-# Возврат к среднему (Mean Reversion)
+# mean-reversion
 
-Алгоритмы выявления предметов, временно отклонившихся от своей справедливой цены (long-term mean), и расчета оптимального времени удержания (half-life) для маркетплейса DMarket.
+## Статус
+- Статус: **частично** (сверено с кодом на HEAD `a4db07f`).
+- Модуль `ou_process.py` **не подключён**: `git grep -n "ou_process" -- src tests` показывает 0 импортёров в `src/` и 0 тестов в `tests/`.
+- Экспонента Хёрста (`hurst_exponent`) находится в `regime_detector.py` и **подключена** в `ranking.py` и `microstructure_pipeline.py` (ленивые импорты внутри функций).
 
-## Экспонента Хёрста (Hurst Exponent)
+## Где в коде
+- `src/analysis/algo_pack/ou_process.py:61` — `OUProcessEstimator` (модель Орнштейна-Уленбека, в `src/` не вызывается).
+- `src/analysis/algo_pack/regime_detector.py:132` — `hurst_exponent` (R/S-оценка экспоненты Хёрста).
+- `src/analysis/algo_pack/regime_detector.py:209` — `regime_with_hurst` (комбинация HMM-режима и `hurst_exponent`).
+- `src/core/target_sniping/microstructure_pipeline.py:272` — вызов `hurst_exponent` на `price_history`.
+- `src/core/target_sniping/ranking.py:154` — вызов `hurst_exponent` при расчёте скора ранжирования.
 
-Вычисляется через Rescaled Range (R/S) анализ в `regime_detector.py`. 
-- `H < 0.5`: Ряд возвращается к среднему (подходит для OU).
-- `H = 0.5`: Случайное блуждание (стратегия не работает).
-- `H > 0.5`: Трендовый ряд (моментум).
+## Тесты
+- `ou_process.py`: тестов в `tests/` нет.
+- `hurst_exponent`: проверяется с моками (`patch("src.analysis.algo_pack.regime_detector.hurst_exponent", ...)`) в `tests/unit/test_ranking.py`.
 
-## Процесс Орнштейна-Уленбека (OU Process)
+## Единицы
+- `hurst_exponent` возвращает `float | None` (сигнатура `src/analysis/algo_pack/regime_detector.py:132`).
+- Единицы входных цен (`prices`, `price_history`) по коду не сверены — см. «Не проверено». Сверять с `.agents/skills/dmarket-api-reference/references/endpoints.md`: у эндпоинтов DMarket центы и USD различаются.
 
-Моделирование динамики цен (логарифмов цен): `dX = θ(μ - X)dt + σdW`
+## Как использовать
+- Использовать офлайн для чтения, ревью и тестирования `regime_detector.py`, `ranking.py` и `microstructure_pipeline.py`.
+- Не менять пороги и формулы `hurst_exponent` / `OUProcessEstimator` без полного бэктеста.
+- Не импортировать `ou_process.py` в боевой цикл без отдельного решения владельца.
+- Скрипты, импортирующие код бота, запускать с `DMARKET_DATA_DIR` во временной папке до импортов и флагами `python -I -B`.
 
-Реализован в `src/analysis/algo_pack/ou_process.py` (`class OUProcessEstimator`).
+## Безопасность
+- Не выполнять запрос к API DMarket самостоятельно. Живое чтение — только после фразы владельца «разрешаю: запрос к API DMarket <эндпоинт> (только чтение, лимит N)».
+- Запись на сервер не выполнять никогда; `DRY_RUN=true` не снимать; `.env` не читать (только `.env.example`).
 
-### Калибровка (OLS)
+## Справка
+- Точки входа бота: `python -m src` (в `Dockerfile`) и `python -m src.telegram.control_bot` (в `docker-compose.yml`); блок `__main__` в `ou_process.py` является демо-скриптом.
 
-```python
-from src.analysis.algo_pack.ou_process import OUProcessEstimator
+## Ранее
+- Прежняя версия навыка указывала, что `hurst_exponent` находится в `ou_process.py`, и не отмечала, что `ou_process.py` не подключён в `src/` и не имеет тестов.
 
-ou = OUProcessEstimator()
-# dt_hours=0.5 для 30-минутных циклов бота
-params = ou.calibrate(prices, dt_hours=0.5)
-
-print(f"θ (скорость возврата): {params.theta}")
-print(f"μ (справедливая лог-цена): {params.mu}")
-print(f"Half-life: {params.half_life_hours} часов")
-```
-
-### Генерация сигналов (OUSignal)
-
-Сигнал генерируется на основе текущего `Z-score` отклонения цены от `μ`:
-
-```python
-signal = ou.update(current_price)
-
-if signal.action == "buy":
-    # Покупаем, если z_score < ENTRY_Z_SCORE и confidence > 0.2
-    print(f"Покупаем. Ожидаемая доходность (E[r]): {signal.expected_return_pct}%")
-elif signal.action == "stop_loss":
-    # Экстренный выход, если z_score < STOP_Z_SCORE
-    pass
-```
-
-Параметры `ENTRY_Z_SCORE` и `STOP_Z_SCORE` жестко зашиты в конфигурации. Сигнал опирается на статистическую значимость (R-squared).
+## Не проверено
+- Выполняются ли ветки `ranking.py` и `microstructure_pipeline.py` с вызовом `hurst_exponent` при реальном прогоне бота (зависит от флагов и непустого `price_history`).
+- Единицы входных цен и диапазоны возвращаемых величин (раздел «Единицы») по коду не сверены.
