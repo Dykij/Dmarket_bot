@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Sync dmarket-api-reference with DMarket spec v2.0.0 (`d65e655`)
+- **Before:** the reference cited the stale `swagger.json` (2026-09-27), named `GET /price-aggregator/v1/aggregated-prices` and `GET /marketplace-api/v1/user-targets` (both absent from the spec), linked `/exchange/v1/market/items` to a wrong `core.py:148`, and covered 10 of 30 operations.
+- **After:** paths match the embedded spec v2.0.0 (`swagger.html`); code-only paths are marked (`/marketplace-api/v1/fee`, v1 `user-targets`); new `references/endpoints.md` lists all 30 operations with price units quoted from the spec and call sites in `src/`.
+- **How:** owner block parsed the saved spec, one-line in-place edits (line numbers kept for skills that cite them), generated table, two citing skills updated.
+- **Why:** the reference skill is the agent's API source; stale paths produce wrong client code.
+- **Verification:** every out-of-spec path mention is explicitly marked; B1 and B2 checkers OK; `skills_audit.py`: 55 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Align target skills with DMarket spec v2.0.0 (`f72bc57`)
 - **Before:** B1 skills called the unit-test value `{"amount": "100"}` "cents" and dropped `GameID` as invented.
 - **After:** per the embedded OpenAPI v2.0.0 (docs.dmarket.com/v1/swagger.html, 2026-11-30): `POST /marketplace-api/v1/user-targets/create` takes `{GameID (required), Targets[]}`; `Targets[].Amount` is quantity, `Price.Amount` is a number in USD ("0.5 is 50 cents"), filters go to `Attrs` (`floatPartValue`, `phase`, `paintSeed`). Skills state that the code omits `GameID` and that the test body does not follow the spec.
