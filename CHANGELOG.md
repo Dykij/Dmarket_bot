@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Rewrite 6 helper skills; remove simulate_target_matching (`5358773`)
+- **Before:** `audit-trade` and `scan` called non-existent tools (`dmarket_api_balance`, `dmarket_api_price_history`, `dmarket_api_items`) and acted as trading/market commands; `calculate_target_metrics`, `rate_limit_analyzer`, `parse_cs2_attributes`, `mock_orderbook_generator` had no code references; `simulate_target_matching` described code that does not exist.
+- **After:** six skills bound to real code and tests with `file:line`, development-only. `scan` is an offline read-only (`mode=ro`) data inspection with the no-peeking rule. **Ранее:** `simulate_target_matching` → удалено без замены в `5358773`.
+- **How:** agent prompt B2 (proposals in /tmp, raw-evidence-auditor); owner block expanded bare `:N` refs to full paths and checked that each referenced line holds the named identifier.
+- **Why:** skills are agent instructions for developing the bot.
+- **Verification:** owner checker OK for 6 skills; `skills_audit.py`: 55 skills, no FM/IMPORT flags; live references to the removed skill = 0. Refactor findings (fee fallback 0.005, hardcoded 0.05 in filter.py:614, test commission 0.07) recorded, code unchanged.
+
 ### 2026-11-30 — Rewrite 7 DMarket API skills against current code (`53aefbe`)
 - **Before:** the 11–14-line skills named fields absent from `src/` (`GameID`, `targetId`, `float_min`/`float_max`), an old path (`/price-aggregator/v1/aggregated-prices`), no units, no safety rules, and trading-command triggers ("выстави заявку", "check balance").
 - **After:** each skill points to the client method, path, payload keys and price units with `file:line`; development-only triggers; a mandatory safety section. Noted: target methods (`batch_create_targets`, `batch_delete_targets`, `get_user_targets`) have no callers in `src/`; `usdAvailableToWithdraw` is logged only, the balance comes from `balance` (USD) or `usd` (cents).
