@@ -82,7 +82,7 @@ asyncio.run(check())
 
 ```bash
 source .venv/bin/activate
-# НЕ РАБОТАЕТ: tests/sandbox_full_cycle.py удалён 2026-07-10 (коммит c787b54); шаг пропустить и сообщить пользователю
+# НЕ РАБОТАЕТ: tests/sandbox_full_cycle.py удалён 2026-07-10 (коммит `5e78ae5`); шаг пропустить и сообщить пользователю
 ```
 
 ### 5. Code Quality
@@ -97,7 +97,7 @@ ruff check src/ --select=F,E  # Only fatal/error checks
 | Check | Threshold |
 |-------|-----------|
 | Security | 3/3 must pass |
-| DRY_RUN | Must be `false` |
+| DRY_RUN | `false` — только по отдельному подтверждению владельца |
 | Balance | ≥ 3 × MAX_SNIPING_PRICE_USD |
 | Sandbox | N/A (`tests/sandbox_full_cycle.py` удалён без замены в `5e78ae5` (2026-07-10)) |
 | Ruff | 0 fatal errors |

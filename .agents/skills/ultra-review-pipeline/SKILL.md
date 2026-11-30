@@ -26,7 +26,7 @@ Phase 1: SCAN (16 agents, 3 batches)
   Batch 1 (6 agents): Correctness, Security, Performance, Architecture, Domain, Test Coverage
   Batch 2 (6 agents): Async Safety, DB Safety, API Safety, Config Safety, Error Recovery, Duplication
   Batch 3 (4 agents): Architecture Deep, Algorithm Complexity, Pipeline Flow, Financial Instruments
-  → Output: /tmp/opencode/ultra-review-bugs.md (deduplicated findings)
+  → Output: /tmp/ultra-review/ultra-review-bugs.md (deduplicated findings)
 
 Phase 2: VERIFY + FIX
   Step 1: Deduplicate findings, prioritize by severity
@@ -65,9 +65,9 @@ Phase 2: VERIFY + FIX
 | # | Agent | Files to Scan | What It Finds |
 |---|-------|---------------|---------------|
 | 13 | **Architecture Deep** | Grep for `Any`, `Mixin`, cross-imports | Circular deps, type safety debt |
-| 14 | **Algorithm Complexity** | `garch.py`, `hmm_regime.py`, `pair_trading.py`, `ou_process.py`, `obi.py` | O(n²), redundant computation |
+| 14 | **Algorithm Complexity** | `garch.py`, `hmm_regime.py`, `ou_process.py`, `obi.py` | O(n²), redundant computation |
 | 15 | **Pipeline Flow** | `cycle_orchestrator.py`, `scanner.py`, `ranking.py`, `execution.py` | Broken stages, dead code |
-| 16 | **Financial Instruments** | `pricing.py`, `base.py`, `spread_optimizer.py`, `sell_optimizer.py`, `risk_manager.py` | Fee errors, Kelly bugs, rounding |
+| 16 | **Financial Instruments** | `pricing.py`, `base.py`, `sell_optimizer.py`, `risk_manager.py` | Fee errors, Kelly bugs, rounding |
 
 ## Execution Rules
 
@@ -83,7 +83,7 @@ Batch 3: analysis + deep patterns (algo_pack, microstructure, grep)
 
 ### Bug Tracking
 
-After each batch, append findings to `/tmp/opencode/ultra-review-bugs.md`:
+After each batch, append findings to `/tmp/ultra-review/ultra-review-bugs.md`:
 
 ```markdown
 ### Batch N
@@ -169,3 +169,5 @@ After each batch, append findings to `/tmp/opencode/ultra-review-bugs.md`:
 
 *v1.0 — Based on empirical analysis of 48 agent runs across 3 iterations.*
 *Finds 95% of bugs in 3x less time than 5-iteration approach.*
+
+> Ранее (по `e89f04e`): находки писались в `/tmp/opencode/`; в списках сканирования были архивные `pair_trading.py` и `spread_optimizer.py` (`src/_archived/`).

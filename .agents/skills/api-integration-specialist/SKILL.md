@@ -79,34 +79,11 @@ class BaseAPIClient:
         raise Exception(f"Max retries exceeded for {method} {endpoint}")
 ```
 
-### 2. HMAC Authentication (DMarket Pattern)
+### 2. Подпись запросов DMarket (Ed25519)
 
-```python
-import hashlib
-import hmac
-import time
+Бот подписывает запросы PyNaCl Ed25519, а не HMAC: `src/api/dmarket_api_client/core.py:48` (`from nacl.signing import SigningKey`), ключ создаётся на `:195` и `:219`. Правила подписи (точный `yarl.URL(url, encoded=True)`, скобки не вырезать, `params=` в `session.request` не передавать) — `src/api/dmarket_api_client/AGENTS.md`. Подпись менять только в коде клиента вместе с его тестами.
 
-class HMACAuth:
-    def __init__(self, api_key: str, api_secret: str):
-        self.api_key = api_key
-        self.api_secret = api_secret
-
-    def sign_request(self, method: str, path: str, body: str = "") -> dict:
-        timestamp = str(int(time.time()))
-        sign_str = timestamp + method + path + body
-        signature = hmac.new(
-            self.api_secret.encode(),
-            sign_str.encode(),
-            hashlib.sha256
-        ).hexdigest()
-
-        return {
-            "X-Api-Key": self.api_key,
-            "X-Api-Sign": signature,
-            "X-Api-Timestamp": timestamp,
-            "Content-Type": "application/json"
-        }
-```
+> Ранее (по `e89f04e`): здесь был пример «HMAC Authentication (DMarket Pattern)» (HMAC-SHA256, заголовок `X-Api-Sign`); к DMarket он не относился.
 
 ### 3. Webhook Handler
 
@@ -171,26 +148,9 @@ class APICache:
 
 ## DMarket Bot Integration
 
-```python
-# DMarket API Client
-class DMarketAPI(BaseAPIClient):
-    def __init__(self):
-        super().__init__(APIConfig(
-            base_url="https://api.dmarket.com",
-            api_key=os.getenv("DMARKET_API_KEY"),
-            api_secret=os.getenv("DMARKET_API_SECRET"),
-            rate_limit=10.0
-        ))
-        self.auth = HMACAuth(self.config.api_key, self.config.api_secret)
+Реальный клиент — `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`). Пути и единицы цен — `.agents/skills/dmarket-api-reference/references/endpoints.md`; лимиты по эндпоинтам — навык `rate_limit_analyzer`. Живые запросы к API — только по фразе владельца.
 
-    async def get_balance(self) -> dict:
-        headers = self.auth.sign_request("GET", "/account/balance")
-        return await self.request("GET", "/account/balance", headers=headers)
-
-    async def get_market_items(self, game: str = "cs2", limit: int = 100) -> list:
-        params = {"game": game, "limit": limit}
-        return await self.request("GET", "/exchange/v2/market/items", params=params)
-```
+> Ранее (по `e89f04e`): здесь был выдуманный клиент `DMarketAPI` с `HMACAuth`, плоским `rate_limit=10.0` и путём `/exchange/v2/market/items`, которого нет в спецификации DMarket v2.0.0.
 
 ## Anti-patterns
 
