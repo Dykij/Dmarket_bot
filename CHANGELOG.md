@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Remove dead skills, repoint references (`bbc982d`)
+- **Before:** `deep-code-review` (MiMo runner: prompts dir missing, `openai` not installed, external API), `trading-agent` (OpenCode-era, competitor web search), `strategy-validate` (self-marked not working), empty `rust-build`/`rust-performance` dirs.
+- **After:** **Ранее:** `strategy-validate` → заменено на `backtest-validation` в `bbc982d` (git-gate, skill-workflow-integrator). `deep-code-review`, `trading-agent` → удалено без замены в `bbc982d`; multi-agent review stays in `ultra-review-pipeline`. MiMo variables removed from `.env.example`.
+- **How:** owner's block from skills audit sk0–sk2; exact-match edits; backup tar in `~/dmarket_audits/work/sk-a2/`.
+- **Why:** skills must work against the current code; dead or external-API skills mislead the agent.
+- **Verification:** `skills_audit.py`: 56 skills, no FM/IMPORT flags; live references to removed skills = 0; `bash -n` git-gate.sh.
+
 ### 2026-11-30 — Remove .opencode copy; banner SOUL.md and IDENTITY.md (`e707f35`)
 - **Before:** `.opencode/**` (24 files from 2026-07-19: MiMo V2.5 Pro code-review runner, 15 reviewer prompts with stale facts such as "DMarket: 5% buy, 10% sell" and "10 req/s", a 1657-line deep-code-review SKILL.md); `SOUL.md` (v17.11 header, v16.0 footer) and `IDENTITY.md` (v14.9) read as current.
 - **After:** **Ранее:** `.opencode` → удалено без замены в `e707f35` (no callers; the live copy is `.agents/skills/deep-code-review`, explicit request only). `SOUL.md` and `IDENTITY.md` carry "Историческая запись" banners; SOUL mechanisms were not checked against code. `.env.example` MiMo comment and `git-gate.sh:3` usage comment point to existing paths.
