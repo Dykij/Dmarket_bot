@@ -161,7 +161,6 @@ After each batch, append findings to `/tmp/opencode/ultra-review-bugs.md`:
 
 ## Related Skills
 
-- `deep-code-review` — Full 16-agent review with verification (slower, more thorough)
 - `code-reviewer` — Quick single-agent review (low depth)
 - `security-audit` — Focused security scan
 - `git-gate` — Quality gate before push

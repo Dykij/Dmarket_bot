@@ -68,7 +68,7 @@ Step 4: git-gate commit + push
 Use when user modifies trading strategy or risk parameters.
 
 ```
-Step 1: strategy-validate
+Step 1: backtest-validation
         ↓ (sandbox + profitability report)
 Step 2: code-reviewer
         ↓ (review strategy logic)
@@ -92,7 +92,7 @@ Step 3: mean-reversion (Hurst/half-life on candidate pairs)
         ↓
 Step 4: quant-analyst (существующий, Kelly sizing)
         ↓
-Step 5: strategy-validate (существующий тест)
+Step 5: backtest-validation (офлайн-бэктест по логам)
 ```
 
 **Trigger phrases:** "calibrate strategy", "market regime calibration", "калибровка"
@@ -107,7 +107,7 @@ Step 5: strategy-validate (существующий тест)
 
 4. **Parallel where possible**: 
    - `code-reviewer` + `full-test-suite` can run in parallel after changes are staged
-   - `full-test-suite` + `strategy-validate` can run in parallel (different processes)
+   - `full-test-suite` + `backtest-validation` can run in parallel (different processes)
    Default concurrency: 2 parallel subagents.
 
 5. **Escalation**: If the user demands to skip a step ("just push it"):
@@ -122,7 +122,6 @@ Step 5: strategy-validate (существующий тест)
 For complex workflows, delegate tasks to specialized agents:
 
 ```
-trading-agent: Trading strategy and risk management tasks
 test-agent: Test execution and validation tasks  
 deploy-agent: Deployment and infrastructure tasks
 review-agent: Code review and security audit tasks
@@ -145,7 +144,7 @@ Step 2 (Sequential):
   
 Step 3 (Parallel):
   - Agent A: browser-test (UI validation)
-  - Agent B: strategy-validate (trading validation)
+  - Agent B: backtest-validation (trading validation)
   
 Step 4: Deploy (if all pass)
 ```

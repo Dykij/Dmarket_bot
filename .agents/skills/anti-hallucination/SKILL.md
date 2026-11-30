@@ -4,7 +4,7 @@ description: >
   Runtime hallucination detection, prevention, and mitigation for all agent modes.
   Based on 2024-2026 research: Chain-of-Verification (CoVe), Self-RAG, CRITIC,
   HalluClear, MARCH, AgentHallu, Epistemic Stability.
-  Applies to ALL modes: build, plan, goal, trading, code-review, deep-code-review.
+  Applies to ALL modes: build, plan, goal, trading, code-review.
   Trigger keywords: "hallucination", "accuracy", "reliable", "factual", "verify",
   "are you sure", "double check", "confirm", "grounded".
 ---

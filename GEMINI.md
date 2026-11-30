@@ -90,7 +90,7 @@
 | Сравнить версии файла | `difftastic-semantic-diff` |
 | Безопасность, ключи, секреты | `security-audit` |
 | Архитектура, циклы | `archy-check` |
-| Ревью кода | `code-reviewer`; многоагентное — `ultra-review-pipeline`; `deep-code-review` только по прямой просьбе (очень большой) |
+| Ревью кода | `code-reviewer`; многоагентное — `ultra-review-pipeline` |
 | SQLite: запросы, миграции, WAL | `sqlite-database-expert` |
 | Telegram-модуль | `telegram-module-dev` |
 | DMarket API, лимиты, 429 | `dmarket-api-reference`, `exchange-rate-limiting` |

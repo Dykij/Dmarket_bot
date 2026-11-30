@@ -62,7 +62,7 @@ When `git push` is attempted (or `git-gate push` command), create a disposable w
 # 4. Run Full Test Suite (your full-test-suite skill)
 > python -m pytest tests/ -x -q --tb=short
 
-# 5. sandbox-валидация (strategy-validate) НЕ РАБОТАЕТ: шаг пропустить и сообщить пользователю
+# 5. sandbox-валидация — офлайн-проверка `backtest-validation` (sandbox удалён)
 > # пропущено: tests/sandbox_full_cycle.py удалён 2026-07-10 (коммит c787b54)
 
 # 6. Run pre-deploy audit (your pre-deploy-audit skill)
@@ -92,7 +92,7 @@ User: git push origin my-branch
 │  2. Create worktree                                     │
 │  3. AI code review (code-reviewer skill)              │
 │  4. Tests (full-test-suite skill)                       │
-│  5. Sandbox (strategy-validate skill)                  │
+│  5. Backtest (backtest-validation)                     │
 │  6. Security audit (pre-deploy-audit skill)            │
 │  7. Push to origin + Open clean PR                      │
 └────────────────────────────────────────────────────────┘
@@ -106,7 +106,7 @@ This skill **orchestrates** your existing skills:
 |------|---------------|-------------|
 | AI Review | `code-reviewer` | Structured code review for correctness and safety |
 | Tests | `full-test-suite` | pytest + sandbox + simulation |
-| Strategy | `strategy-validate` | Sandbox run and profitability report |
+| Strategy | `backtest-validation` | Offline backtest on logged scans (read-only) |
 | Security | `pre-deploy-audit` | ENCRYPTION_KEY, DRY_RUN, config checks |
 | Commit | `commit-changelog` | Conventional commit format, CHANGELOG update |
 
@@ -144,11 +144,11 @@ The gate catches:
 
 It does NOT:
 - Write code for you
-- Guarantee profitability (that's strategy-validate's job)
+- Guarantee profitability (that's `backtest-validation`'s job)
 - Replace architecture decisions
 
 ## Related Files
 
-- Skills: `code-reviewer`, `full-test-suite`, `pre-deploy-audit`, `strategy-validate`, `commit-changelog`
+- Skills: `code-reviewer`, `full-test-suite`, `pre-deploy-audit`, `backtest-validation`, `commit-changelog`
 - Based on: https://github.com/kunchenguid/no-mistakes
 - SkillsMP: https://skillsmp.com
