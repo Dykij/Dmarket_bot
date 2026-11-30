@@ -13,7 +13,8 @@ description: 'Use when writing, reviewing or testing bot code that builds target
 - Атрибут float в распарсенных атрибутах предмета называется `floatPartValue` — `src/core/target_sniping/filter.py:226`, `src/core/target_sniping/pricing.py:147`, `src/core/target_sniping/pricing.py:251`
 
 ## Единицы цен
-- В `targets.py` цены не конвертируются; в юнит-тесте `test_batch_create_targets` используется строка центов `{"amount": "100", "currency": "USD"}` — `tests/unit/test_targets.py:15`
+- Код цен не конвертирует (`src/api/dmarket_api_client/targets.py:43`). По спецификации `Price.Amount` — число в долларах («0.5 is 50 cents»), см. «Справка».
+- Тест `test_batch_create_targets` передаёт `{"price": {"amount": "100", "currency": "USD"}}` — строчные ключи и строка, не схема спецификации — `tests/unit/test_targets.py:15`
 - Перевод долларов в целые центы выполняется через `usd_to_cents` — `src/utils/units.py:16`
 
 ## Как использовать
@@ -27,10 +28,12 @@ description: 'Use when writing, reviewing or testing bot code that builds target
 
 ## Справка: спецификация (не код)
 - Эндпоинт создания таргетов: `POST /marketplace-api/v1/user-targets/create` — `.agents/skills/dmarket-api-reference/references/targets.md:8`
+- Схема элемента `Targets[]` (спецификация v2.0.0, docs.dmarket.com/v1/swagger.html, проверено 2026-11-30): `Amount` (строка, количество), `Price` `{Currency, Amount: число в долларах}`, `Title`, `Attrs` `{paintSeed: целое, phase, floatPartValue}`; в корне обязателен `GameID`.
+- Атрибуты таргета задаются в `Attrs` (`floatPartValue` вида `FT-0`, `phase`, `paintSeed`). `treeFilters` выше — фильтр сканирования рынка, к телу таргета он не относится.
 
 ## Ранее
 - Прежняя версия навыка указывала `float_min`; в коде `float_min` не встречается (grep -w по src/, HEAD 0a1e46f).
 - Прежняя версия навыка указывала `float_max`; в коде `float_max` не встречается (grep -w по src/, HEAD 0a1e46f).
 
 ## Не проверено
-- Серверная валидация обязательных и дополнительных полей внутри элемента `Targets` при `POST /marketplace-api/v1/user-targets/create`.
+- Реакция живого сервера на тело, отличное от схемы спецификации (запросы не выполнялись).

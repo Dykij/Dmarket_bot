@@ -27,7 +27,8 @@ description: 'Use when writing, reviewing or testing bot code that reads the tar
 - `.env` не читать (использовать только `.env.example`).
 
 ## Справка: спецификация (не код)
-- Чтение активных таргетов в спецификации: `GET /marketplace-api/v1/user-targets` — `.agents/skills/dmarket-api-reference/references/targets.md:15`
+- Чтение активных таргетов в справочнике навыка: `GET /marketplace-api/v1/user-targets` — `.agents/skills/dmarket-api-reference/references/targets.md:15`
+- В самой спецификации (спецификация v2.0.0, docs.dmarket.com/v1/swagger.html, проверено 2026-11-30) пути `GET /marketplace-api/v1/user-targets` нет; список таргетов — `GET /marketplace-api/v2/user/targets`, цены — целые центы. Код (`src/api/dmarket_api_client/targets.py:93`) вызывает v1 — расхождение записано в список рефакторинга.
 
 ## Ранее
 - Прежняя версия навыка указывала `targetId`; в коде `targetId` не встречается (grep -w по src/, HEAD 0a1e46f).
