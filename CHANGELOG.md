@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Align target skills with DMarket spec v2.0.0 (`f72bc57`)
+- **Before:** B1 skills called the unit-test value `{"amount": "100"}` "cents" and dropped `GameID` as invented.
+- **After:** per the embedded OpenAPI v2.0.0 (docs.dmarket.com/v1/swagger.html, 2026-11-30): `POST /marketplace-api/v1/user-targets/create` takes `{GameID (required), Targets[]}`; `Targets[].Amount` is quantity, `Price.Amount` is a number in USD ("0.5 is 50 cents"), filters go to `Attrs` (`floatPartValue`, `phase`, `paintSeed`). Skills state that the code omits `GameID` and that the test body does not follow the spec.
+- **How:** owner block parsed the spec from the saved page, then exact-match edits; B1 checker and skills audit re-run.
+- **Why:** units and required fields in skills must match the API, not a test fixture.
+- **Verification:** B1 checker OK for 7 skills; `skills_audit.py`: 55 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Rewrite 6 helper skills; remove simulate_target_matching (`5358773`)
 - **Before:** `audit-trade` and `scan` called non-existent tools (`dmarket_api_balance`, `dmarket_api_price_history`, `dmarket_api_items`) and acted as trading/market commands; `calculate_target_metrics`, `rate_limit_analyzer`, `parse_cs2_attributes`, `mock_orderbook_generator` had no code references; `simulate_target_matching` described code that does not exist.
 - **After:** six skills bound to real code and tests with `file:line`, development-only. `scan` is an offline read-only (`mode=ro`) data inspection with the no-peeking rule. **Ранее:** `simulate_target_matching` → удалено без замены в `5358773`.
