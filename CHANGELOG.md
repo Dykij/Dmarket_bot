@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Remove cointegration-analysis and correlation-analysis (`d4cc38f`)
+- **Before:** two skills described pair trading / cross-asset correlation; the only code is src/_archived/pair_trading.py (0 importers, no tests). GEMINI.md and the Strategy Calibration workflow in skill-workflow-integrator referenced them.
+- **After:** both skills removed (4 files); GEMINI.md quant row lists the 4 remaining skills; the workflow drops the cointegration step and states what is wired, with a "Ранее" note.
+- **How:** owner block, exact-match edits verified line by line before writing.
+- **Why:** skills are for developing the current bot code only.
+- **Verification:** no references outside docs/SESSION_LOG.md (historical), CHANGELOG and the single "Ранее" note; skills_audit 53 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Part C: rewrite 4 algo/microstructure skills (`e205547`)
 - **Before:** descriptions stored as \uXXXX escapes; mean-reversion placed Hurst in ou_process.py; volatility-modeling named a non-existent GARCHEstimator; no file:line links or wiring status; 6 template/outdated references files.
 - **After:** dev-only B1/B2 format with Status first: mean-reversion partial (ou_process.py unwired, Hurst wired), volatility-modeling partial (garch.py unwired), market-microstructure wired, market-microstructure-traditional partial (algo_pack/vpin.py unwired). Units sections state only verified facts. references/ files removed.
