@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Rewrite 7 DMarket API skills against current code (`53aefbe`)
+- **Before:** the 11–14-line skills named fields absent from `src/` (`GameID`, `targetId`, `float_min`/`float_max`), an old path (`/price-aggregator/v1/aggregated-prices`), no units, no safety rules, and trading-command triggers ("выстави заявку", "check balance").
+- **After:** each skill points to the client method, path, payload keys and price units with `file:line`; development-only triggers; a mandatory safety section. Noted: target methods (`batch_create_targets`, `batch_delete_targets`, `get_user_targets`) have no callers in `src/`; `usdAvailableToWithdraw` is logged only, the balance comes from `balance` (USD) or `usd` (cents).
+- **How:** agent prompt B1 (proposals in /tmp, raw-evidence-auditor), owner block re-checked every reference and rewrote descriptions.
+- **Why:** skills are agent instructions for developing the bot; invented fields lead to wrong code.
+- **Verification:** owner checker: missing refs 0, forbidden names outside "Ранее"/"Справка" 0, trading triggers 0; `skills_audit.py`: 56 skills, no FM/IMPORT flags.
+
 ### 2026-11-30 — Remove dead skills, repoint references (`bbc982d`)
 - **Before:** `deep-code-review` (MiMo runner: prompts dir missing, `openai` not installed, external API), `trading-agent` (OpenCode-era, competitor web search), `strategy-validate` (self-marked not working), empty `rust-build`/`rust-performance` dirs.
 - **After:** **Ранее:** `strategy-validate` → заменено на `backtest-validation` в `bbc982d` (git-gate, skill-workflow-integrator). `deep-code-review`, `trading-agent` → удалено без замены в `bbc982d`; multi-agent review stays in `ultra-review-pipeline`. MiMo variables removed from `.env.example`.
