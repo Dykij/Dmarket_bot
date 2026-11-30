@@ -1,3 +1,9 @@
+> **Историческая запись.** Дата документа: 2026-09-23; в репозитории с 2026-09-23 (`d24cd34`), последнее изменение 2026-09-23 (`d24cd34`). Не обновляется: факты верны на дату написания.
+> Текущее состояние — `docs/ARCHITECTURE.md` (раздел Current State) и `CHANGELOG.md`.
+> Это разбор стороннего скомпилированного демо-бота `TradeBotCS2_Demo`; упоминания CSFloat, Market.CSGO, Waxpeer, ShadowPay относятся к нему, а не к Dmarket_bot.
+> Папка `TradeBotCS2_Demo/` в git не попадала (упомянута в `.gitignore`); копия README — `docs/reference/tradebotcs2_demo_readme.txt`.
+> Устаревшие места в документе не проверялись.
+
 # TradeBotCS2_Demo Analysis
 
 **Date:** 2026-09-23
