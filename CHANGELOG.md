@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-11-30 — Historical banners on 2 more documents (`11fb094`)
+- **Before:** `docs/antigravity_hook_runner_bugreport_draft.md` (Antigravity 2.13.0, 2026-09-19) and `docs/tradebotcs2_demo_analysis.md` (2026-09-23) had no marker; they were outside the P4 criteria.
+- **After:** both start with a "Историческая запись" banner. Bug report: `.agents/hooks.json` and `.agents/scripts` → removed in `1010951` (hooks now in the global `~/.gemini/config/hooks.json`); scripts named in the draft were renamed with `ag_` prefix in `41e3e89`. Demo analysis: `TradeBotCS2_Demo/` was never in git; oracle mentions refer to the third-party demo.
+- **How:** owner's block; every "Ранее" token verified against `git show` before writing; banner prepended.
+- **Why:** dated snapshots must not be read as current state (GEMINI.md "Документация после изменений").
+- **Verification:** removed lines = 0 in both files; `check_claims.py` CLAIMS_BAD=0 on the real diff.
+
 ### 2026-11-30 — Historical banners on 45 Markdown documents (`8888964`)
 - **Before:** 45 historical docs (docs/reports/*, dated docs/*_2026-*, ORACLE_*.md, docs/SESSION_LOG.md, DEAD_CODE_INTEGRATION_PLAN.md) had no marker; agents could read removed Rust/oracle facts as current.
 - **After:** each starts with a "Историческая запись" banner: document date, add/last commit, pointer to `docs/ARCHITECTURE.md` (Current State) and `CHANGELOG.md`; 18 "Ранее" claims in 15 docs (removals in `2b8dcc0`, `7f2bc37`), the rest "не проверялись".
