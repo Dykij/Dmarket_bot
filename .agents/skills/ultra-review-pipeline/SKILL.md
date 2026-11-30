@@ -45,7 +45,7 @@ Phase 2: VERIFY + FIX
 | 1 | **Correctness** | `execution.py`, `filter.py`, `pricing.py`, `validations.py`, `core.py` | Off-by-one, null handling, logic errors |
 | 2 | **Security** | `config.py`, `dmarket_api_client/`, `.env.example` | SQL injection, secrets, auth bypass |
 | 3 | **Performance** | `scanner.py`, `garch.py`, `hawkes.py`, `obi.py` | Blocking calls, O(n²), N+1 queries |
-| 4 | **Architecture** | `cycle_orchestrator.py`, `application.py`, `app_lifecycle.py`, `risk_manager.py`, `chains.py` | God classes, SRP violations, coupling |
+| 4 | **Architecture** | `cycle_orchestrator.py`, `application.py`, `app_lifecycle.py`, `risk_manager.py` | God classes, SRP violations, coupling |
 | 5 | **Domain** | `risk_manager.py`, `position_guard.py`, `base.py`, `pricing.py`, `execution.py` | Balance validation, Kelly, fees, drawdown |
 | 6 | **Test Coverage** | `test_*.py` files + source files | Missing tests, edge cases, mock correctness |
 
@@ -53,7 +53,7 @@ Phase 2: VERIFY + FIX
 
 | # | Agent | Files to Scan | What It Finds |
 |---|-------|---------------|---------------|
-| 7 | **Async Safety** | `execution.py`, `cycle_orchestrator.py`, `scanner.py`, `scheduler.py`, `chains.py` | Blocking in async, task leaks, race conditions |
+| 7 | **Async Safety** | `execution.py`, `cycle_orchestrator.py`, `scanner.py`, `scheduler.py` | Blocking in async, task leaks, race conditions |
 | 8 | **DB Safety** | `db/price_history/` (all files) | Thread safety, parameterized queries, WAL |
 | 9 | **API Safety** | `dmarket_api_client/` | Rate limits, retry, circuit breaker |
 | 10 | **Config Safety** | `config.py`, `.env.example`, `vault.py` | Unsafe defaults, secret exposure |
@@ -170,4 +170,4 @@ After each batch, append findings to `/tmp/ultra-review/ultra-review-bugs.md`:
 *v1.0 — Based on empirical analysis of 48 agent runs across 3 iterations.*
 *Finds 95% of bugs in 3x less time than 5-iteration approach.*
 
-> Ранее (по `e89f04e`): находки писались в `/tmp/opencode/`; в списках сканирования были архивные `pair_trading.py` и `spread_optimizer.py` (`src/_archived/`).
+> Ранее (по `e89f04e`): находки писались в `/tmp/opencode/`; в списках сканирования были архивные `pair_trading.py` и `spread_optimizer.py` (`src/_archived/`) и `chains.py` (лежит в `research/workflow/`, это не код бота).

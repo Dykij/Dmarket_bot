@@ -1,5 +1,5 @@
 ---
-name: difftastic-semantic-diff
+name: difftastic
 description: Use when you need to compare two files or revisions to ensure the diff is semantically meaningful and not just formatting changes. Required before committing any modification.
 ---
 

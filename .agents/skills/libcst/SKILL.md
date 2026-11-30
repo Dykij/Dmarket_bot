@@ -1,5 +1,5 @@
 ---
-name: libcst-python-modifier
+name: libcst
 description: Use when you need to make structural modifications to Python code. Required for Python edits more complex than a single-line string replacement. Do NOT use sed, re.sub, or replace() scripts for Python.
 ---
 

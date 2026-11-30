@@ -1,5 +1,5 @@
 ---
-name: tgrep-fast-search
+name: tgrep
 description: Use when you need to perform fast textual searches across large directories using a prebuilt index instead of plain grep.
 ---
 

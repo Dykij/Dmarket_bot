@@ -85,9 +85,9 @@
 | Деплой, live-режим | `pre-deploy-audit` |
 | Упал GitHub Actions / PR | `github-ci-triage` |
 | asyncio: зависания, блокировки, gather/TaskGroup | `python-asyncio-check`, `python-asyncio-pitfalls`, `python-asyncio-production` |
-| Правка Python сложнее одной строки | `libcst-python-modifier` (не sed/re.sub) |
-| Структурный поиск / быстрый текстовый | `ast-grep` / `tgrep-fast-search` |
-| Сравнить версии файла | `difftastic-semantic-diff` |
+| Правка Python сложнее одной строки | `libcst` (не sed/re.sub) |
+| Структурный поиск / быстрый текстовый | `ast-grep` / `tgrep` |
+| Сравнить версии файла | `difftastic` |
 | Безопасность, ключи, секреты | `security-audit` |
 | Архитектура, циклы | `archy-check` |
 | Ревью кода | `code-reviewer`; многоагентное — `ultra-review-pipeline` |
