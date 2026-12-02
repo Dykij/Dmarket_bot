@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — Pre-backtest fixes: last-sales params, fee sentinel, comments (`e871eb3`)
+
+- `market.get_last_sales` no longer sends `days` (absent from spec v2.0.0) and caps `limit` at 20 (spec max). Not changed: `get_sales_history` still sends `days`.
+- `cycle_orchestrator._stage_prefetch`: sales-cache `limit=30` -> `20`; failures inside the loop are logged as `[SALES-CACHE]` warnings instead of `pass`.
+- `filter._calculate_financial_viability`: a bulk fee of exactly 5% is no longer treated as unknown; the per-item `get_item_fee` lookup runs only when the bulk fee is missing.
+- `fee_utils.get_total_fee_rate`: fallback withdrawal fee `0.005` -> `0.0`, same as the `Config` default (fallback path only).
+- `event_shield`: `get_margin_multiplier`, `is_category_risky`, `is_opportunity_mode` take an optional `check_date` (default today; behaviour unchanged).
+- Comments only, numbers unchanged: `seasonal.py` (a multiplier above 1 makes the spread gate stricter; range ~0.873..1.190), `sliding_window.py` (per-endpoint limits), `Dockerfile` (no compiled Rust).
+- Tests: `test_request_params_unchanged` now expects spec params without `days`, changed on purpose: `1547004` pinned the old params by accident (its message says the `days` param was left untouched). Added `test_limit_clamped_to_spec_max`. Fixed the `Swarm` corruption in 3 words of `tests/fixtures/common_fixtures.py`.
+
 ### 2026-11-30 — Align difftastic/libcst/tgrep names; drop chains.py from ultra-review (`ed88973`)
 - **Before:** frontmatter names difftastic-semantic-diff, libcst-python-modifier, tgrep-fast-search did not match folders; GEMINI.md:88-90 used those names; ultra-review-pipeline listed chains.py as a bot module (it is research/workflow/chains.py).
 - **After:** names match folders in the skills and in GEMINI.md; chains.py removed from the scan rows, "Ранее" note extended.
