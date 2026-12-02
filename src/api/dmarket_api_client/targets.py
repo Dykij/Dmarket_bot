@@ -1,8 +1,8 @@
 """
-targets.py — Buy-side targets (buy orders) and instant purchase.
+targets.py — Instant purchase (offers-buy).
 
-Mixin with target-order endpoints. Mixed into `DMarketAPIClient`
-(see `core.py`).
+Target (buy order) methods were removed 2026-12-02: unused and not
+matching spec v2.0.0. Mixed into `DMarketAPIClient` (see `core.py`).
 """
 
 from __future__ import annotations
@@ -14,9 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class _TargetsMixin:
-    """Buy-side target endpoints (create, list, delete, instant buy).
-    NOTE: All target endpoints remain on v1 because v2 equivalents DO NOT exist in the API.
-    """
+    """Instant purchase of market offers (PATCH /exchange/v1/offers-buy)."""
 
     # Declared here so mypy knows the composed class has this method.
     async def make_request(
@@ -24,35 +22,7 @@ class _TargetsMixin:
         params: Any = None, body: Any = None,
     ) -> Any: ...
 
-    # --- Trading Ops (Targets / Buy Orders) ---
-    async def batch_create_targets(self, targets: list[dict[str, Any]]) -> dict[str, Any]:
-        """Creation of targets (buy orders). Path verified via Swagger 2026.
-        NOTE: Kept on v1 (/marketplace-api/v1/user-targets/create) as v2 does not exist.
-
-        The spec (v2.0.0) has no `clientOrderId`/idempotency key; it is not sent
-        (a value passed by the caller is dropped, the caller's dicts are untouched).
-        """
-        enriched = []
-        for t in targets:
-            t_copy = dict(t)
-            t_copy.pop("clientOrderId", None)
-            enriched.append(t_copy)
-        return await self.make_request(
-            "POST",
-            "/marketplace-api/v1/user-targets/create",
-            body={"Targets": enriched},
-        )
-
-    async def batch_delete_targets(self, targets: list[dict[str, Any]]) -> dict[str, Any]:
-        """Mass deletion of targets. Path verified via Swagger 2026.
-        NOTE: Kept on v1 (/marketplace-api/v1/user-targets/delete) as v2 does not exist.
-        """
-        return await self.make_request(
-            "POST",
-            "/marketplace-api/v1/user-targets/delete",
-            body={"Targets": targets},
-        )
-
+    # --- Trading Ops (instant buy) ---
     async def buy_items(self, offers: list[dict[str, Any]]) -> dict[str, Any]:
         """
         Instant Purchase of existing market listings.
@@ -78,17 +48,4 @@ class _TargetsMixin:
             enriched.append(o_copy)
         return await self.make_request(
             "PATCH", "/exchange/v1/offers-buy", body={"offers": enriched}
-        )
-
-    async def get_user_targets(
-        self, game_id: str, limit: int = 50, cursor: str | None = None
-    ) -> dict[str, Any]:
-        """List active buy orders.
-        NOTE: Kept on v1 (/marketplace-api/v1/user-targets) as v2 does not exist.
-        """
-        params = {"gameId": game_id, "limit": limit}
-        if cursor:
-            params["cursor"] = cursor
-        return await self.make_request(
-            "GET", "/marketplace-api/v1/user-targets", params=params
         )

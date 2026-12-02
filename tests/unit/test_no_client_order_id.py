@@ -1,6 +1,6 @@
 """`clientOrderId` is not part of DMarket API spec v2.0.0 (no idempotency key
-anywhere), so no request builder may send it: batchCreate (offers) and
-user-targets/create. A caller-supplied value is dropped as well.
+anywhere), so no request builder may send it: batchCreate (offers). A caller-supplied
+value is dropped as well.
 """
 
 from __future__ import annotations
@@ -37,23 +37,6 @@ async def test_batch_create_offers_drops_caller_client_order_id() -> None:
         [{"asset_id": "A1", "price_usd": 1.0, "clientOrderId": "mine"}]
     )
     assert "clientOrderId" not in c.sent["body"]["requests"][0]
-
-
-@pytest.mark.asyncio
-async def test_batch_create_targets_has_no_client_order_id() -> None:
-    c = _C()
-    t = {"title": "AK-47", "price": {"amount": "100", "currency": "USD"}}
-    await c.batch_create_targets([t])
-    assert c.sent["body"]["Targets"] == [t]
-
-
-@pytest.mark.asyncio
-async def test_batch_create_targets_drops_caller_client_order_id() -> None:
-    c = _C()
-    t = {"title": "AK-47", "price": {"amount": "100"}, "clientOrderId": "mine"}
-    await c.batch_create_targets([t])
-    assert "clientOrderId" not in c.sent["body"]["Targets"][0]
-    assert "clientOrderId" in t  # caller's dict is not mutated
 
 
 def test_dead_idempotency_helper_is_gone() -> None:

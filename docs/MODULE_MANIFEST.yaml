@@ -12,26 +12,22 @@ active:
   - src/analysis/algo_pack/regime_detector.py
   - src/analysis/algo_pack/trend_strength.py
   - src/analysis/backtest/obi_regression.py
-  - src/analysis/microstructure.py
   - src/analysis/microstructure/obi.py
   - src/analysis/microstructure/signals.py
   - src/analysis/microstructure/volatility.py
   - src/analysis/microstructure/volume.py
   - src/analysis/orderbook.py
   - src/analysis/seasonal.py
-  - src/analytics/backtester.py
   - src/analytics/backtester/engine.py
   - src/analytics/backtester/metrics.py
   - src/analytics/backtester/models.py
   - src/analytics/backtester/strategies.py
   - src/analytics/backtester/walk_forward.py
-  - src/analytics/event_calendar.py
   - src/analytics/filler_tracker.py
   - src/analytics/historical_data.py
   - src/analytics/historical_data/collector.py
   - src/analytics/historical_data/models.py
   - src/analytics/historical_data/sources.py
-  - src/analytics/price_analytics.py
   - src/analytics/price_analytics/core.py
   - src/analytics/price_analytics/enums.py
   - src/analytics/price_analytics/indicators.py
@@ -66,7 +62,6 @@ active:
   - src/core/daily_briefing.py
   - src/core/event_detection.py
   - src/core/event_shield.py
-  - src/core/item_intel.py
   - src/core/live_shadow.py
   - src/core/resale_pipeline.py
   - src/core/sandbox_scenarios.py
@@ -132,7 +127,6 @@ active:
   - src/strategies/cross_market.py
   - src/strategies/market_maker.py
   - src/strategies/twap.py
-  - src/telegram/control_bot.py
   - src/telegram/control_bot/__main__.py
   - src/telegram/control_bot/bot.py
   - src/telegram/control_bot/callback_data.py
@@ -166,16 +160,12 @@ active:
   - src/utils/vault_client.py
 
 research:
-  - src/analysis/algo_pack/event_driven.py
-  - src/analysis/algo_pack/garch.py
   - src/analysis/algo_pack/hawkes.py
   - src/analysis/algo_pack/hmm_regime.py
   - src/analysis/algo_pack/info_theory.py
-  - src/analysis/algo_pack/ou_process.py
   - src/analysis/algo_pack/sell_optimizer.py
   - src/analysis/algo_pack/sliding_window.py
   - src/analysis/algo_pack/thompson_sampling.py
-  - src/analysis/algo_pack/vpin.py
   - src/_archived/oracles/csfloat_oracle.py
   - src/_archived/oracles/market_csgo_oracle.py
   - src/_archived/oracles/multi_source_oracle.py

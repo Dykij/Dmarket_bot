@@ -21,9 +21,6 @@ from src.config import Config
 
 TARGET_METHODS = (
     "buy_items",
-    "batch_create_targets",
-    "batch_delete_targets",
-    "get_user_targets",
 )
 
 

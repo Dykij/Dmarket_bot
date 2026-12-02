@@ -147,35 +147,6 @@ class TestHawkesDirect:
 
 
 # ═══════════════════════════════════════════════════════════════════
-# VPIN Tests (Direct)
-# ═══════════════════════════════════════════════════════════════════
-
-class TestVPINDirect:
-    """Direct tests for VPIN."""
-
-    def test_vpin_init(self):
-        from src.analysis.algo_pack.vpin import VPINEstimator
-        vpin = VPINEstimator(bucket_size=100)
-        assert vpin is not None
-
-    def test_vpin_update(self):
-        from src.analysis.algo_pack.vpin import VPINEstimator
-        vpin = VPINEstimator(bucket_size=100)
-        result = vpin.update(price=10.0, volume=50.0)
-        assert result is not None
-        assert hasattr(result, "vpin")
-
-    def test_vpin_toxicity_classification(self):
-        from src.analysis.algo_pack.vpin import VPINEstimator
-        vpin = VPINEstimator(bucket_size=50)
-        # Feed enough data
-        for i in range(20):
-            vpin.update(price=10.0 + i * 0.1, volume=20.0)
-        result = vpin.update(price=12.0, volume=20.0)
-        assert result.toxicity_level in ["low", "normal", "high", "extreme"]
-
-
-# ═══════════════════════════════════════════════════════════════════
 # Thompson Sampling Tests (Direct)
 # ═══════════════════════════════════════════════════════════════════
 

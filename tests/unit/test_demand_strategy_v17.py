@@ -146,28 +146,6 @@ class TestSpreadEntropy:
         assert r['score'] > 0
 
 
-class TestGARCHPVC:
-    """Test GARCH + PVC integration."""
-
-    def test_pvc_increases_volatility(self):
-        from src.analysis.algo_pack.garch import GARCH11Estimator
-        random.seed(42)
-        garch = GARCH11Estimator()
-        garch.calibrate([random.gauss(0, 0.02) for _ in range(50)])
-        f1 = garch.forecast(steps=1, pvc_factor=1.0)
-        f2 = garch.forecast(steps=1, pvc_factor=1.2)
-        assert f2.forecast_vol_1 > f1.forecast_vol_1
-
-    def test_pvc_factor_one_no_change(self):
-        from src.analysis.algo_pack.garch import GARCH11Estimator
-        random.seed(42)
-        garch = GARCH11Estimator()
-        garch.calibrate([random.gauss(0, 0.02) for _ in range(50)])
-        f1 = garch.forecast(steps=1, pvc_factor=1.0)
-        f2 = garch.forecast(steps=1, pvc_factor=1.0)
-        assert abs(f1.forecast_vol_1 - f2.forecast_vol_1) < 1e-10
-
-
 class TestHMMVPIN:
     """Test HMM + VPIN integration."""
 
