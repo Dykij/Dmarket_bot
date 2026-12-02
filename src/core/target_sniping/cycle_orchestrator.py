@@ -316,12 +316,12 @@ class CycleOrchestrator:
             self._sales_cache = {}
             for t in list(ctx.agg_prices.keys())[:Config.CVD_WINDOW_ITEMS]:
                 try:
-                    sales = await self.client.get_last_sales(ctx.game_id, t, days=7, limit=30)
+                    sales = await self.client.get_last_sales(ctx.game_id, t, days=7, limit=20)
                     if sales:
                         self._sales_cache[t] = sales
                         await price_db.run_in_thread(price_db.save_trades_batch, t, sales)
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.warning(f"[SALES-CACHE] {t}: fetch/save failed: {e}")
 
         ctx.current_margin = await self.get_min_profit_margin()
         return ctx

@@ -6,7 +6,7 @@ All multipliers are ToS-safe: no scraping, no manipulation — pure timing.
 
 Usage:
     from src.analysis.seasonal import get_timing_multiplier
-    mult = get_timing_multiplier()  # returns float 0.85..1.15
+    mult = get_timing_multiplier()  # returns float ~0.873..1.190 (products of the maps below)
 """
 
 from __future__ import annotations
@@ -14,11 +14,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 _SEASONAL_MAP = {
-    # Spring growth (Feb-Apr): aggressive buying
+    # Spring growth (Feb-Apr): x>1 = stricter spread gate (fewer intra-spread buys)
     (2, 0): 1.10,
     (3, 0): 1.10,
     (4, 0): 1.08,
-    # Summer stagnation (Jun-Jul): cautious
+    # Summer stagnation (Jun-Jul): x<1 = looser spread gate (more intra-spread buys)
     (6, 0): 0.90,
     (7, 0): 0.90,
     # September rally
@@ -40,7 +40,7 @@ def get_seasonal_multiplier(now: datetime | None = None) -> float:
 
 
 def get_weekly_multiplier(now: datetime | None = None) -> float:
-    """Wednesday = weekly drop reset → price dip → buy more aggressively."""
+    """Wednesday: x1.05 = stricter spread gate (old text said "buy more aggressively")."""
     dt = now or datetime.now(timezone.utc)
     if dt.weekday() == 2:  # Wednesday
         return 1.05
@@ -57,9 +57,9 @@ def get_hourly_multiplier(now: datetime | None = None) -> float:
     dt = now or datetime.now(timezone.utc)
     hour = dt.hour
     if 10 <= hour <= 18:
-        return 1.03  # Aggressive buy window
+        return 1.03  # stricter spread gate (old: "Aggressive buy window")
     if 0 <= hour <= 6:
-        return 0.97  # Cautious — prices rising
+        return 0.97  # looser spread gate (old: "Cautious")
     return 1.0
 
 

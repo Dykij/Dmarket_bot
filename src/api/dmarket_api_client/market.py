@@ -116,14 +116,14 @@ class _MarketMixin:
         Fetch real DMarket sale transactions for an item.
 
         Endpoint: GET /trade-aggregator/v1/last-sales
-        Params: gameId, title, days, limit
+        Params: gameId, title, limit (<=20 per spec v2.0.0); days is accepted but not sent
         """
         try:
             params = {
                 "gameId": game_id,
                 "title": title,
-                "days": days,
-                "limit": limit,
+                # "days" is not in spec v2.0.0 (gameId, title, limit<=20, offset): not sent
+                "limit": min(int(limit), 20),
             }
             res = await self.make_request("GET", "/trade-aggregator/v1/last-sales", params=params)
             sales = res.get("sales", res.get("items", []))

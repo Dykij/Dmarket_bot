@@ -8,7 +8,7 @@ Use cases in the bot:
 - OBI: dynamic normalization of bid/ask volumes
 - Volume Profile: rolling min/max for POC calculation
 
-All operations are O(1) amortized — critical for 10 req/s DMarket limit.
+All operations are O(1) amortized — DMarket limits are per-endpoint (EndpointRateLimiter).
 """
 
 from __future__ import annotations

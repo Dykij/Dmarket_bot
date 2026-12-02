@@ -76,5 +76,17 @@ async def test_request_params_unchanged() -> None:
     client.make_request.assert_awaited_once_with(
         "GET",
         "/trade-aggregator/v1/last-sales",
-        params={"gameId": "a8db", "title": "T", "days": 7, "limit": 5},
+        params={"gameId": "a8db", "title": "T", "limit": 5},
+    )
+
+
+@pytest.mark.asyncio
+async def test_limit_clamped_to_spec_max() -> None:
+    """Spec v2.0.0: limit <= 20 (larger values clamped); days is not sent."""
+    client = _client(LIVE_SALES)
+    await client.get_last_sales("a8db", "T", days=7, limit=30)
+    client.make_request.assert_awaited_once_with(
+        "GET",
+        "/trade-aggregator/v1/last-sales",
+        params={"gameId": "a8db", "title": "T", "limit": 20},
     )

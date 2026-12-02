@@ -84,5 +84,5 @@ def get_total_fee_rate(
         from src.config import Config
         withdrawal_fee = Config.WITHDRAWAL_FEE_RATE
     except Exception:
-        withdrawal_fee = 0.005  # Default 0.5%
+        withdrawal_fee = 0.0  # same as Config.WITHDRAWAL_FEE_RATE default (no withdrawals)
     return sell_fee + withdrawal_fee

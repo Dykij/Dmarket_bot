@@ -57,14 +57,14 @@ class EventShield:
                 continue
         return active
 
-    def get_margin_multiplier(self) -> float:
+    def get_margin_multiplier(self, check_date: date | None = None) -> float:
         """
         Returns the most impactful margin multiplier from active events.
         - For caution events (>1.0): use max (most conservative)
         - For opportunity events (<1.0): use min (most aggressive)
         If no event is active, returns 1.0 (no change).
         """
-        active = self.get_active_events()
+        active = self.get_active_events(check_date)
         if not active:
             return 1.0
 
@@ -76,12 +76,12 @@ class EventShield:
 
         return caution * opp
 
-    def is_category_risky(self, item_title: str) -> bool:
+    def is_category_risky(self, item_title: str, check_date: date | None = None) -> bool:
         """
         Check if an item title matches any risky category from active 'caution' events.
         Uses simple keyword matching against affected_categories.
         """
-        active = self.get_active_events()
+        active = self.get_active_events(check_date)
         caution_events = [ev for ev in active if ev.get("effect") == "caution"]
         
         if not caution_events:
@@ -94,9 +94,9 @@ class EventShield:
                     return True
         return False
 
-    def is_opportunity_mode(self) -> bool:
+    def is_opportunity_mode(self, check_date: date | None = None) -> bool:
         """Returns True if any active event has effect='opportunity' (buy the dip)."""
-        active = self.get_active_events()
+        active = self.get_active_events(check_date)
         return any(ev.get("effect") == "opportunity" for ev in active)
 
     def get_status_summary(self) -> str:

@@ -611,11 +611,11 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         if list_price < base_price * 1.02:
             return False
 
-        fee_rate = bulk_fees.get(item_id, 0.05)
-        low_fee_override = item.get("_low_fee_rate")
-        if low_fee_override is not None and low_fee_override < fee_rate:
+        bulk_fee = bulk_fees.get(item_id)  # None = fee unknown -> per-item lookup below
+        fee_rate = bulk_fee if bulk_fee is not None else 0.05
+        if (low_fee_override := item.get("_low_fee_rate")) is not None and low_fee_override < fee_rate:
             fee_rate = low_fee_override
-        if fee_rate == 0.05:
+        if bulk_fee is None and fee_rate == 0.05:  # not overridden lower
             fee_rate = await self.client.get_item_fee(game_id, item_id, base_price_cents)
         cached_low_fee = price_db.get_low_fee_rate(title)
         if cached_low_fee is not None and cached_low_fee < fee_rate:

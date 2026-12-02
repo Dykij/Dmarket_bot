@@ -70,7 +70,7 @@ def mock_arbitrage_data() -> dict[str, Any]:
                 "itemId": "test_item_id_1",
             },
             {
-                "title": "ВтоSwarm тестовый предмет",
+                "title": "Второй тестовый предмет",
                 "price": {"DMC": "200"},
                 "suggestedPrice": {"DMC": "240"},
                 "itemId": "test_item_id_2",
@@ -82,6 +82,6 @@ def mock_arbitrage_data() -> dict[str, Any]:
 # Вспомогательная функция для всех тестов
 @pytest.fixture()
 def helper_setup_test_environment() -> bool:
-    """НастSwarmка тестового окружения для многократного использования."""
-    # Здесь можно добавить общие настSwarmки для тестов
+    """Настройка тестового окружения для многократного использования."""
+    # Здесь можно добавить общие настройки для тестов
     return True
