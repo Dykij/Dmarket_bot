@@ -265,7 +265,7 @@ def jittered_sleep(base_seconds: float, jitter_pct: float = 0.2) -> float:
 # 503 "Service Unavailable" is usually a temporary DMarket internal issue
 # (e.g. elasticsearch unavailable) and should not punish the bot with a
 # long circuit-breaker cooldown. The @retry decorator will still retry.
-# P1-12: 401/403 removed from NON_TRIPPING — auth failures should halt trading per SOUL.md
+# P1-12: 401/403 removed from NON_TRIPPING — auth failures should halt trading (fail safe: never trade on bad credentials)
 NON_TRIPPING_STATUSES = {400, 404, 422, 503}
 
 

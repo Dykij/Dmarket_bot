@@ -89,3 +89,23 @@ data/watchdog_heartbeat.txt
 src/.tgrep/
 .agents/state/
 .run/
+
+# Agent tooling (local only, never in the repo) - 2026-12-02
+.agents/
+.antigravity/
+.claude/
+.gemini/
+.rtk/
+.mstyignore
+**/AGENTS.md
+/GEMINI.md
+/CLAUDE.md
+/REVIEW.md
+/IDENTITY.md
+/SOUL.md
+/memory/
+/research/
+docs/SESSION_LOG.md
+docs/antigravity_*.md
+docs/customizations_audit_*.md
+docs/otsebyatina_patterns_registry.md

@@ -32,7 +32,7 @@ Run contract tests locally:
 ## Related Documentation
 
 - [DMarket API Spec](../../../docs/DMARKET_API_FULL_SPEC.md)
-- [Client Architecture](../../../src/api/dmarket_api_client/AGENTS.md)
+- Client architecture: `src/api/dmarket_api_client/` (module notes are kept locally, not in the repo)
 
 ---
 
