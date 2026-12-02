@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — Remove dead modules and unused target methods (`58fc474`)
+- **Before:** 10 modules unreachable from `src/__main__.py`, `src/telegram/control_bot/__main__.py` and `src/collector/obi_collector.py` (ast import graph, 0 importers, no direct runs): 4 shims shadowed by same-name packages, `algo_pack/event_driven.py`, `analytics/event_calendar.py`, `core/item_intel.py`, `algo_pack/ou_process.py`, `algo_pack/garch.py`, `algo_pack/vpin.py`. `targets.py` had `batch_create_targets`/`batch_delete_targets`/`get_user_targets` with 0 callers (`/marketplace-api/v1/user-targets` is not in spec v2.0.0; `Targets` body without `GameID`).
+- **After:** files removed with their tests (`test_item_intel.py`, `test_targets.py`, `TestGARCHPVC`, `TestVPINDirect`, 2 target tests, 3 contract names); `buy_items` kept; `docs/MODULE_MANIFEST.yaml` updated. Live VPIN stays in `src.analysis.microstructure`. `event_shield.is_category_risky` kept: its only caller (`item_intel`) is gone, but it has its own tests.
+- **How:** owner block; functions/classes cut by `ast`; leftover-reference scan over `src`, `tests`, `scripts` = 0.
+- **Why:** owner decision 2026-12-02 after the dead-code scan and Gemini review (`research/gemini-review-2026-12-02.md`, project docs).
+- **Verification:** full `pytest tests`: 1913 passed before, 1827 passed after, no new failures.
+
 ### 2026-12-02 — Fix corrupted words in tests/conftest.py (`d2419c1`)
 - **Before:** four Russian words in comments/docstring had letters replaced by `Swarm` (`НастSwarmку`, `НАСТSwarmКА` x2, `настSwarmка`); same corruption as fixed earlier in `tests/fixtures/common_fixtures.py` (`e871eb3`).
 - **After:** `Настройку`, `НАСТРОЙКА` x2, `настройка`; no `Swarm`-corrupted words left in tracked files.
