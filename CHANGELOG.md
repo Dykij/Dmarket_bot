@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — Stop tracking agent tooling files; they stay local (`250554b`)
+- **Before:** 140 agent files were tracked: `.agents/**` (96), `GEMINI.md`, `AGENTS.md` (root + 18 under `src/`), `.antigravity/`, `.claude/`, `.rtk/`, `.mstyignore`, `memory/*.json`, `REVIEW.md`, `IDENTITY.md`, `SOUL.md`, `research/**` (9), 6 agent-session docs in `docs/`.
+- **After:** removed from the index (`git rm --cached`, files kept on disk) and listed in `.gitignore`. Two references fixed: `tests/fixtures/dmarket_api_baseline/README.md` no longer links to `src/api/dmarket_api_client/AGENTS.md`; the `backoff.py` P1-12 comment states the rule instead of pointing to `SOUL.md` (comment only).
+- **How:** owner block; nothing deleted on disk; history not rewritten (older commits still contain these files).
+- **Why:** owner decision 2026-12-02: the repo holds only bot files; agent files live locally.
+- **Verification:** 140 staged deletions, 0 references left from bot code/tests/CI, 0 untracked leftovers, local copies present.
+
 ### 2026-12-02 — Git policy rule for the main agent and all subagents (`00f1e01`)
 - **Before:** no git command policy in `.agents/rules`; dangerous git commands were limited only by `pretool_guard.py` (force_ask/deny) and the push wrapper; subagent instructions had no git guidance.
 - **After:** `.agents/rules/git-policy.md` (`trigger: always_on`) sets four tiers: required read-only checks, allowed, owner phrase only, forbidden. Each of the 8 `.agents/agents/*/agent.md` ends with a pointer line to it.
