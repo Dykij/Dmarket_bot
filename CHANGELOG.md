@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — docs/ARCHITECTURE.md after dead-code removal (`f248c0e`)
+- **Before:** reachability table listed `vpin` as ACTIVE (0 importers) plus `garch`, `ou_process`, `event_driven`; project tree and endpoint table listed removed files and `Create targets`; text claimed `get_user_targets` was used by the Telegram bot.
+- **After:** rows, tree lines and the endpoint row removed with a `Ранее` note pointing to `58fc474`; `targets.py` documented as `buy_items` only.
+- **How:** owner block, exact line matches with expected counts.
+- **Not changed:** the `Idempotency Keys SHA256…` row in Execution Safety is also stale (helper removed, see `tests/unit/test_no_client_order_id.py`), but the removal commit is not verified yet.
+
 ### 2026-12-02 — Remove dead modules and unused target methods (`58fc474`)
 - **Before:** 10 modules unreachable from `src/__main__.py`, `src/telegram/control_bot/__main__.py` and `src/collector/obi_collector.py` (ast import graph, 0 importers, no direct runs): 4 shims shadowed by same-name packages, `algo_pack/event_driven.py`, `analytics/event_calendar.py`, `core/item_intel.py`, `algo_pack/ou_process.py`, `algo_pack/garch.py`, `algo_pack/vpin.py`. `targets.py` had `batch_create_targets`/`batch_delete_targets`/`get_user_targets` with 0 callers (`/marketplace-api/v1/user-targets` is not in spec v2.0.0; `Targets` body without `GameID`).
 - **After:** files removed with their tests (`test_item_intel.py`, `test_targets.py`, `TestGARCHPVC`, `TestVPINDirect`, 2 target tests, 3 contract names); `buy_items` kept; `docs/MODULE_MANIFEST.yaml` updated. Live VPIN stays in `src.analysis.microstructure`. `event_shield.is_category_risky` kept: its only caller (`item_intel`) is gone, but it has its own tests.
