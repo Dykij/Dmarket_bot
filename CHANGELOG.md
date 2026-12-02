@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — Git policy rule for the main agent and all subagents (`00f1e01`)
+- **Before:** no git command policy in `.agents/rules`; dangerous git commands were limited only by `pretool_guard.py` (force_ask/deny) and the push wrapper; subagent instructions had no git guidance.
+- **After:** `.agents/rules/git-policy.md` (`trigger: always_on`) sets four tiers: required read-only checks, allowed, owner phrase only, forbidden. Each of the 8 `.agents/agents/*/agent.md` ends with a pointer line to it.
+- **How:** owner block; one new file, one line appended per agent.md, frontmatter untouched.
+- **Why:** owner request 2026-12-02 (Git Commands cheat sheet, 80 commands mapped by tier). Guard gaps covered by the rule text only: `add .`/`-A`, `commit -a`, `commit --amend` (same ask as commit), `reset --soft/--mixed` (not flagged).
+- **Verification:** staged numstat per file, frontmatter prefix unchanged, `git status` clean after commit.
+
 ### 2026-12-02 — Pre-backtest fixes: last-sales params, fee sentinel, comments (`e871eb3`)
 
 - `market.get_last_sales` no longer sends `days` (absent from spec v2.0.0) and caps `limit` at 20 (spec max). Not changed: `get_sales_history` still sends `days`.
