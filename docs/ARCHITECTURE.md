@@ -1,6 +1,6 @@
 # DMarket Bot — Architecture (v18.0)
 
-Current as of 2026-11-28 (HEAD `3a1174d`). Changes: `CHANGELOG.md`.
+Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc474`). Changes: `CHANGELOG.md`.
 
 ## Current State (2026-11-28)
 
@@ -36,7 +36,7 @@ Key architectural properties:
 
 ## Reachability Table v18
 
-### algo_pack (16 modules)
+### algo_pack
 
 | Module | Callers | Status |
 |--------|---------|--------|
@@ -45,17 +45,15 @@ Key architectural properties:
 | bayesian_stats | 1 | **ACTIVE** |
 | hmm_regime | 1 | **ACTIVE** |
 | trend_strength | 1 | **ACTIVE** |
-| vpin | 1 | **ACTIVE** |
 | regime_detector | 3 | **ACTIVE** |
-| garch | 0 | ORPHANED (candidate for position_guard integration) |
-| ou_process | 0 | ORPHANED (candidate for mean-reversion signal) |
 | pair_trading | 0 | UNUSED (one-asset strategy) |
-| event_driven | 0 | UNUSED (overlaps with EventShield) |
 | sell_optimizer | 0 | ORPHANED (candidate for list_price optimization) |
 | spread_optimizer | 0 | ORPHANED |
 | info_theory | 0 | ORPHANED |
 | thompson_sampling | 0 | ORPHANED |
 | sliding_window | 0 | ORPHANED |
+
+**Ранее:** в таблице были `vpin` (помечен ACTIVE, хотя импортёров 0), `garch`, `ou_process` (ORPHANED), `event_driven` (UNUSED) → файлы удалены в `58fc474` (2026-12-02). **Причина:** недостижимы из точек входа (ast-граф импортов, 0 импортёров). Боевой VPIN — `compute_vpin` из пакета `src/analysis/microstructure/`.
 
 ### microstructure (4 modules)
 
@@ -138,11 +136,8 @@ src/
 │   └── ...
 │
 ├── analysis/                      # Market microstructure + quantitative algorithms
-│   ├── algo_pack/                 # 16 algorithm modules
-│   │   ├── garch.py               # GARCH(1,1) volatility forecasting
+│   ├── algo_pack/                 # algorithm modules (see Reachability Table)
 │   │   ├── hmm_regime.py          # HMM 4-state regime detection
-│   │   ├── ou_process.py          # Ornstein-Uhlenbeck mean-reversion
-│   │   ├── event_driven.py        # Event-driven strategy
 │   │   ├── pair_trading.py        # Pair trading (cointegration)
 │   │   ├── info_theory.py         # Information theory (entropy, MI)
 │   │   ├── hawkes.py              # Hawkes process (frenzy detection)
@@ -152,8 +147,7 @@ src/
 │   │   ├── sell_optimizer.py      # Ternary search optimal sell
 │   │   ├── trend_strength.py      # LIS trend detection
 │   │   ├── sliding_window.py      # O(1) min/max deque
-│   │   ├── thompson_sampling.py   # Thompson Sampling A/B testing
-│   │   └── vpin.py                # VPIN toxicity detection
+│   │   └── thompson_sampling.py   # Thompson Sampling A/B testing
 │   ├── microstructure/            # OBI, signals, volume, volatility
 │   ├── seasonal.py                # Seasonal timing multipliers
 │   └── orderbook.py               # Orderbook gap analysis
@@ -165,8 +159,7 @@ src/
 │   ├── filler_tracker.py          # Trade-up filler demand
 │   ├── rare_valuation.py          # Rare skin valuation
 │   ├── stickers_evaluator.py      # Sticker combo premium
-│   ├── self_reflection.py         # Adaptive parameter tuning
-│   └── event_calendar.py          # CS2 Major / Steam Sale calendar
+│   └── self_reflection.py         # Adaptive parameter tuning
 │
 ├── api/                           # DMarket API client + parsing
 │   ├── dmarket_api_client/        # DMarket Trading API v2 (mixin-based)
@@ -174,7 +167,7 @@ src/
 │   │   ├── market.py              # POST /marketplace-api/v1/aggregated-prices, GET /exchange/v1/customized-fees
 │   │   ├── account.py             # GET /marketplace-api/v2/user/inventory
 │   │   ├── offers.py              # batchCreate/batchUpdate/batchDelete
-│   │   ├── targets.py             # PATCH /exchange/v1/offers-buy + targets
+│   │   ├── targets.py             # PATCH /exchange/v1/offers-buy (target methods removed in `58fc474`)
 │   │   ├── fees.py                # Fee calculation
 │   │   ├── rate_limiter.py        # EndpointRateLimiter
 │   │   ├── backoff.py             # Circuit breaker
@@ -306,7 +299,7 @@ Composite score    — reject if < 0.2
 
 | Operation | Method | Endpoint | File |
 |-----------|--------|----------|------|
-| **Buy (instant)** | PATCH | `/exchange/v1/offers-buy` | `targets.py:97` |
+| **Buy (instant)** | PATCH | `/exchange/v1/offers-buy` | `targets.py` (`buy_items`) |
 | **Sell (batch)** | POST | `/marketplace-api/v2/offers:batchCreate` | `offers.py:62` |
 | **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py:83` |
 | **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py:97` |
@@ -314,7 +307,6 @@ Composite score    — reject if < 0.2
 | **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:167` |
 | **User offers** | GET | `/exchange/v1/user-offers` | `offers.py` |
 | **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py` |
-| **Create targets** | POST | `/marketplace-api/v1/user-targets/create` | `targets.py` |
 | **User inventory** | GET | `/marketplace-api/v2/user/inventory` | `account.py:136` |
 
 ## External Oracles History
@@ -353,7 +345,7 @@ Composite score    — reject if < 0.2
 
 **Archived:** Target-based buying (limit orders via `batch_create_targets`/`batch_delete_targets`) was implemented in the DMarket API client but never integrated into the main trading loop. Related code (`limit_orders.py`, `check_stale_targets()`, legacy `DMarketAPI` client) archived to `trash/dead_code_2026_07_22/` for potential future use.
 
-The API client (`src/api/dmarket_api_client/targets.py`) retains `batch_create_targets()`, `batch_delete_targets()`, and `get_user_targets()` — the last is actively used by Telegram control bot for displaying active orders.
+The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()`. **Ранее:** it also had `batch_create_targets()`, `batch_delete_targets()` and `get_user_targets()` (this document said the last one was used by the Telegram control bot) → removed in `58fc474` (2026-12-02). **Причина:** 0 callers in `src/` and `scripts/` (scan 2026-12-02); `/marketplace-api/v1/user-targets` is not in spec v2.0.0.
 
 ---
 
