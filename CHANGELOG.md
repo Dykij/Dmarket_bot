@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-02 — Fix corrupted words in tests/conftest.py (`d2419c1`)
+- **Before:** four Russian words in comments/docstring had letters replaced by `Swarm` (`НастSwarmку`, `НАСТSwarmКА` x2, `настSwarmка`); same corruption as fixed earlier in `tests/fixtures/common_fixtures.py` (`e871eb3`).
+- **After:** `Настройку`, `НАСТРОЙКА` x2, `настройка`; no `Swarm`-corrupted words left in tracked files.
+- **How:** exact substring replacement with expected counts; line count unchanged; `ast.parse`.
+- **Verification:** full `pytest tests` after the edit, 0 failures; repo-wide scan for Cyrillic+`Swarm` = 0.
+
 ### 2026-12-02 — Stop tracking agent tooling files; they stay local (`250554b`)
 - **Before:** 140 agent files were tracked: `.agents/**` (96), `GEMINI.md`, `AGENTS.md` (root + 18 under `src/`), `.antigravity/`, `.claude/`, `.rtk/`, `.mstyignore`, `memory/*.json`, `REVIEW.md`, `IDENTITY.md`, `SOUL.md`, `research/**` (9), 6 agent-session docs in `docs/`.
 - **After:** removed from the index (`git rm --cached`, files kept on disk) and listed in `.gitignore`. Two references fixed: `tests/fixtures/dmarket_api_baseline/README.md` no longer links to `src/api/dmarket_api_client/AGENTS.md`; the `backoff.py` P1-12 comment states the rule instead of pointing to `SOUL.md` (comment only).
