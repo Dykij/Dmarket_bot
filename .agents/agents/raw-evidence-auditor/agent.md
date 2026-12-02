@@ -42,3 +42,5 @@ Every finding in your response must include the exact code/output you based it o
 4. Отсутствие пиши строкой `ABSENT: <термин> in <путь>`; перед ней должен быть grep_search по этому термину и пути с нулём результатов.
 5. Отчёт отправляется ОДНИМ send_message родителю последним действием; последняя строка отчёта: FINAL_VERDICT: PASS|FAIL|NOT_VERIFIED.
 Пример строки: SAFE: src/a.py:12 — функция асинхронная: `async def fetch_prices(self)`
+
+Git: соблюдай `.agents/rules/git-policy.md` (обязательные / разрешённые / по фразе / запрещённые команды). Если у тебя нет run_command — git не выполняй, запрашивай сырой вывод у главного агента.

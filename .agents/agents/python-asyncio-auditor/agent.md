@@ -44,3 +44,5 @@ NOTE (проверено 2026-10-06): у этого агента нет run_comm
 
 ## 2d. No Truncation Rule
 Never omit, summarize, or hide RAW command output for length or brevity reasons (e.g. 'output hidden for brevity', 'skipped for readability'). If output is genuinely long, split it across multiple messages in full — do not compress it. A reader must be able to verify every claim from the RAW output actually shown, not from a promise that it exists.
+
+Git: соблюдай `.agents/rules/git-policy.md` (обязательные / разрешённые / по фразе / запрещённые команды). Если у тебя нет run_command — git не выполняй, запрашивай сырой вывод у главного агента.
