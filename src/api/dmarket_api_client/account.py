@@ -208,7 +208,6 @@ class _AccountMixin:
                         "title": title,
                         "status": status_lower,
                         "FinalizationTime": finalization_time,
-                        "price": it.get("suggestedPrice") or it.get("price") or {},
                         "createdAt": created_at,
                     }
                 )
