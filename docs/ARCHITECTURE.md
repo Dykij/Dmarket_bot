@@ -155,7 +155,7 @@ src/
 ├── analytics/                     # Price analytics, backtester, knowledge base
 │   ├── price_analytics/           # Indicators, trends, liquidity
 │   ├── backtester/                # Walk-forward engine, strategies, metrics
-│   ├── historical_data/           # Collector, sources, models
+│   ├── historical_data/           # PricePoint/PriceHistory models (backtester input)
 │   ├── filler_tracker.py          # Trade-up filler demand
 │   ├── rare_valuation.py          # Rare skin valuation
 │   ├── stickers_evaluator.py      # Sticker combo premium

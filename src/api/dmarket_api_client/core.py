@@ -311,12 +311,12 @@ class DMarketAPIClient(  # type: ignore[misc]
     async def _wait_for_rate_limit(self, path: str) -> None:
         """v15.6: Token bucket rate limiting per endpoint.
 
-        Rates from EndpointRateLimiter: documented limit x safety margin
-        (starts at 0.5, adapted within 0.3-0.7 by the 429 rate). At 0.5:
-        - offers v2, aggregated-prices: 5 RPS (10 RPS limit)
-        - customized-fees, last-sales: 3 RPS (6 RPS limit)
-        - fee: 55 RPS (110 RPS limit)
-        - other endpoints: 10 RPS (20 RPS limit)
+        Rates from EndpointRateLimiter: documented limit x margin; the margin
+        starts at 0.5 and without 429s reaches 0.7 in ~10 min. RPS at 0.5 -> 0.7:
+        - offers v2, aggregated-prices: 5 -> 7 (10 RPS limit)
+        - customized-fees, last-sales: 3 -> 4.2 (6 RPS limit)
+        - fee: 55 -> 77 (110 RPS limit)
+        - other endpoints: 10 -> 14 (20 RPS limit)
 
         Completely eliminates 429 errors by enforcing limits before requests.
         """

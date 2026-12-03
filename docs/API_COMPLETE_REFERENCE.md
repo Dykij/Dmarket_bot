@@ -210,7 +210,7 @@ curl -X GET http://localhost:8000/v1/users/123456789 \
 
 ### Актуальный клиент DMarket API
 
-Взаимодействие с DMarket API выполняется через `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`) с PyNaCl Ed25519 подписью (`core.py:342`). Локальная OpenAPI-генерация (`openapi.yaml`) в проекте не используется.
+Взаимодействие с DMarket API выполняется через `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`) с PyNaCl Ed25519 подписью (`core.py:330`). Локальная OpenAPI-генерация (`openapi.yaml`) в проекте не используется.
 
 ## 📚 Дополнительные ресурсы
 
@@ -363,10 +363,6 @@ inventory = await api.get_user_inventory(
 ```
 
 ##### Analytics Operations
-
-**`async get_sales_history(game: str, title: str, days: int = 7) -> Dict[str, Any]`**
-
-Get sales history for an item.
 
 **`async get_item_price_history(game: str, title: str, period: str = "last_month") -> Dict[str, Any]`**
 

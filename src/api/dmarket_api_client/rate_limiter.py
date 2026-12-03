@@ -81,7 +81,7 @@ class EndpointRateLimiter:
     """Per-endpoint rate limiter using token buckets.
 
     Maps DMarket API endpoints to their documented rate limits.
-    Uses SAFETY_MARGIN (0.5) of documented limits, adapted within 0.3-0.7 on 429s.
+    Starts at SAFETY_MARGIN (0.5); without 429s +0.02/min up to 0.7 (~10 min); 429 bursts lower it to 0.3.
 
     v15.6: Added 429 error monitoring with sliding window.
     """
@@ -97,7 +97,7 @@ class EndpointRateLimiter:
 
     }
     DEFAULT_LIMIT = 20.0  # 20 RPS for other endpoints
-    SAFETY_MARGIN = 0.5  # Use 50% of documented limit (conservative)
+    SAFETY_MARGIN = 0.5  # Start value; without 429s rises to ADAPTIVE_MARGIN_MAX
     ADAPTIVE_MARGIN_MIN = 0.3  # Minimum safety margin under high 429 rate
     ADAPTIVE_MARGIN_MAX = 0.7  # Maximum safety margin when no 429s
     MONITORING_WINDOW = 300  # 5 minutes sliding window
