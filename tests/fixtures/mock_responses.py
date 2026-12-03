@@ -20,16 +20,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-# =============================================================================
-# КОНСТАНТЫ
-# =============================================================================
-
-# DMarket комиссия
-DMARKET_COMMISSION = 0.07  # 7%
-
-# Steam комиссия
-STEAM_COMMISSION = 0.13  # 13% (Valve 5% + Publisher 10%)
-
 
 # =============================================================================
 # MOCK BALANCE
@@ -137,32 +127,6 @@ class MockItem:
     def to_suggested_price_usd(self) -> float:
         """Возвращает рекомендованную цену в долларах."""
         return self.suggested_price_cents / 100
-
-    def calculate_profit(self, commission: float = DMARKET_COMMISSION) -> float:
-        """Рассчитывает профит с учетом комиссии.
-
-        Args:
-            commission: Комиссия площадки (0.07 = 7%)
-
-        Returns:
-            Профит в USD
-        """
-        sell_price = self.suggested_price_cents / 100
-        buy_price = self.price_cents / 100
-        net_sell = sell_price * (1 - commission)
-        return net_sell - buy_price
-
-    def calculate_roi(self, commission: float = DMARKET_COMMISSION) -> float:
-        """Рассчитывает ROI с учетом комиссии.
-
-        Returns:
-            ROI в процентах
-        """
-        profit = self.calculate_profit(commission)
-        buy_price = self.price_cents / 100
-        if buy_price == 0:
-            return 0
-        return (profit / buy_price) * 100
 
 
 def create_mock_item(
@@ -298,46 +262,6 @@ def create_mock_target(
         status=status,
     )
     return target.to_dmarket_response()
-
-
-# =============================================================================
-# MOCK ARBITRAGE OPPORTUNITIES
-# =============================================================================
-
-
-def create_mock_arbitrage_opportunity(
-    title: str = "AK-47 | Redline (Field-Tested)",
-    buy_price_usd: float = 14.0,
-    sell_price_usd: float = 17.0,
-    game: str = "csgo",
-    commission: float = DMARKET_COMMISSION,
-) -> dict[str, Any]:
-    """Создает mock арбитражную возможность.
-
-    Args:
-        title: Название предмета
-        buy_price_usd: Цена покупки
-        sell_price_usd: Цена продажи
-        game: Игра
-        commission: Комиссия
-
-    Returns:
-        Dict с данными арбитража
-    """
-    net_sell = sell_price_usd * (1 - commission)
-    profit = net_sell - buy_price_usd
-    roi = (profit / buy_price_usd) * 100 if buy_price_usd > 0 else 0
-
-    return {
-        "title": title,
-        "game": game,
-        "buyPrice": buy_price_usd,
-        "sellPrice": sell_price_usd,
-        "netSellPrice": round(net_sell, 2),
-        "profit": round(profit, 2),
-        "roi": round(roi, 2),
-        "commission": commission,
-    }
 
 
 # =============================================================================
