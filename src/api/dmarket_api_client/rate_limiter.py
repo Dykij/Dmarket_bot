@@ -10,7 +10,7 @@ Source: DMarket docs (March 2026):
 - Last sales: 6 RPS
 - Other methods: 20 RPS
 
-Algorithm: Token bucket with refill rate = 80% of documented limit.
+Algorithm: Token bucket, refill rate = documented limit x adaptive safety margin.
 This provides a safety margin to prevent 429 errors.
 
 v15.6: Added 429 error monitoring and adaptive safety margin.
@@ -81,7 +81,7 @@ class EndpointRateLimiter:
     """Per-endpoint rate limiter using token buckets.
 
     Maps DMarket API endpoints to their documented rate limits.
-    Uses 80% of documented limits as safety margin.
+    Uses SAFETY_MARGIN (0.5) of documented limits, adapted within 0.3-0.7 on 429s.
 
     v15.6: Added 429 error monitoring with sliding window.
     """

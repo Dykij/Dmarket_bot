@@ -6,9 +6,9 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 
 - **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.2"`, `src/collector/obi_collector.py:33`).
 - **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
-- **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `rate_limiter.py:90-99` and `core.py:146-154`: `/marketplace-api/v2/offers` (`10.0` RPS), `/marketplace-api/v1/aggregated-prices` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `/marketplace-api/v1/fee` (`110.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
+- **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `rate_limiter.py:90-99`: `/marketplace-api/v2/offers` (`10.0` RPS), `/marketplace-api/v1/aggregated-prices` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `/marketplace-api/v1/fee` (`110.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
 - **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:162-211`); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
-- **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,342-366`).
+- **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,330-354`).
 - **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:14`.
 - **Telegram commands:** 19 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py:33-51`: `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/prices`, `/test`, `/settings`, `/clock`, `/refresh`, `/help`), plus command routers `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` (`src/telegram/control_bot/commands/`).
 - **DRY_RUN:** `True` by default (`src/config.py:236,240-242`).
@@ -335,7 +335,7 @@ Composite score    — reject if < 0.2
 | Control | Description |
 |---------|-------------|
 | Slippage Protection | Re-verify listing prices before buy; abort if >5% increase |
-| Idempotency Keys | SHA256(item_id + price_cents)[:16] — prevents duplicate orders |
+| Idempotency Keys | Not sent: spec v2.0.0 has no idempotency key (`tests/unit/test_no_client_order_id.py`). **Ранее:** `clientOrderId` = SHA256(item_id + price_cents)[:16] → removed in `672927e` (2026-11-21). |
 | Inventory Cap | Cumulative tracking prevents intra-batch overspending |
 | Circuit Breaker | Blocks requests when circuit is open (5 consecutive failures) |
 

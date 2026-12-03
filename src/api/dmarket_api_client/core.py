@@ -141,18 +141,6 @@ class DMarketAPIClient(  # type: ignore[misc]
 
     BASE_URL = "https://api.dmarket.com"
 
-    # v15.6: Per-endpoint rate limits (DMarket documented, authorized users)
-    # Source: support.dmarket.com (March 2026)
-    ENDPOINT_RATE_LIMITS: dict[str, int] = {
-        "/marketplace-api/v2/offers": 10,           # 10 RPS (v2 marketplace)
-        # F10: removed dead endpoint /exchange/v1/market/items (never called)
-        "/marketplace-api/v1/aggregated-prices": 10, # 10 RPS
-        "/exchange/v1/customized-fees": 6,         # 6 RPS
-        "/trade-aggregator/v1/last-sales": 6,      # 6 RPS
-        "/marketplace-api/v1/fee": 110,            # 110 RPS
-    }
-    DEFAULT_RATE_LIMIT = 20  # 20 RPS for other endpoints
-
     def __init__(self, public_key: str, secret_key: str, base_url: str = "https://api.dmarket.com") -> None:
         self.public_key = public_key
         self.secret_key = secret_key
@@ -323,12 +311,12 @@ class DMarketAPIClient(  # type: ignore[misc]
     async def _wait_for_rate_limit(self, path: str) -> None:
         """v15.6: Token bucket rate limiting per endpoint.
 
-        Uses documented DMarket rate limits (80% safety margin):
-        - Market items: 8 RPS (10 RPS limit)
-        - Low-fee items: 5 RPS (6 RPS limit)
-        - Last sales: 5 RPS (6 RPS limit)
-        - Fee: 88 RPS (110 RPS limit)
-        - Other: 16 RPS (20 RPS limit)
+        Rates from EndpointRateLimiter: documented limit x safety margin
+        (starts at 0.5, adapted within 0.3-0.7 by the 429 rate). At 0.5:
+        - offers v2, aggregated-prices: 5 RPS (10 RPS limit)
+        - customized-fees, last-sales: 3 RPS (6 RPS limit)
+        - fee: 55 RPS (110 RPS limit)
+        - other endpoints: 10 RPS (20 RPS limit)
 
         Completely eliminates 429 errors by enforcing limits before requests.
         """
