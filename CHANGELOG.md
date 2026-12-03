@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-03 — Fixtures: drop unused 7%/13% commission helpers (`ca32a4c`)
+- **Before:** `tests/fixtures/mock_responses.py` defined `DMARKET_COMMISSION = 0.07` and `STEAM_COMMISSION = 0.13`, plus `MockItem.calculate_profit`/`calculate_roi` and `create_mock_arbitrage_opportunity` built on them, re-exported by `tests/fixtures/__init__.py`. Nothing in `src`, `tests` or `scripts` used them (grep 2026-12-02). The bot assumes 5%; Steam is not a price source.
+- **After:** the constants section, the two methods and the arbitrage section removed with their re-exports; other fixtures unchanged.
+- **How:** owner block; ast line ranges plus exact checks of neighbouring lines; CRLF kept.
+- **Why:** Gemini plan T7: a stale 7% default could leak into a new test or the backtest harness.
+- **Verification:** full `pytest tests`: 1827 passed before, 1827 passed after, no new failures.
+
+### 2026-12-03 — Rate limits: drop dead table in core.py, fix margin docstrings (`cec4a29`)
+- **Before:** `DMarketAPIClient.ENDPOINT_RATE_LIMITS`/`DEFAULT_RATE_LIMIT` (`core.py:144-154`) duplicated `EndpointRateLimiter.ENDPOINT_LIMITS` with 0 references. Docstrings (`rate_limiter.py` module and class, `core._wait_for_rate_limit`) said 80% margin and listed 8/5/5/88/16 RPS; the code uses `SAFETY_MARGIN = 0.5`, adapted within 0.3—0.7 by the 429 rate. `docs/ARCHITECTURE.md` pointed at `core.py:146-154` and `core.py:342-366`, and its Idempotency row described the helper removed in `672927e` (2026-11-21).
+- **After:** dead table removed; docstrings give the 0.5 start, the 0.3—0.7 range and RPS at 0.5; ARCHITECTURE refs moved (signing `core.py:48,330-354`), Idempotency row marked as removed. Limits and margins in code unchanged.
+- **How:** owner block; ast line ranges; the signing block was compared line by line before and after the shift.
+- **Verification:** same pytest run as the entry above; no `ENDPOINT_RATE_LIMITS`, `DEFAULT_RATE_LIMIT` or 80%-margin text left outside CHANGELOG.
+
 ### 2026-12-02 — docs/ARCHITECTURE.md after dead-code removal (`f248c0e`)
 - **Before:** reachability table listed `vpin` as ACTIVE (0 importers) plus `garch`, `ou_process`, `event_driven`; project tree and endpoint table listed removed files and `Create targets`; text claimed `get_user_targets` was used by the Telegram bot.
 - **After:** rows, tree lines and the endpoint row removed with a `Ранее` note pointing to `58fc474`; `targets.py` documented as `buy_items` only.
