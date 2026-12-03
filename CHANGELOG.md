@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-03 — Docs: rate-limit margin growth, references after removals (`9eb5aec`)
+- **Before:** docstrings presented 0.5 as the working margin; `record_success` (called on every successful request) raises it by 0.02 per minute while 429s stay under 0.5/min, so without 429s it reaches 0.7 in ~10 min (7/4.2/77/14 RPS instead of 5/3/55/10). `MODULE_MANIFEST.yaml` listed a non-existent `historical_data.py` and the removed modules; `API_COMPLETE_REFERENCE.md` documented `get_sales_history` and pointed at `core.py:342`.
+- **After:** `rate_limiter.py` and `core._wait_for_rate_limit` describe the growth with numbers at 0.5 and 0.7; manifest, ARCHITECTURE tree line and API reference updated (`core.py:330`). Behaviour unchanged (owner decision 2026-12-03: describe only).
+- **Verification:** see the pytest run in the entry below; `core.py` line count unchanged, so `ARCHITECTURE.md` signing refs stay valid.
+
+### 2026-12-03 — Detailed inventory: drop unused `price` key (`ea4034c`)
+- **Before:** `get_user_inventory_detailed` put `suggestedPrice` (a DMarket recommendation, not the purchase price) under `price`; its only caller `_sync_inventory_statuses` never read it and no test checked it.
+- **After:** key removed; `itemId`, `title`, `status`, `FinalizationTime`, `createdAt` unchanged.
+
+### 2026-12-03 — Remove unused historical_data API collector chain (`737d22a`)
+- **Before:** `HistoricalDataCollector` (`collector.py`) was never instantiated, only re-exported. `sources.collect_from_sales_history` broke on live last-sales data (dollar strings, epoch dates; `research/dmarket-historical-sources-probe-2026-11-24.md`) and went through `market.get_sales_history`, which still sent `days` (not in spec v2.0.0); `collect_from_aggregated` produced one current point per call, not history. `src/interfaces.py` was used only by these two modules.
+- **After:** `collector.py`, `sources.py`, `src/interfaces.py`, `tests/unit/test_historical_sources.py` (3 tests of `collect_from_aggregated`) removed; `market.get_sales_history` and `get_aggregated_prices_bulk` (wrappers for `sources.py`) removed; `PricePoint`/`PriceHistory` (`models.py`) kept for the backtester. Live last-sales path stays `market.get_last_sales`.
+- **Why:** owner asked to refactor if possible; a backtest feed would read collector snapshots offline, so none of the removed code would be reused (decision record in project docs, 2026-12-03).
+- **Verification:** full `pytest tests`: 1827 passed before, 1824 passed after (the 3 removed tests account for the difference), no new failures; leftover scan over tracked files = 0.
+
 ### 2026-12-03 — Fixtures: drop unused 7%/13% commission helpers (`ca32a4c`)
 - **Before:** `tests/fixtures/mock_responses.py` defined `DMARKET_COMMISSION = 0.07` and `STEAM_COMMISSION = 0.13`, plus `MockItem.calculate_profit`/`calculate_roi` and `create_mock_arbitrage_opportunity` built on them, re-exported by `tests/fixtures/__init__.py`. Nothing in `src`, `tests` or `scripts` used them (grep 2026-12-02). The bot assumes 5%; Steam is not a price source.
 - **After:** the constants section, the two methods and the arbitrage section removed with their re-exports; other fixtures unchanged.
