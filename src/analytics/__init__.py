@@ -1,7 +1,7 @@
 """Analytics module for DMarket trading.
 
 Provides:
-- Historical data collection and storage
+- Price data models for the backtester (historical_data.models)
 - Backtesting engine for trading strategies
 - Performance analysis and reporting
 """
@@ -12,12 +12,11 @@ from .backtester import (
     SimpleArbitrageStrategy,
     TradingStrategy,
 )
-from .historical_data import HistoricalDataCollector, PricePoint
+from .historical_data import PricePoint
 
 __all__ = [
     "BacktestResult",
     "Backtester",
-    "HistoricalDataCollector",
     "PricePoint",
     "SimpleArbitrageStrategy",
     "TradingStrategy",
