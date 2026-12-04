@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-04 — `.env.example`: drop unused GitHub token block (`0b9b466`)
+- **Before:** a "GitHub Actions Integration" block with an empty `GITHUB_TOKEN=` and advice to put a classic PAT with `repo` scope locally. No code in `src`/`scripts` reads `GITHUB_TOKEN` (only the detection regex in `src/risk/security_auditor.py`).
+- **After:** the 9-line block removed (CRLF kept). Tokens live only where they are read; GitHub access goes through SSH (push) and `gh` (CLI login).
+- **Why:** after the 2026-12-04 secret-leak incident (tokens in agent session dumps in PR history), an unused token slot only invites another copy of a token.
+
+### 2026-12-04 — CI: single test workflow, dead workflows removed (`aa84e2c`)
+- **Before:** `python-tests.yml` (push/PR only to `main` and `testing/backtest-validation`, actions v4/v5 on Node 20), `verify.yml` (duplicate), `codeql.yml` (`codeql-action@v2`, branch `dev` that does not exist), `obi-data-collection.yml` (old full-bot run in Actions) and its `.github/seed/decision_logs_seed.sql.gz`; all disabled manually; pushes to `test/intramarket-audit` ran no checks.
+- **After:** one `.github/workflows/ci.yml`: push to `main`, `test/intramarket-audit`, `testing/backtest-validation`, PR to `main`, manual run; `permissions: contents: read`; concurrency with cancel; `ubuntu-24.04`; `actions/checkout@v7`, `actions/setup-python@v7`; pytest on Python 3.13 and 3.14 with `DMARKET_DATA_DIR` in a temp dir and `DRY_RUN=true`; ruff 0.15.17 as a non-blocking job. No secrets. The five old files removed. `main`, `dependabot.yml`, `obi-collector.yml`, `obi-health-monitor.yml` untouched.
+- **Why:** GitHub docs: Node 20 removed from runners (2026-09), `ubuntu-latest` moved to 26.04 (2026-10/11), CodeQL Action v2 deprecated. Review: `research/dmarket-github-config-audit-2026-12-04.md`, `research/gemini-github-review-check-2026-12-04.md`.
+- **Verification:** YAML parsed and checked structurally on the Deck; actionlint if present (see block output); `tests/test_ci_smoke.py` before/after. First real run happens after push.
+
 ### 2026-12-03 — Docs: rate-limit margin growth, references after removals (`9eb5aec`)
 - **Before:** docstrings presented 0.5 as the working margin; `record_success` (called on every successful request) raises it by 0.02 per minute while 429s stay under 0.5/min, so without 429s it reaches 0.7 in ~10 min (7/4.2/77/14 RPS instead of 5/3/55/10). `MODULE_MANIFEST.yaml` listed a non-existent `historical_data.py` and the removed modules; `API_COMPLETE_REFERENCE.md` documented `get_sales_history` and pointed at `core.py:342`.
 - **After:** `rate_limiter.py` and `core._wait_for_rate_limit` describe the growth with numbers at 0.5 and 0.7; manifest, ARCHITECTURE tree line and API reference updated (`core.py:330`). Behaviour unchanged (owner decision 2026-12-03: describe only).
