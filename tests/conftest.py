@@ -23,14 +23,14 @@ os.environ["WATCHDOG_HEARTBEAT_FILE"] = os.path.join(_test_data_dir, "watchdog_h
 atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
 assert os.path.realpath(_test_data_dir) != os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")), "test data dir must never be the project data dir"
 
-import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+from typing import TYPE_CHECKING, Any  # noqa: E402
 os.environ.setdefault("MIN_SPREAD_PCT", "1.5")
 os.environ.setdefault("MAX_SAME_ITEM_HOLDINGS", "2")
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock  # noqa: E402
 
-import pytest
+import pytest  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Generator
