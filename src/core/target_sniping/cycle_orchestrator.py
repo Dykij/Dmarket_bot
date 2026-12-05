@@ -123,7 +123,31 @@ class CycleOrchestrator:
         except Exception:
             ctx.agg_prices = {}
         self._current_agg_prices = ctx.agg_prices
+        await CycleOrchestrator._maybe_record_price_history(self, ctx)
         return bool(ctx.agg_prices)
+
+    async def _maybe_record_price_history(self, ctx: CycleContext) -> None:
+        if Config.PRICE_HISTORY_RECORDING_ENABLED is not True or not ctx.agg_prices:
+            return
+        now = clock.now_ts()
+        last_ts = getattr(self, "_last_price_history_ts", 0.0)
+        if now - last_ts < Config.PRICE_HISTORY_RECORD_INTERVAL_SEC:
+            return
+        rows = [
+            (title, float(ask), "dmarket")
+            for title, data in ctx.agg_prices.items()
+            if isinstance(data, dict)
+            and isinstance((ask := data.get("best_ask")), (int, float))
+            and not isinstance(ask, bool)
+            and ask > 0
+        ]
+        if not rows:
+            return
+        try:
+            await price_db.run_in_thread(price_db.record_prices_batch, rows)
+            self._last_price_history_ts = now
+        except Exception as e:
+            logger.warning(f"[PRICE_HISTORY] Failed to record batch: {e}")
 
     async def _log_obi_ofi_metrics(self, ctx: CycleContext) -> None:
         if not Config.DEMAND_STRATEGY_ENABLED:

@@ -25,6 +25,25 @@ class _HistoryMixin:
     # These attributes are set on the instance by PriceHistoryDB.__init__
     history_conn: Any
 
+    @with_db_retry(operation_name="record_prices_batch")
+    def record_prices_batch(self, prices: list[tuple[str, float, str]]) -> int:
+        """Batch-insert price observations into ``price_history``.
+
+        Called by ``CycleOrchestrator._maybe_record_price_history`` when
+        ``Config.PRICE_HISTORY_RECORDING_ENABLED`` is True (disabled by default).
+        """
+        now = clock.now_ts()
+        rows = [(h, p, s, now) for h, p, s in prices if p > 0]
+        if not rows:
+            return 0
+        with self.history_conn:
+            self.history_conn.executemany(
+                "INSERT INTO price_history (hash_name, price, source, recorded_at) "
+                "VALUES (?, ?, ?, ?)",
+                rows,
+            )
+        return len(rows)
+
     def get_recent_prices(self, hash_name: str, days: int = 7) -> list[tuple[float, float]]:
         cutoff = clock.now_ts() - (days * 86400)
         rows = self.history_conn.execute(

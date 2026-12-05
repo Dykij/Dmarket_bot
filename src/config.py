@@ -168,6 +168,11 @@ class Config(BaseSettings):
         description="Extract of hardcoded top-20 cheapest scan limit (see commit db233788, originally a rate-limit workaround, not a business rule)"
     )
 
+    # --- Price History Recording ---
+    # BT3: запись best_ask в price_history; по умолчанию выкл., включение — по итогам бэктеста
+    PRICE_HISTORY_RECORDING_ENABLED: bool = False
+    PRICE_HISTORY_RECORD_INTERVAL_SEC: int = Field(default=300, ge=0)
+
     # --- Price-Range Market Scan ---
     PRICE_RANGE_SCAN_ENABLED: bool = True
     PRICE_RANGE_MIN_USD: float = Field(default=0.50, ge=0.0)
