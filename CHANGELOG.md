@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-05 — Tests: noqa for intentional late imports in conftest (`64233fe`)
+- **Before:** CI ruff job (`ruff check src/ tests/`) failed with 5x E402 in `tests/conftest.py` (lines 26, 27, 28, 31, 33).
+- **After:** the five imports carry `# noqa: E402`; order unchanged, line count unchanged, mixed line endings kept.
+- **Why:** the imports must stay below the `DMARKET_DATA_DIR` temp-dir setup (lines 19-24) so tests never touch the live `data/`.
+- **Verification:** ruff 0.15.17 `src/ tests/` 5 errors -> 0; full `pytest tests` 1824 passed before and after, no new failures.
+
 ### 2026-12-04 — `.env.example`: drop unused GitHub token block (`0b9b466`)
 - **Before:** a "GitHub Actions Integration" block with an empty `GITHUB_TOKEN=` and advice to put a classic PAT with `repo` scope locally. No code in `src`/`scripts` reads `GITHUB_TOKEN` (only the detection regex in `src/risk/security_auditor.py`).
 - **After:** the 9-line block removed (CRLF kept). Tokens live only where they are read; GitHub access goes through SSH (push) and `gh` (CLI login).
