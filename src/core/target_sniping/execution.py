@@ -10,13 +10,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import time
 from typing import Any
 
 from src.config import Config
 from src.db.price_history import price_db
 from src.risk.dynamic_manager import DynamicRiskManager
 from src.strategies.twap import TWAPExecutor
+from src.utils import clock
 from src.utils.units import cents_to_usd
 # P1-1: Lazy import
 
@@ -113,7 +113,7 @@ class _ExecutionMixin:
                         f"for {failed_offer_id[:12]}..."
                     )
                     if failed_code == "OfferNotFound" and failed_offer_id and hasattr(self, "_failed_offer_ids"):
-                        self._failed_offer_ids[failed_offer_id] = time.monotonic()
+                        self._failed_offer_ids[failed_offer_id] = clock.monotonic_ts()
                         counts: dict[str, int] = self._failure_counts
                         counts[failed_offer_id] = counts.get(failed_offer_id, 0) + 1
                         if counts[failed_offer_id] >= 3:
@@ -241,7 +241,7 @@ class _ExecutionMixin:
         # Prevents retrying offers that failed in a previous cycle within the
         # same execution batch — avoids wasted API calls and 30s retry loops.
         _STALE_TTL = 300.0  # 5 minutes
-        _now = time.monotonic()
+        _now = clock.monotonic_ts()
         failed_map: dict[str, float] = self._failed_offer_ids
         perm_failures: set[str] = self._permanent_failures
         # Prune expired entries
@@ -563,7 +563,7 @@ class _ExecutionMixin:
             item_id,
             title,
             "trade_protected",
-            time.time() + Config.TRADE_LOCK_HOURS * 3600,
+            clock.now_ts() + Config.TRADE_LOCK_HOURS * 3600,
         )
         
         if hasattr(self, "risk"):
@@ -641,7 +641,7 @@ class _ExecutionMixin:
                 await price_db.run_in_thread(
                     price_db.update_asset_status,
                     item_id, title, "trade_protected",
-                    time.time() + Config.TRADE_LOCK_HOURS * 3600,
+                    clock.now_ts() + Config.TRADE_LOCK_HOURS * 3600,
                 )
                 
             if not is_dry:

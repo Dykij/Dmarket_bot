@@ -21,6 +21,7 @@ import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 logger = logging.getLogger("PriceHistoryDB")
 
@@ -53,7 +54,7 @@ class _InventoryMixin:
         obi_score: Order Book Imbalance score [-1, 1].
         hold_days: Expected hold time in days.
         """
-        now = time.time()
+        now = clock.now_ts()
         unlock_at = now + (trade_lock_hours * 3600)
         with self.state_conn:
             self.state_conn.execute(
@@ -87,7 +88,7 @@ class _InventoryMixin:
 
         if only_unlocked:
             query += " AND unlock_at <= ?"
-            params.append(time.time())  # type: ignore[arg-type]
+            params.append(clock.now_ts())  # type: ignore[arg-type]
 
         return [dict(r) for r in self.state_conn.execute(query, params).fetchall()]
 
@@ -115,7 +116,7 @@ class _InventoryMixin:
 
     def get_frozen_funds(self) -> float:
         """Total sell_price of sold items whose funds are still held (Trade Protection)."""
-        now = time.time()
+        now = clock.now_ts()
         row = self.state_conn.execute(
             "SELECT SUM(sell_price) as total FROM virtual_inventory "
             "WHERE status = 'sold' AND funds_hold_until IS NOT NULL AND funds_hold_until > ?",
@@ -144,7 +145,7 @@ class _InventoryMixin:
 
     def release_expired_funds(self) -> int:
         """Release funds holds that have expired. Returns count of released items."""
-        now = time.time()
+        now = clock.now_ts()
         with self.state_conn:
             cursor = self.state_conn.execute(
                 "UPDATE virtual_inventory SET funds_hold_until = NULL "
@@ -190,7 +191,7 @@ class _InventoryMixin:
                 """UPDATE virtual_inventory
                    SET status = 'sold', sell_price = ?, fee_paid = ?, profit = ?, sold_at = ?
                    WHERE id = ?""",
-                (sell_price, fee_paid, profit, time.time(), item_id),
+                (sell_price, fee_paid, profit, clock.now_ts(), item_id),
             )
 
     # ------------------------------------------------------------------
@@ -247,7 +248,7 @@ class _InventoryMixin:
                        listed_at = ?,
                        list_error = NULL
                    WHERE id = ?""",
-                (dm_offer_id, list_price, time.time(), row_id),
+                (dm_offer_id, list_price, clock.now_ts(), row_id),
             )
 
     @with_db_retry(operation_name="mark_list_failed")
@@ -266,7 +267,7 @@ class _InventoryMixin:
 
         Used by reprice_unsold_offers to find listings that haven't sold.
         """
-        cutoff = time.time() - max_age_seconds
+        cutoff = clock.now_ts() - max_age_seconds
         return self.state_conn.execute(
             """SELECT id, hash_name, buy_price, sell_price, fee_paid, profit, status,
                       acquired_at, unlock_at, sold_at, dm_item_id, dm_offer_id,
@@ -293,7 +294,7 @@ class _InventoryMixin:
 
     def get_virtual_inventory_locked_value(self) -> float:
         """v14.4: Total USD value of idle-but-trade-locked items."""
-        now = time.time()
+        now = clock.now_ts()
         row = self.state_conn.execute(
             "SELECT COALESCE(SUM(buy_price), 0) as total "
             "FROM virtual_inventory "
@@ -304,7 +305,7 @@ class _InventoryMixin:
 
     def get_virtual_inventory_weekly_sales(self) -> float:
         """v14.4: Total USD sales in the last 7 days."""
-        cutoff = time.time() - 7 * 24 * 3600
+        cutoff = clock.now_ts() - 7 * 24 * 3600
         row = self.state_conn.execute(
             "SELECT COALESCE(SUM(sell_price - fee_paid), 0) as total "
             "FROM virtual_inventory "

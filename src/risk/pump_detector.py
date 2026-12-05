@@ -36,9 +36,10 @@ from __future__ import annotations
 import logging
 import math
 import os
-import time
 from dataclasses import dataclass
 from typing import Any
+
+from src.utils import clock
 
 logger = logging.getLogger("PumpDetector")
 
@@ -56,7 +57,7 @@ class PumpAlert:
 
     @property
     def is_active(self) -> bool:
-        return time.time() < self.expires_at
+        return clock.now_ts() < self.expires_at
 
 
 class PumpDetector:
@@ -219,7 +220,7 @@ class PumpDetector:
 
         # Get the most recent price observation strictly OLDER than
         # `window_seconds` ago. That's the "before" reference.
-        now = time.time()
+        now = clock.now_ts()
         window_start = now - self.window_seconds
         try:
             recent = self._price_db.get_recent_prices(hash_name, days=2)
@@ -337,7 +338,7 @@ class PumpDetector:
         if self._price_db is None:
             return False
 
-        now = time.time()
+        now = clock.now_ts()
         window_start = now - self.DEFAULT_DUMP_WINDOW_SECONDS
 
         try:
@@ -402,7 +403,7 @@ class PumpDetector:
         """Check if item was recently flagged as falling price."""
         if hash_name not in self._dump_flags:
             return False
-        if time.time() - self._dump_flags[hash_name] > ttl_seconds:
+        if clock.now_ts() - self._dump_flags[hash_name] > ttl_seconds:
             del self._dump_flags[hash_name]
             return False
         return True

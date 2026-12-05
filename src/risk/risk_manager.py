@@ -23,10 +23,9 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from src.config import Config
+from src.utils import clock
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -372,7 +371,7 @@ class RiskManager:
             "type": trade_type,
             "title": item_title,
             "pnl_usd": pnl_usd,
-            "ts": time.time(),
+            "ts": clock.now_ts(),
         })
         # v14.4: Track wins/losses for Kelly Criterion
         if trade_type == "sell" and pnl_usd != 0:
@@ -530,7 +529,7 @@ class RiskManager:
     # Internals
     # ----------------------------------------------------------------
     def _current_date(self) -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return clock.now_utc().strftime("%Y-%m-%d")
 
     def _maybe_roll_day(self) -> None:
         """If we've crossed into a new UTC day, reset the daily counters."""

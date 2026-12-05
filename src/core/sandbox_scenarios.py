@@ -5,7 +5,8 @@ Models extreme events: Black Swans (crashes) and Tournament spikes.
 
 import logging
 import random
-import time
+
+from src.utils import clock
 
 logger = logging.getLogger("SandboxScenarios")
 
@@ -14,12 +15,12 @@ class MarketScenarioEngine:
         self.current_event = "normal"
         self.modifier = 1.0
         self.volatility = 1.0
-        self.last_update = time.time()
+        self.last_update = clock.now_ts()
 
     def get_price_modifier(self) -> float:
         """Returns the current price crash/spike multiplier."""
         # v10.0: Logic for event decay - events shouldn't last forever
-        if time.time() - self.last_update > 3600: # Autoreset after 1h
+        if clock.now_ts() - self.last_update > 3600: # Autoreset after 1h
             self.current_event = "normal"
             self.modifier = 1.0
             
@@ -30,7 +31,7 @@ class MarketScenarioEngine:
         self.current_event = "black_swan"
         self.modifier = random.uniform(0.6, 0.8)
         self.volatility = 4.0
-        self.last_update = time.time()
+        self.last_update = clock.now_ts()
         logger.warning(f"🚨 [SCENARIO] BLACK SWAN TRIGGERED! Market crashing: {self.modifier:.2f}x")
 
     def trigger_tournament(self):
@@ -38,7 +39,7 @@ class MarketScenarioEngine:
         self.current_event = "tournament"
         self.modifier = random.uniform(1.1, 1.25)
         self.volatility = 2.0
-        self.last_update = time.time()
+        self.last_update = clock.now_ts()
         logger.info(f"🏆 [SCENARIO] TOURNAMENT HYPE! Prices surging: {self.modifier:.2f}x")
 
     def reset(self):

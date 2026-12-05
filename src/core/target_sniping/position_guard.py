@@ -16,13 +16,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import os  # noqa: F401
-import time
 from typing import Any
 
 import src.db.price_history as _price_history_mod
 from src.analysis.algo_pack.ewma import ewma_volatility
 from src.config import Config  # noqa: F401
 from src.db.price_history import price_db
+from src.utils import clock
 from src.utils.fee_utils import get_total_fee_rate
 
 logger = logging.getLogger("PositionGuard")
@@ -87,7 +87,7 @@ class _PositionGuardMixin:
         if not items:
             return 0
 
-        now = time.time()
+        now = clock.now_ts()
         items_to_liquidate: list[tuple[Any, float, str]] = []  # (item, sell_price, reason)
 
         for it in items:

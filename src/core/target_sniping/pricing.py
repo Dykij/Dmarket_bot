@@ -13,6 +13,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.utils import clock
+
 
 logger = logging.getLogger("SnipingBot")
 
@@ -267,8 +269,7 @@ def _is_float_date(value: float) -> bool:
         day = int(s[0:2])
         month = int(s[2:4])
         year = int(s[4:8])
-        from datetime import datetime
-        if 1 <= day <= 31 and 1 <= month <= 12 and 1970 <= year <= datetime.now().year + 1:
+        if 1 <= day <= 31 and 1 <= month <= 12 and 1970 <= year <= clock.now_local().year + 1:
             return True
     except (ValueError, IndexError):
         pass

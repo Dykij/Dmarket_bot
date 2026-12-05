@@ -17,10 +17,11 @@ from __future__ import annotations
 import logging
 import math
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
+
+from src.utils import clock
 
 logger = logging.getLogger("Microstructure")
 
@@ -36,7 +37,7 @@ def tod_multiplier(
     night_factor: float = 0.85,
     day_factor: float = 1.0,
 ) -> float:
-    now = datetime.now(timezone.utc)
+    now = clock.now_utc()
     hour = now.hour
     if night_start_utc <= hour < night_end_utc:
         return night_factor
@@ -45,7 +46,7 @@ def tod_multiplier(
 
 def day_of_week_multiplier() -> float:
     """Adjust thresholds by weekday. Weekends typically have lower CS2 volume."""
-    now = datetime.now(timezone.utc)
+    now = clock.now_utc()
     weekday = now.weekday()  # 0=Mon, 6=Sun
     if weekday >= 5:   # Saturday, Sunday
         return 0.90    # 10% lower margin - less competition

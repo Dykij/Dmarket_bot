@@ -9,10 +9,10 @@ v12.7: write methods wrapped with @with_db_retry.
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 
 class _LowFeeMixin:
@@ -26,7 +26,7 @@ class _LowFeeMixin:
         """Replace the entire low-fee cache with fresh items from DMarket."""
         with self.state_conn:
             self.state_conn.execute("DELETE FROM low_fee_cache")
-            now = time.time()
+            now = clock.now_ts()
             self.state_conn.executemany(
                 "INSERT OR REPLACE INTO low_fee_cache (title, fee_rate, fetched_at) "
                 "VALUES (?, ?, ?)",
@@ -41,7 +41,7 @@ class _LowFeeMixin:
         self, title: str, max_age_seconds: int = 86400
     ) -> float | None:
         """Returns the cached low-fee rate for a title, or None if not in cache / expired."""
-        cutoff = time.time() - max_age_seconds
+        cutoff = clock.now_ts() - max_age_seconds
         row = self.state_conn.execute(
             "SELECT fee_rate FROM low_fee_cache WHERE title = ? AND fetched_at > ?",
             (title, cutoff),
@@ -55,4 +55,4 @@ class _LowFeeMixin:
         ).fetchone()
         if not row or not row["oldest"]:
             return None
-        return time.time() - row["oldest"]
+        return clock.now_ts() - row["oldest"]

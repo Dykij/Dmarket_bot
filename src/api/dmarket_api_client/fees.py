@@ -7,10 +7,11 @@ Mixin with fee-lookup endpoints. Mixed into `DMarketAPIClient`
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import structlog
+
+from src.utils import clock
 
 logger = structlog.get_logger("DMarketAPI")
 
@@ -62,7 +63,7 @@ class _FeesMixin:
         Fee for a single item. Uses volume-based estimation
         when DMarket's per-item fee endpoint is unavailable.
         """
-        now = time.time()
+        now = clock.now_ts()
         if item_id in self._fee_cache:
             cached = self._fee_cache[item_id]
             if now - cached["timestamp"] < self._fee_cache_ttl:
@@ -92,7 +93,7 @@ class _FeesMixin:
             return {}
 
         results: dict[str, float] = {}
-        now = time.time()
+        now = clock.now_ts()
 
         for fid in item_ids:
             if fid in self._fee_cache:

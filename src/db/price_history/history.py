@@ -11,10 +11,10 @@ v12.7: write methods wrapped with @with_db_retry.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 logger = logging.getLogger("PriceHistoryDB")
 
@@ -26,7 +26,7 @@ class _HistoryMixin:
     history_conn: Any
 
     def get_recent_prices(self, hash_name: str, days: int = 7) -> list[tuple[float, float]]:
-        cutoff = time.time() - (days * 86400)
+        cutoff = clock.now_ts() - (days * 86400)
         rows = self.history_conn.execute(
             "SELECT price, recorded_at FROM price_history "
             "WHERE hash_name = ? AND recorded_at > ? ORDER BY recorded_at DESC",
@@ -56,7 +56,7 @@ class _HistoryMixin:
         Returns dict with metrics and an is_liquid flag computed from Config thresholds.
         """
         prices = self.get_recent_prices(hash_name, days=days)
-        now = time.time()
+        now = clock.now_ts()
 
         if not prices:
             return {
@@ -114,7 +114,7 @@ class _HistoryMixin:
         return metrics
 
     def get_avg_price(self, hash_name: str, days: int = 7) -> float | None:
-        cutoff = time.time() - (days * 86400)
+        cutoff = clock.now_ts() - (days * 86400)
         row = self.history_conn.execute(
             "SELECT AVG(price) as avg_price FROM price_history "
             "WHERE hash_name = ? AND recorded_at > ?",
@@ -228,7 +228,7 @@ class _HistoryMixin:
         
         v15.2: Uses executemany for ~10x speedup on batch inserts.
         """
-        now = time.time()
+        now = clock.now_ts()
         rows = [
             (hash_name, t["price"], str(t.get("date")) if t.get("date") else None, now)
             for t in trades
@@ -249,7 +249,7 @@ class _HistoryMixin:
         self, hash_name: str, days: int = 30, limit: int = 200,
     ) -> list[dict[str, Any]]:
         """Read accumulated trade history for microstructure analysis."""
-        cutoff = time.time() - (days * 86400)
+        cutoff = clock.now_ts() - (days * 86400)
         rows = self.history_conn.execute(
             "SELECT price, recorded_at FROM trade_history "
             "WHERE hash_name = ? AND recorded_at > ? "
@@ -261,7 +261,7 @@ class _HistoryMixin:
     @with_db_retry(operation_name="cleanup_old_trades")  # P1-5: retry on transient lock
     def cleanup_old_trades(self, days: int = 90) -> int:
         """Prune trade_history records older than N days. Returns count deleted."""
-        cutoff = time.time() - (days * 86400)
+        cutoff = clock.now_ts() - (days * 86400)
         with self.history_conn:  # P1-5: use context manager for auto-rollback
             cursor = self.history_conn.execute(
                 "DELETE FROM trade_history WHERE recorded_at < ?", (cutoff,)
@@ -275,7 +275,7 @@ class _HistoryMixin:
         For 24/7 operation: prevents unbounded table growth.
         ~30s cycles × multiple oracles = ~50k rows/day → 30 days = ~1.5M rows.
         """
-        cutoff = time.time() - (days * 86400)
+        cutoff = clock.now_ts() - (days * 86400)
         with self.history_conn:  # P1-5: use context manager for auto-rollback
             cursor = self.history_conn.execute(
                 "DELETE FROM price_history WHERE recorded_at < ?", (cutoff,)

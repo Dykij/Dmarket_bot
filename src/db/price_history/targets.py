@@ -11,10 +11,10 @@ background-task writes retry on transient 'database is locked'.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 logger = logging.getLogger("PriceHistoryDB")
 
@@ -31,13 +31,13 @@ class _TargetsMixin:
             self.state_conn.execute(
                 "INSERT OR REPLACE INTO active_targets "
                 "(item_id, hash_name, price, created_at) VALUES (?, ?, ?, ?)",
-                (item_id, hash_name, price, time.time()),
+                (item_id, hash_name, price, clock.now_ts()),
             )
 
     def has_target_been_placed(
         self, item_id: str, max_age_seconds: int = 2592000
     ) -> bool:
-        cutoff = time.time() - max_age_seconds
+        cutoff = clock.now_ts() - max_age_seconds
         row = self.state_conn.execute(
             "SELECT 1 FROM active_targets WHERE item_id = ? AND created_at > ?",
             (item_id, cutoff),

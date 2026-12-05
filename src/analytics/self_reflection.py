@@ -16,7 +16,6 @@ v15.2: Uses numpy for vectorized Sharpe/Sortino/drawdown computation.
 
 import logging
 import math
-import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +23,7 @@ import numpy as np
 
 from src.config import Config
 from src.db.price_history import price_db
+from src.utils import clock
 
 logger = logging.getLogger("SelfReflection")
 
@@ -292,7 +292,7 @@ class SelfReflectionEngine:
                    WHERE recorded_at > ? AND price > 0
                    ORDER BY recorded_at DESC
                    LIMIT 500""",
-                (time.time() - 86400,),
+                (clock.now_ts() - 86400,),
             )
             rows = await price_db.run_in_thread(cursor.fetchall)
 

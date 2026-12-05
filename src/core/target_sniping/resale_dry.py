@@ -9,11 +9,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-import time
 from typing import Any
 
 from src.config import Config  # noqa: F401
 from src.db.price_history import price_db
+from src.utils import clock
 from src.utils.fee_utils import get_sell_fee_rate
 # P1-1: Lazy import to break core→telegram layer coupling
 
@@ -43,7 +43,7 @@ class _ResaleDryMixin:
                 fee = round(sell_price * get_sell_fee_rate(), 4)
                 await price_db.run_in_thread(price_db.record_virtual_sale, int(it["id"]), sell_price, fee)
                 # v13.1: Simulate TP funds hold (7 days)
-                hold_until = time.time() + 7 * 24 * 3600
+                hold_until = clock.now_ts() + 7 * 24 * 3600
                 await price_db.run_in_thread(price_db.set_funds_hold, int(it["id"]), hold_until)
                 profit = sell_price - (it["buy_price"] or 0) - fee
                 logger.info(
@@ -84,7 +84,7 @@ class _ResaleDryMixin:
                 # Market no longer supports our markup — hold off
                 continue
             list_price = round(min(current_price * 0.97, current_price - 0.01), 2)
-            await price_db.run_in_thread(price_db.mark_listed, int(item["id"]), f"sim-{int(time.time())}-{item['id']}", list_price)  # P2-17: async
+            await price_db.run_in_thread(price_db.mark_listed, int(item["id"]), f"sim-{int(clock.now_ts())}-{item['id']}", list_price)  # P2-17: async
             est_profit = round(list_price - buy_price - list_price * 0.05, 2)
             logger.info(
                 f"[SIM] LISTED: {item['hash_name']} | "

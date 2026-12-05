@@ -8,10 +8,10 @@ Mixin with read-only account endpoints. Mixed into `DMarketAPIClient`
 from __future__ import annotations
 
 from src.config import Config  # P1-20: centralized DRY_RUN
+from src.utils import clock
 from src.utils.units import cents_to_usd
 from datetime import datetime
 import os
-import time
 from typing import Any
 
 import structlog
@@ -83,13 +83,13 @@ class _AccountMixin:
                 raise KeyError("Balance fields missing in response")
             # Update cache on success
             type(self)._cached_balance = usd_balance
-            type(self)._cached_balance_ts = time.monotonic()
+            type(self)._cached_balance_ts = clock.monotonic_ts()
             return usd_balance
             
         except (KeyError, ValueError, TypeError) as e:
             # Schema parsing error
             cached = type(self)._cached_balance
-            cache_age = time.monotonic() - type(self)._cached_balance_ts
+            cache_age = clock.monotonic_ts() - type(self)._cached_balance_ts
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
                 logger.error(f"SCHEMA_ERROR: balance fetch parsing failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
                 return cached
@@ -102,7 +102,7 @@ class _AccountMixin:
         except Exception as e:
             # Network error or other issues
             cached = type(self)._cached_balance
-            cache_age = time.monotonic() - type(self)._cached_balance_ts
+            cache_age = clock.monotonic_ts() - type(self)._cached_balance_ts
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
                 logger.warning(f"Balance fetch network failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
                 return cached
@@ -180,7 +180,7 @@ class _AccountMixin:
                 logger.warning(f"Detailed inventory fetch failed: {e}", exc_info=True)
                 return all_items
 
-            now = time.time()
+            now = clock.now_ts()
             items = (res or {}).get("items", (res or {}).get("objects", [])) or []
             for it in items:
                 attrs = it.get("attributes") or {}

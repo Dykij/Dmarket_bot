@@ -8,10 +8,10 @@ Mixin for PriceHistoryDB — provides analytics logging methods.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 logger = logging.getLogger("PriceHistoryDB")
 
@@ -32,7 +32,7 @@ class _AnalyticsLogsMixin:
                 "INSERT INTO missed_opportunities "
                 "(hash_name, price, expected_sell, reason, timestamp) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (hash_name, price, expected_sell, reason, time.time()),
+                (hash_name, price, expected_sell, reason, clock.now_ts()),
             )
 
     @with_db_retry(operation_name="log_decision")
@@ -45,7 +45,7 @@ class _AnalyticsLogsMixin:
                 "INSERT INTO decision_logs "
                 "(hash_name, decision, reason, details, timestamp) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (hash_name, decision, reason, details, time.time()),
+                (hash_name, decision, reason, details, clock.now_ts()),
             )
 
     @with_db_retry(operation_name="record_equity_snapshot")
@@ -58,8 +58,8 @@ class _AnalyticsLogsMixin:
         note: str = "",
     ) -> int:
         """Record equity snapshot (deduplicated per UTC day). Returns row id."""
-        today = time.strftime("%Y-%m-%d", time.gmtime())
-        ts = time.time()
+        today = clock.now_utc().strftime("%Y-%m-%d")
+        ts = clock.now_ts()
         with self.state_conn:
             existing = self.state_conn.execute(
                 "SELECT id FROM equity_snapshots WHERE snapshot_date = ?", (today,)
@@ -83,7 +83,7 @@ class _AnalyticsLogsMixin:
 
     def get_equity_snapshots(self, days: int = 30) -> list[dict]:
         """Get last N days of equity snapshots (oldest first)."""
-        cutoff = time.time() - days * 86400
+        cutoff = clock.now_ts() - days * 86400
         rows = self.state_conn.execute(
             "SELECT id, snapshot_date, cash, assets, total, realized_pnl, note, taken_at FROM equity_snapshots WHERE taken_at > ? ORDER BY taken_at ASC",
             (cutoff,),
@@ -109,13 +109,13 @@ class _AnalyticsLogsMixin:
         with self.state_conn:
             cur = self.state_conn.execute(
                 "INSERT INTO risk_events (ts, event_type, severity, details) VALUES (?, ?, ?, ?)",
-                (time.time(), event_type, severity, details[:1000]),
+                (clock.now_ts(), event_type, severity, details[:1000]),
             )
             return int(cur.lastrowid)
 
     def get_risk_events_today(self) -> list[dict]:
         """Get today's risk events."""
-        midnight = time.time() - (time.time() % 86400)
+        midnight = clock.now_ts() - (clock.now_ts() % 86400)
         rows = self.state_conn.execute(
             "SELECT id, ts, event_type, severity, details FROM risk_events WHERE ts > ? ORDER BY ts DESC",
             (midnight,),

@@ -10,6 +10,7 @@ import logging
 from datetime import date, datetime
 from typing import Any
 
+from src.utils import clock
 from src.utils.data_dir import get_data_dir
 
 logger = logging.getLogger("EventShield")
@@ -45,7 +46,7 @@ class EventShield:
     # ------------------------------------------------------------------
     def get_active_events(self, check_date: date | None = None) -> list[dict[str, Any]]:
         """Return all events active on the given date (defaults to today)."""
-        today = check_date or date.today()
+        today = check_date or clock.today_date()
         active = []
         for ev in self.events:
             try:

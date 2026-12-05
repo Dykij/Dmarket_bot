@@ -14,6 +14,7 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 - **DRY_RUN:** `True` by default (`src/config.py:236,240-242`).
 - **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.2"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-data-collection.yml`, exports to `data` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 found no economically significant signal, owner decision).
 - **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`).
+- **Clock:** `src/utils/clock.py` — единый подменяемый источник времени (`now_ts`, `monotonic_ts`, `now_utc`, `now_local`, `today_date`, `set_now`, `clear`, `frozen`) для бэктеста; без подмены делегирует напрямую системным часам (`time.time`, `time.monotonic`, `datetime.now`, `date.today`) в момент вызова.
 
 ## Overview
 

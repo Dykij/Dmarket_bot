@@ -23,6 +23,7 @@ from typing import Any
 from src.config import Config
 from src.core.target_sniping.item_utils import get_item_title
 from src.db.price_history import price_db
+from src.utils import clock
 
 logger = logging.getLogger("SnipingBot")
 
@@ -192,8 +193,7 @@ class CycleOrchestrator:
 
     def _apply_age_filter(self, ctx: CycleContext) -> None:
         if Config.AGE_FILTER_ENABLED and ctx.items:
-            import time as _time
-            now = _time.time()
+            now = clock.now_ts()
             max_age_sec = Config.AGE_FILTER_HOURS * 3600
             before_count = len(ctx.items)
             ctx.items = [

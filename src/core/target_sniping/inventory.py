@@ -10,10 +10,10 @@ from src.core.target_sniping.item_utils import get_item_title
 
 from src.config import Config  # P1-20: centralized DRY_RUN
 import logging
-import time
 from typing import Any
 
 from src.db.price_history import price_db
+from src.utils import clock
 
 logger = logging.getLogger("SnipingBot")
 
@@ -124,7 +124,7 @@ class _InventoryMixin:
                     return True
                 if asset["status"] == "trade_protected":
                     fin = asset["finalization_time"]
-                    if fin <= 0 or fin > time.time():
+                    if fin <= 0 or fin > clock.now_ts():
                         logger.debug(f"[SKIP] {title} is trade_protected")
                         return True
         return False

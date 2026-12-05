@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from datetime import datetime
+
+from src.utils import clock
 
 logger = logging.getLogger("LiquidityManager")
 
@@ -21,8 +22,7 @@ class LiquidityManager:
         self._lock = asyncio.Lock()
 
     def _get_today(self) -> str:
-        from datetime import timezone
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return clock.now_utc().strftime("%Y-%m-%d")
 
     def _load_from_db(self) -> None:
         """Load daily spend from SQLite on first access."""

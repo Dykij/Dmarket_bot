@@ -10,10 +10,10 @@ v12.7: write methods wrapped with @with_db_retry.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from src.db.db_retry import with_db_retry
+from src.utils import clock
 
 logger = logging.getLogger("PriceHistoryDB")
 
@@ -36,7 +36,7 @@ class _AssetStatusMixin:
         Insert or update asset status. Called when we detect a status change
         from DMarket (trade_protected, reverted, etc.).
         """
-        now = time.time()
+        now = clock.now_ts()
         with self.state_conn:
             existing = self.state_conn.execute(
                 "SELECT created_at FROM asset_status WHERE item_id = ?", (item_id,)

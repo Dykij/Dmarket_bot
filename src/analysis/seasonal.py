@@ -11,7 +11,9 @@ Usage:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
+
+from src.utils import clock
 
 _SEASONAL_MAP = {
     # Spring growth (Feb-Apr): x>1 = stricter spread gate (fewer intra-spread buys)
@@ -35,13 +37,13 @@ def get_seasonal_multiplier(now: datetime | None = None) -> float:
     Returns >1.0 during growth phases (wider spread threshold),
     <1.0 during stagnation (tighter threshold).
     """
-    dt = now or datetime.now(timezone.utc)
+    dt = now or clock.now_utc()
     return _SEASONAL_MAP.get((dt.month, 0), 1.0)
 
 
 def get_weekly_multiplier(now: datetime | None = None) -> float:
     """Wednesday: x1.05 = stricter spread gate (old text said "buy more aggressively")."""
-    dt = now or datetime.now(timezone.utc)
+    dt = now or clock.now_utc()
     if dt.weekday() == 2:  # Wednesday
         return 1.05
     return 1.0
@@ -54,7 +56,7 @@ def get_hourly_multiplier(now: datetime | None = None) -> float:
     Day (10-18 UTC): sellers active → prices lower → buy
     Night (0-6 UTC): buyers active → prices higher → sell/hold
     """
-    dt = now or datetime.now(timezone.utc)
+    dt = now or clock.now_utc()
     hour = dt.hour
     if 10 <= hour <= 18:
         return 1.03  # stricter spread gate (old: "Aggressive buy window")
@@ -69,5 +71,5 @@ def get_timing_multiplier(now: datetime | None = None) -> float:
     Multiplied into INTRA_MIN_SPREAD_PCT to dynamically adjust
     the spread threshold based on seasonal/weekly/hourly cycles.
     """
-    dt = now or datetime.now(timezone.utc)
+    dt = now or clock.now_utc()
     return get_seasonal_multiplier(dt) * get_weekly_multiplier(dt) * get_hourly_multiplier(dt)
