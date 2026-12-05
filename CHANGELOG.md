@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-05 — BT3: feature-flagged `price_history` recording from `aggregated-prices` (`37ad387a`)
+- **Before:** `price_history` had readers (`get_recent_prices`, `get_liquidity_metrics`, `get_avg_price`, `is_crashing`, `self_reflection`, `validations.check_bait_detection`, `filter.py`, `demand_strategy.py`, `underpriced.py`, `pump_detector.py`) and cleanup (`cleanup_old_prices`), but zero writers since `7df3dcff` removed `record_price`/`record_prices_batch`.
+- **After:** restored `_HistoryMixin.record_prices_batch` (`src/db/price_history/history.py`) using `clock.now_ts()`; added `Config.PRICE_HISTORY_RECORDING_ENABLED: bool = False` and `Config.PRICE_HISTORY_RECORD_INTERVAL_SEC: int = Field(default=300, ge=0)` (`src/config.py`); added `CycleOrchestrator._maybe_record_price_history` (`src/core/target_sniping/cycle_orchestrator.py`) called from `_fetch_and_set_aggregated_prices`; added `tests/unit/test_price_history_recording.py`. По умолчанию выключено, включение — только по итогам бэктеста.
+- **How:** when `PRICE_HISTORY_RECORDING_ENABLED is True`, records `(title, float(best_ask), "dmarket")` for entries with `best_ask > 0` at most once per `PRICE_HISTORY_RECORD_INTERVAL_SEC` via `await price_db.run_in_thread(price_db.record_prices_batch, rows)`; DB exceptions are logged with `logger.warning` and do not interrupt the cycle.
+- **Why:** restores historical `best_ask` observations for backtesting and consumers while keeping live behavior identical when disabled.
+- **Verification:** `pytest tests`: 1831 passed before (`s1_pytest_before.out`), 1836 passed after (`s6_pytest_after.out`, 0 failed, +5 new tests); `ruff check src/ tests/`: All checks passed (`s6_ruff.out`); line endings unchanged (`s6_eol.out`). Independent owner run on the same tree (BT3-CHECK): 1836 passed, 2 warnings; diff reviewed against the code-auditor verdict before commit.
+
 ### 2026-12-05 — BT2: unified swappable clock (`src/utils/clock.py`) (`399b4445`)
 - **Before:** 22 modules in `src/` (64 call sites) read wall/monotonic time directly via `time.time()`, `time.monotonic()`, `_time.time()`, `datetime.now()`, `date.today()`, and `time.gmtime()`.
 - **After:** added `src/utils/clock.py` (`now_ts`, `monotonic_ts`, `now_utc`, `now_local`, `today_date`, `set_now`, `clear`, `frozen`) and migrated all 22 modules (64 call sites) to `clock`; added `tests/unit/test_clock.py` and `tests/unit/test_clock_guard.py`.
