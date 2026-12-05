@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-05 — BT2: unified swappable clock (`src/utils/clock.py`) (`399b4445`)
+- **Before:** 22 modules in `src/` (64 call sites) read wall/monotonic time directly via `time.time()`, `time.monotonic()`, `_time.time()`, `datetime.now()`, `date.today()`, and `time.gmtime()`.
+- **After:** added `src/utils/clock.py` (`now_ts`, `monotonic_ts`, `now_utc`, `now_local`, `today_date`, `set_now`, `clear`, `frozen`) and migrated all 22 modules (64 call sites) to `clock`; added `tests/unit/test_clock.py` and `tests/unit/test_clock_guard.py`.
+- **How:** without an override, `clock` delegates directly at call time to `time.time()`, `time.monotonic()`, `datetime.now(timezone.utc)`, `datetime.now()`, and `date.today()` (preserving `patch("time.time")` compatibility); `frozen(ts)` restores the previous override state on exit/exception.
+- **Why:** enables deterministic backtesting without altering live-mode behavior.
+- **Verification:** `pytest tests`: 1824 passed before (`s1_pytest_before.out`), 1831 passed after (`s6_pytest_after.out`, 0 failed, +7 new tests); `ruff check src/ tests/`: All checks passed; residual direct time reads in migrated files: 0 (`s4_residual.out`). Independent owner run on the same tree (BT2-CHECK): 1831 passed, 2 warnings; diff reviewed against the code-auditor verdict before commit.
+
 ### 2026-12-05 — Tests: noqa for intentional late imports in conftest (`64233fe`)
 - **Before:** CI ruff job (`ruff check src/ tests/`) failed with 5x E402 in `tests/conftest.py` (lines 26, 27, 28, 31, 33).
 - **After:** the five imports carry `# noqa: E402`; order unchanged, line count unchanged, mixed line endings kept.
