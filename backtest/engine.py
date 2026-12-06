@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import logging
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,33 @@ class BacktestConfig:
     mode: str = "M0"
     capital_velocity_enabled: bool | None = None
     max_same_item_holdings: int | None = None
+    config_overrides: dict[str, Any] = field(default_factory=dict)
+
+
+# O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
+ALLOWED_CONFIG_OVERRIDES: dict[str, type | tuple[type, ...]] = {
+    "MIN_SPREAD_PCT": (int, float),
+    "MAX_SAME_ITEM_HOLDINGS": int,
+    "PRICE_RANGE_SCAN_ENABLED": bool,
+}
+
+# O5 v2 (подтверждена владельцем 2026-12-06): профиль «как на Deck» — поля .env Deck,
+# влияющие на путь покупки. Значения зафиксированы здесь; .env при прогоне не читается.
+DECK_PROFILE_NAME = "DECK_2026_12_06"
+DECK_PROFILE_2026_12_06: dict[str, Any] = {
+    "MIN_SPREAD_PCT": 1.5,
+    "MAX_SAME_ITEM_HOLDINGS": 2,
+    "PRICE_RANGE_SCAN_ENABLED": False,
+}
+
+# Модули, читающие поля профиля через `from src.config import Config`, которых нет среди
+# прямых импортов engine; берутся из sys.modules (без импорта с побочными эффектами).
+_EXTRA_CONFIG_MODULES: tuple[str, ...] = (
+    "src.core.target_sniping.core",
+    "src.core.target_sniping.demand_strategy",
+    "src.core.target_sniping.resale_pricing",
+    "src.strategies.base",
+)
 
 
 def load_titles_v1(path: Path | None = None) -> list[str]:
@@ -108,6 +136,12 @@ def _config_targets() -> list[Any]:
         if cfg_obj is not None and id(cfg_obj) not in seen:
             seen.add(id(cfg_obj))
             targets.append(cfg_obj)
+    for name in _EXTRA_CONFIG_MODULES:
+        extra_mod = sys.modules.get(name)
+        cfg_obj = getattr(extra_mod, "Config", None) if extra_mod is not None else None
+        if cfg_obj is not None and id(cfg_obj) not in seen:
+            seen.add(id(cfg_obj))
+            targets.append(cfg_obj)
     return targets
 
 
@@ -130,6 +164,8 @@ def _snapshot_config_attrs() -> list[tuple[Any, dict[str, Any]]]:
         "MAX_DAILY_TRADES",
         "CAPITAL_VELOCITY_ENABLED",
         "MAX_SAME_ITEM_HOLDINGS",
+        "MIN_SPREAD_PCT",
+        "PRICE_RANGE_SCAN_ENABLED",
     )
     snaps: list[tuple[Any, dict[str, Any]]] = []
     for cfg_obj in _config_targets():
@@ -149,6 +185,14 @@ def _restore_config_attrs(snaps: list[tuple[Any, dict[str, Any]]]) -> None:
 
 def apply_backtest_config(bt_cfg: BacktestConfig) -> None:
     """Apply backtest settings onto all Config references used by target_sniping."""
+    for key, val in bt_cfg.config_overrides.items():
+        expected = ALLOWED_CONFIG_OVERRIDES.get(key)
+        if expected is None:
+            raise ValueError(f"Unsupported config_overrides key: {repr(key)}")
+        if isinstance(val, bool) and expected is not bool:
+            raise ValueError(f"Bad type for config_overrides[{repr(key)}]: bool")
+        if not isinstance(val, expected):
+            raise ValueError(f"Bad type for config_overrides[{repr(key)}]: {type(val).__name__}")
     titles = list(bt_cfg.tracked_titles) if bt_cfg.tracked_titles else load_titles_v1()
     for cfg_obj in _config_targets():
         cfg_obj.DRY_RUN = True
@@ -160,6 +204,8 @@ def apply_backtest_config(bt_cfg: BacktestConfig) -> None:
             cfg_obj.CAPITAL_VELOCITY_ENABLED = bt_cfg.capital_velocity_enabled
         if bt_cfg.max_same_item_holdings is not None:
             cfg_obj.MAX_SAME_ITEM_HOLDINGS = bt_cfg.max_same_item_holdings
+        for key, val in bt_cfg.config_overrides.items():
+            setattr(cfg_obj, key, val)
 
 
 def _install_loop_overrides(loop: SnipingLoop, stub_notifier: StubNotifier) -> None:
@@ -357,6 +403,7 @@ async def run_backtest(
         "COMPOSITE_SCORE_ENABLED": bool(active_cfg.COMPOSITE_SCORE_ENABLED),
         "AGE_FILTER_ENABLED": bool(active_cfg.AGE_FILTER_ENABLED),
         "MIN_SPREAD_PCT": float(active_cfg.MIN_SPREAD_PCT),
+        "PRICE_RANGE_SCAN_ENABLED": bool(active_cfg.PRICE_RANGE_SCAN_ENABLED),
     }
     applied_titles = list(active_cfg.TRACKED_TITLES)
 
@@ -563,6 +610,7 @@ async def run_backtest(
         "scenario_event": scenario_engine.current_event,
         "scenario_modifier": scenario_engine.get_price_modifier(),
         "applied_config": applied_config,
+        "config_overrides": dict(sorted(bt_cfg.config_overrides.items())),
         "applied_titles": applied_titles,
         "title_inversion_share": title_inversion_share,
         "title_tick_count": title_tick_count,

@@ -167,7 +167,13 @@ def run_isolated(
         data_dir = _prepare_isolated_workdir(work_dir, src_events, clear_events=clear_events, mode=mode)
         calendar_sha256 = hashlib.sha256((data_dir / "cs2_events.json").read_bytes()).hexdigest()
 
-        from backtest.engine import BacktestConfig, SleepTracker, run_backtest
+        from backtest.engine import (
+            DECK_PROFILE_2026_12_06,
+            DECK_PROFILE_NAME,
+            BacktestConfig,
+            SleepTracker,
+            run_backtest,
+        )
         from backtest.snapshots import (
             DEFAULT_WINDOW_END_TS,
             DEFAULT_WINDOW_START_TS,
@@ -190,6 +196,7 @@ def run_isolated(
             seasonal_timing_enabled=(mode != "M1-S0"),
             tracked_titles=titles or [],
             mode=mode,
+            config_overrides=dict(DECK_PROFILE_2026_12_06),
         )
         sleep_tracker = SleepTracker(
             fast_sleep=not real_sleep,
@@ -210,6 +217,7 @@ def run_isolated(
         default_titles = list(type(Config).model_fields["TRACKED_TITLES"].default or [])
         applied_titles = result.pop("applied_titles", [])
         result["dotenv_calls"] = _DOTENV_CALLS
+        result["config_profile"] = DECK_PROFILE_NAME
         result["env_secret_names_present"] = present_secrets
         result["python_version"] = platform.python_version()
         result["tz"] = os.environ.get("TZ", "")

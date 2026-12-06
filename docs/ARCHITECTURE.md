@@ -386,6 +386,13 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - **Временный каталог данных:** `_prepare_isolated_workdir` (`backtest/run_one.py:75-98`) переводит `cwd` и `DMARKET_DATA_DIR` во временный каталог (репозиторный `data/` не затрагивается).
 - **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:101-122`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
 
+### Профиль конфигурации «как на Deck» (O5 v2)
+
+- `backtest/run_one.py` всегда передаёт `BacktestConfig(config_overrides=DECK_PROFILE_2026_12_06)` (`DECK_PROFILE_NAME = "DECK_2026_12_06"`, `backtest/engine.py`): `MIN_SPREAD_PCT=1.5`, `MAX_SAME_ITEM_HOLDINGS=2`, `PRICE_RANGE_SCAN_ENABLED=False` — поля `.env` Deck, влияющие на путь покупки. Значения зафиксированы в коде, `.env` при прогоне не читается. В результат пишутся `config_profile`, `config_overrides`, `applied_config`.
+- Допустимые ключи — только `ALLOWED_CONFIG_OVERRIDES` (ключ и тип проверяются до любых изменений, иначе `ValueError`). `_config_targets` дополнительно берёт объекты `Config` модулей `core`, `demand_strategy`, `resale_pricing`, `strategies.base` из `sys.modules`; оба новых поля входят в снимок и восстановление настроек.
+- Сознательные расхождения с Deck: `TRADE_LOCK_HOURS=168` (D6), 300 названий (D10). Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
+- **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
+
 ### Ворота `run_matrix` (`backtest/run_matrix.py:53-104`)
 
 Перед чтением содержимого снимков `_run_preflight_gates` проверяет:
@@ -402,7 +409,7 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 
 ### Тесты
 
-- `tests/backtest/` — 4 файла, 36 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`).
+- `tests/backtest/` — 5 файлов, 47 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`).
 
 ---
 
