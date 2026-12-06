@@ -157,6 +157,14 @@ active:
   - src/utils/vault_client.py
 
 research:
+  - backtest/__init__.py
+  - backtest/bench.py
+  - backtest/engine.py
+  - backtest/fake_client.py
+  - backtest/metrics.py
+  - backtest/run_matrix.py
+  - backtest/run_one.py
+  - backtest/snapshots.py
   - src/analysis/algo_pack/hawkes.py
   - src/analysis/algo_pack/hmm_regime.py
   - src/analysis/algo_pack/info_theory.py

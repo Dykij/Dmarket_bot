@@ -10,6 +10,7 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 - **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:162-211`); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
 - **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,330-354`).
 - **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:14`.
+- **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:100`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:49-51,55,144,280`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:437,757` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
 - **Telegram commands:** 19 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py:33-51`: `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/prices`, `/test`, `/settings`, `/clock`, `/refresh`, `/help`), plus command routers `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` (`src/telegram/control_bot/commands/`).
 - **DRY_RUN:** `True` by default (`src/config.py:236,240-242`).
 - **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.2"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-data-collection.yml`, exports to `data` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 found no economically significant signal, owner decision).
@@ -220,6 +221,16 @@ src/
 ├── sandbox/                       # Bash sandbox
 ├── cot_audit/                     # Chain-of-thought audit
 └── integration/                   # Agent facade (unified interface)
+
+backtest/                          # Offline backtest v2 harness (no network, 8 files)
+├── __init__.py
+├── fake_client.py                 # Strict offline DMarket client + _FeesMixin
+├── snapshots.py                   # snap_*/ticks_* csv.gz loader, episodes, git dataset id
+├── engine.py                      # Tick loop, exits before run_cycle, equity/DD tracking
+├── run_one.py                     # Isolated single-run CLI (python -I -B)
+├── metrics.py                     # P&L grid, cluster bootstrap, mode deltas, Markdown
+├── run_matrix.py                  # 4x2 matrix runner with pre-flight gates
+└── bench.py                       # Manual synthetic benchmark (300 titles x 120 ticks)
 ```
 
 ## Data Flow Pipeline & Module Boundaries
@@ -348,6 +359,50 @@ Composite score    — reject if < 0.2
 **Archived:** Target-based buying (limit orders via `batch_create_targets`/`batch_delete_targets`) was implemented in the DMarket API client but never integrated into the main trading loop. Related code (`limit_orders.py`, `check_stale_targets()`, legacy `DMarketAPI` client) archived to `trash/dead_code_2026_07_22/` for potential future use.
 
 The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()`. **Ранее:** it also had `batch_create_targets()`, `batch_delete_targets()` and `get_user_targets()` (this document said the last one was used by the Telegram control bot) → removed in `58fc474` (2026-12-02). **Причина:** 0 callers in `src/` and `scripts/` (scan 2026-12-02); `/marketplace-api/v1/user-targets` is not in spec v2.0.0.
+
+---
+
+## Backtest v2 (offline)
+
+Офлайн-харнесс для прогона реальной логики бота по замороженным снимкам `snap_*` / `ticks_*` (`csv.gz`) без сетевых запросов (`6f4f6c47`, 2026-12-06). Реального прогона бэктеста по датасету ещё не было.
+
+### Модули (`backtest/`)
+
+| Module | Role |
+|--------|------|
+| `backtest/__init__.py` | Инициализация пакета |
+| `backtest/fake_client.py` | Строгий офлайн-клиент `FakeDMarketClient(_FeesMixin)` и `TickQuote`; реальный `_FeesMixin`; `make_request` (`RuntimeError`) и неизвестные атрибуты (`AttributeError`) фиксируются и отклоняются |
+| `backtest/snapshots.py` | Загрузчик `snap_*`/`ticks_*` (`DEFAULT_MIN_RUN_ID = 37779348705`), исключение не-`ok` тиков, эпизоды офферов `"<title>#<n>"` с `createdAt` в начале эпизода, идентификация датасета по git tree hash (`identify_git_dataset`) |
+| `backtest/engine.py` | Тиковый цикл (`clock.set_now`), выходы разблокированных позиций до `run_cycle`, заглушки для sandbox randomness / postprocess / Telegram (`StubNotifier`), учёт cash и mark-to-market equity/drawdown, счётчики capital-velocity skips, soft-halt rejections и drawdown-freeze cycles, fast sleep с защитой от зацикливания |
+| `backtest/run_one.py` | Изолированный запуск одного прогона (`python -I -B`) |
+| `backtest/metrics.py` | Сетка P&L (`FEE_GRID = (0.02, 0.05, 0.07, 0.10)` × `bid`/`ask`), закрытые и открытые позиции отдельно, линейные перцентили (`method="linear"`), cluster bootstrap по `title` (`BOOTSTRAP_B = 10000`, `BOOTSTRAP_SEED = 20261205`), дельты режимов, детерминированный Markdown |
+| `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе |
+| `backtest/bench.py` | Ручной синтетический бенчмарк (300 titles × 120 ticks: 60 warmup + 60 trading), запускающий `backtest/run_one.py` в изолированных подпроцессах |
+
+### Изоляция процесса (`backtest/run_one.py`)
+
+- **Явное окружение:** `build_isolated_env` (`backtest/run_one.py:50-72`) формирует минимальный словарь окружения (`PATH`, `HOME`, `TZ="Europe/Bucharest"`, `PYTHONHASHSEED="0"`, `DMARKET_DATA_DIR`, `DRY_RUN="true"`, `TRADE_LOCK_HOURS="168"`, `PRICE_HISTORY_RECORDING_ENABLED`, `SEASONAL_TIMING_ENABLED`) без наследования секретов.
+- **Блокировка `dotenv`:** `_install_dotenv_guards` (`backtest/run_one.py:34-37`) подменяет `dotenv.load_dotenv` и `dotenv.dotenv_values` до импорта `src.*`.
+- **Временный каталог данных:** `_prepare_isolated_workdir` (`backtest/run_one.py:75-98`) переводит `cwd` и `DMARKET_DATA_DIR` во временный каталог (репозиторный `data/` не затрагивается).
+- **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:101-122`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
+
+### Ворота `run_matrix` (`backtest/run_matrix.py:53-104`)
+
+Перед чтением содержимого снимков `_run_preflight_gates` проверяет:
+1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:67-68`).
+2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:70-71`).
+3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:77-82`).
+4. `HEAD == tag bt-v1` (`REQUIRED_TAG = "bt-v1"`, `run_matrix.py:24,84-91`).
+5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:93-97`).
+6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:99-102`).
+
+### Синтетический режим
+
+Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v1` (`run_matrix.py:76`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:142-143`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:22,64-65`).
+
+### Тесты
+
+- `tests/backtest/` — 4 файла, 36 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`).
 
 ---
 

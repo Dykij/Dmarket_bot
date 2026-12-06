@@ -25,6 +25,7 @@
 - [Мониторинг](#мониторинг)
 - [Конфигурация](#конфигурация)
 - [Архитектура](#архитектура)
+- [Backtest](#backtest)
 - [Лицензия](#лицензия)
 
 ---
@@ -245,6 +246,51 @@ Scanner → Aggregated Prices → OBI Filter → Demand Score → Peak Check →
    │     bid/ask counts     Q > 2.0?      score calc    median check   buy/sell
    │           │                  │              │             │           │
    └───────────┴──────────────────┴──────────────┴─────────────┴───────────┘
+```
+
+---
+
+## Backtest
+
+Офлайн-бэктест v2 (`backtest/`) запускает логику бота в изолированном процессе без сети и без чтения `.env` (подробнее см. `docs/ARCHITECTURE.md`, раздел «Backtest v2 (offline)»).
+
+### Команды CLI
+
+```bash
+# Справка по одиночному прогону (isolated mode)
+.venv/bin/python -I -B backtest/run_one.py --help
+
+# Одиночный прогон
+.venv/bin/python -I -B backtest/run_one.py \
+  --snapshots-dir <SNAPSHOTS_DIR> \
+  --output-json <OUTPUT_JSON> \
+  --mode {M0,M1,M1-E3,M1-S0} \
+  --start-balance <START_BALANCE> \
+  --min-run-id <MIN_RUN_ID>
+
+# Справка по запуску матрицы 4x2 (M0, M1, M1-E3, M1-S0 x $43/$1000)
+.venv/bin/python -B -m backtest.run_matrix --help
+
+# Запуск матрицы 4x2 (константа замороженного датасета в backtest/run_matrix.py:22 — ed8c5f6d512bb9e59d7dba2b1857efcb286ed994)
+.venv/bin/python -B -m backtest.run_matrix \
+  --data-commit <DATA_COMMIT> \
+  --expect-tree-hash <EXPECT_TREE_HASH> \
+  --expect-files <EXPECT_FILES> \
+  --out-dir <OUT_DIR> \
+  --i-understand-single-run
+
+# Ручной синтетический бенчмарк (300 titles x 120 ticks)
+PYTHONPATH=. .venv/bin/python -B backtest/bench.py
+```
+
+### Тесты
+
+```bash
+# Все тесты бэктеста (4 файла, 36 тестов)
+.venv/bin/pytest tests/backtest/
+
+# Регрессионный тест гонки чтений price_history
+.venv/bin/pytest tests/unit/test_price_history_race.py
 ```
 
 ---
