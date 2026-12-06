@@ -246,9 +246,24 @@ def test_c_new_price_creates_new_offer_id(tmp_path: Path) -> None:
     assert q2.offer_id == f"{TITLE_A}#2" and q2.created_at == t2
 
 
+def _set_cfg(monkeypatch: pytest.MonkeyPatch, **values: Any) -> None:
+    """Set Config attrs on src.config and cycle_orchestrator instances (independent of .env)."""
+    from src.core.target_sniping import cycle_orchestrator as orch_mod
+
+    targets = {id(cfg_mod.Config): cfg_mod.Config, id(orch_mod.Config): orch_mod.Config}
+    for cfg in targets.values():
+        for key, val in values.items():
+            monkeypatch.setattr(cfg, key, val)
+
+
 @pytest.mark.asyncio
-async def test_d_episode_older_than_72h_filtered_by_age() -> None:
-    """(г) Эпизод старше 72 ч отсекается фильтром возраста."""
+async def test_d_episode_older_than_72h_filtered_by_age(monkeypatch: pytest.MonkeyPatch) -> None:
+    """(г) Эпизод старше 72 ч отсекается фильтром возраста на основном пути.
+
+    Скан по диапазону цен выключен явно: он добавляет офферы после фильтра возраста
+    (cycle_orchestrator.py:255-261, 288-299), см. test_d2. Без этого результат зависел от .env.
+    """
+    _set_cfg(monkeypatch, AGE_FILTER_ENABLED=True, AGE_FILTER_HOURS=72.0, PRICE_RANGE_SCAN_ENABLED=False)
     t0 = WARMUP_END + 300
     stale_created = t0 - (73 * 3600)
     timeline = [
@@ -257,6 +272,28 @@ async def test_d_episode_older_than_72h_filtered_by_age() -> None:
     res = await _run_bt(timeline, start_balance_usd=1000.0, warmup_end_ts=WARMUP_END, tracked_titles=[TITLE_A])
     assert res["open_positions_count"] == 0
     assert res["closed_trades_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_d2_price_range_scan_bypasses_age_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Находка 2026-12-06: скан по диапазону цен (по умолчанию включён) добавляет офферы
+    после фильтра возраста, поэтому эпизод старше 72 ч покупается. Фиксирует поведение бота."""
+    _set_cfg(
+        monkeypatch,
+        AGE_FILTER_ENABLED=True,
+        AGE_FILTER_HOURS=72.0,
+        PRICE_RANGE_SCAN_ENABLED=True,
+        PRICE_RANGE_CYCLE_INTERVAL=1,
+        PRICE_RANGE_MIN_USD=0.5,
+        PRICE_RANGE_MAX_USD=20.0,
+    )
+    t0 = WARMUP_END + 300
+    stale_created = t0 - (73 * 3600)
+    timeline = [
+        (t0, {TITLE_A: _quote(TITLE_A, ask=1.00, bid=1.15, offer_id=f"{TITLE_A}#1", created_at=stale_created)}),
+    ]
+    res = await _run_bt(timeline, start_balance_usd=1000.0, warmup_end_ts=WARMUP_END, tracked_titles=[TITLE_A])
+    assert res["open_positions_count"] == 1
 
 
 @pytest.mark.asyncio
