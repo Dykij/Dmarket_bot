@@ -97,7 +97,7 @@ class PriceHistoryDB(  # type: ignore[misc]
         self._history_lock = threading.Lock()
         # Combined lock for run_in_thread — serializes all DB ops
         # to prevent "database is locked" errors
-        self._db_lock = threading.Lock()
+        self._db_lock = threading.RLock()
 
         # v14.1: Hardened file permissions — restrict to owner only
         try:

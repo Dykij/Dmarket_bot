@@ -10,6 +10,8 @@ v12.7: write methods wrapped with @with_db_retry.
 
 from __future__ import annotations
 
+import contextlib
+
 import logging
 from typing import Any
 
@@ -44,13 +46,18 @@ class _HistoryMixin:
             )
         return len(rows)
 
+    def _history_lock_ctx(self) -> Any:
+        db_lock = getattr(self, "_db_lock", None)
+        return db_lock if db_lock is not None else contextlib.nullcontext()
+
     def get_recent_prices(self, hash_name: str, days: int = 7) -> list[tuple[float, float]]:
         cutoff = clock.now_ts() - (days * 86400)
-        rows = self.history_conn.execute(
-            "SELECT price, recorded_at FROM price_history "
-            "WHERE hash_name = ? AND recorded_at > ? ORDER BY recorded_at DESC",
-            (hash_name, cutoff),
-        ).fetchall()
+        with self._history_lock_ctx():
+            rows = self.history_conn.execute(
+                "SELECT price, recorded_at FROM price_history "
+                "WHERE hash_name = ? AND recorded_at > ? ORDER BY recorded_at DESC",
+                (hash_name, cutoff),
+            ).fetchall()
         return [(r["price"], r["recorded_at"]) for r in rows]
 
     def is_crashing(self, hash_name: str, consecutive_drops: int = 3) -> bool:
@@ -134,11 +141,12 @@ class _HistoryMixin:
 
     def get_avg_price(self, hash_name: str, days: int = 7) -> float | None:
         cutoff = clock.now_ts() - (days * 86400)
-        row = self.history_conn.execute(
-            "SELECT AVG(price) as avg_price FROM price_history "
-            "WHERE hash_name = ? AND recorded_at > ?",
-            (hash_name, cutoff),
-        ).fetchone()
+        with self._history_lock_ctx():
+            row = self.history_conn.execute(
+                "SELECT AVG(price) as avg_price FROM price_history "
+                "WHERE hash_name = ? AND recorded_at > ?",
+                (hash_name, cutoff),
+            ).fetchone()
         return row["avg_price"] if row and row["avg_price"] else None
 
     # ------------------------------------------------------------------
@@ -269,12 +277,13 @@ class _HistoryMixin:
     ) -> list[dict[str, Any]]:
         """Read accumulated trade history for microstructure analysis."""
         cutoff = clock.now_ts() - (days * 86400)
-        rows = self.history_conn.execute(
-            "SELECT price, recorded_at FROM trade_history "
-            "WHERE hash_name = ? AND recorded_at > ? "
-            "ORDER BY recorded_at ASC LIMIT ?",
-            (hash_name, cutoff, limit),
-        ).fetchall()
+        with self._history_lock_ctx():
+            rows = self.history_conn.execute(
+                "SELECT price, recorded_at FROM trade_history "
+                "WHERE hash_name = ? AND recorded_at > ? "
+                "ORDER BY recorded_at ASC LIMIT ?",
+                (hash_name, cutoff, limit),
+            ).fetchall()
         return [{"price": r["price"]} for r in rows]  # compatible with microstructure API
 
     @with_db_retry(operation_name="cleanup_old_trades")  # P1-5: retry on transient lock
