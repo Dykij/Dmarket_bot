@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-06 — Backtest test_d: age-filter bypass by the price-range scan (`c864f2cf`)
+- **Before:** `test_d_episode_older_than_72h_filtered_by_age` passed on the owner's Deck and failed in CI run 47675308070 (`assert 1 == 0` on Python 3.13 and 3.14).
+- **After:** `test_d` sets `AGE_FILTER_ENABLED=True`, `AGE_FILTER_HOURS=72.0`, `PRICE_RANGE_SCAN_ENABLED=False` explicitly (primary path); new `test_d2_price_range_scan_bypasses_age_filter` sets the price-range scan on and asserts the 73 h old episode IS bought; helper `_set_cfg` patches both `src.config.Config` and `cycle_orchestrator.Config`. No `src/` changes.
+- **How:** reproduced in a clean clone without `.env` (`env -i`): `test_d` failed with defaults and passed with `PRICE_RANGE_SCAN_ENABLED=false`; time zone excluded (passes alone under UTC and Europe/Bucharest on the Deck).
+- **Why:** `_stage_scan` applies the age filter (`cycle_orchestrator.py:258`) before secondary scans (`:261`); the price-range scan (`:288-299`, enabled by default, `PRICE_RANGE_CYCLE_INTERVAL=1`) adds candidates without an age check. On the Deck a `.env` setting masked this. Fixing the bot is a trading-logic change and is deferred to a backtest comparison (owner decision).
+- **Verification:** `tests/backtest` passed both on the Deck (with `.env`) and in a clean clone without `.env`; ruff clean on the test file.
+
 ### 2026-12-06 — Docs: backtest v2 harness and `history_conn` locking (`bc7303c4`)
 - **Before:** `docs/ARCHITECTURE.md`, `README.md` and `docs/MODULE_MANIFEST.yaml` did not describe `backtest/` (`6f4f6c47`) or the `history_conn` locking change (`5c4abbfe`).
 - **After:** ARCHITECTURE — DB concurrency entry with «Ранее/Стало» for `5c4abbfe`, `backtest/` in the project tree, section «Backtest v2 (offline)» (modules, process isolation in `run_one.py`, the six `run_matrix.py` gates, synthetic mode, tests; explicitly states that no real backtest run exists yet); README — «Backtest» section with CLI commands from `--help` and test commands; MODULE_MANIFEST — 8 `backtest/*.py` modules under `research`. No code changes.
