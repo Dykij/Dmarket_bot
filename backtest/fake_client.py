@@ -1,0 +1,185 @@
+"""Strict offline DMarket API client for backtest v2."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from src.api.dmarket_api_client.fees import _FeesMixin
+
+
+@dataclass(frozen=True)
+class TickQuote:
+    """Single valid market quote for one title on one tick."""
+
+    title: str
+    best_ask: float
+    best_bid: float
+    ask_count: int
+    bid_count: int
+    offer_id: str
+    created_at: int
+
+
+class FakeDMarketClient(_FeesMixin):
+    """Strict offline DMarket client implementing only spec §3 + real _FeesMixin."""
+
+    def __init__(
+        self,
+        balance_provider: Callable[[], float],
+        warmup_end_ts: int = 1792673400,
+    ) -> None:
+        self._balance_provider = balance_provider
+        self._warmup_end_ts = warmup_end_ts
+        self._fee_cache: dict[str, dict[str, Any]] = {}
+        self._fee_cache_ttl: int = 12 * 3600
+
+        self._tick_ts: int = 0
+        self._quotes: dict[str, TickQuote] = {}
+
+        self.call_counts: dict[str, int] = {}
+        self.unknown_calls: list[str] = []
+        self.network_attempts: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def set_tick(self, tick_ts: int, quotes: dict[str, TickQuote]) -> None:
+        """Update current tick timestamp and valid quotes."""
+        self._tick_ts = tick_ts
+        self._quotes = quotes
+
+    def _record_call(self, name: str) -> None:
+        self.call_counts[name] = self.call_counts.get(name, 0) + 1
+
+    async def make_request(
+        self,
+        method: str,
+        path: str,
+        params: Any = None,
+        body: Any = None,
+    ) -> Any:
+        """Forbid any network request and record the attempt."""
+        self.network_attempts.append((f"{method} {path}", (params,), {"body": body}))
+        raise RuntimeError(f"Network request forbidden in backtest: {method} {path}")
+
+    async def get_real_balance(self) -> float:
+        self._record_call("get_real_balance")
+        return float(self._balance_provider())
+
+    async def get_aggregated_prices(
+        self,
+        game_id: str,
+        titles: list[str] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        self._record_call("get_aggregated_prices")
+        target_titles = list(self._quotes.keys()) if titles is None else titles
+        result: dict[str, dict[str, Any]] = {}
+        for title in target_titles:
+            q = self._quotes.get(title)
+            if q is None:
+                continue
+            result[title] = {
+                "best_ask": q.best_ask,
+                "best_bid": q.best_bid,
+                "ask_count": q.ask_count,
+                "bid_count": q.bid_count,
+            }
+        return result
+
+    async def get_market_items_v2(
+        self,
+        game_id: str,
+        limit: int = 100,
+        cursor: str | None = None,
+        **filters: Any,
+    ) -> dict[str, Any]:
+        self._record_call("get_market_items_v2")
+        if self._tick_ts < self._warmup_end_ts:
+            return {"objects": [], "total": 0}
+        if filters.get("treeFilters") or cursor:
+            return {"objects": [], "total": 0}
+
+        req_title = filters.get("title")
+        price_from = int(filters["priceFrom"]) if filters.get("priceFrom") is not None else None
+        price_to = int(filters["priceTo"]) if filters.get("priceTo") is not None else None
+
+        matched: list[dict[str, Any]] = []
+        candidates = (
+            [self._quotes[req_title]] if req_title is not None and req_title in self._quotes else
+            ([] if req_title is not None else list(self._quotes.values()))
+        )
+        for q in candidates:
+            price_cents = int(round(q.best_ask * 100))
+            if price_from is not None and price_cents < price_from:
+                continue
+            if price_to is not None and price_cents > price_to:
+                continue
+            matched.append({
+                "title": q.title,
+                "offerId": q.offer_id,
+                "itemId": q.offer_id,
+                "priceCents": price_cents,
+                "price": {"USD": str(price_cents)},
+                "createdAt": q.created_at,
+            })
+
+        matched.sort(key=lambda obj: (obj["priceCents"], obj["title"]))
+        return {
+            "objects": matched[:limit],
+            "total": len(matched),
+        }
+
+    async def buy_items(self, offers: list[dict[str, Any]]) -> dict[str, Any]:
+        self._record_call("buy_items")
+        if self._tick_ts < self._warmup_end_ts:
+            return {
+                "status": "TxFailed",
+                "dmOffersStatus": {
+                    str(o.get("offerId", "")): {"success": False} for o in offers
+                },
+            }
+        return {
+            "status": "TxSuccess",
+            "dmOffersStatus": {
+                str(o.get("offerId", "")): {"success": True} for o in offers
+            },
+        }
+
+    async def get_last_sales(self, *args: Any, **kwargs: Any) -> list[Any]:
+        self._record_call("get_last_sales")
+        return []
+
+    async def get_low_fee_items(self, *args: Any, **kwargs: Any) -> list[Any]:
+        self._record_call("get_low_fee_items")
+        return []
+
+    async def get_item_fee(
+        self,
+        game_id: str,
+        item_id: str,
+        price_cents: int,
+        ask_count: int = 0,
+        bid_count: int = 0,
+    ) -> float:
+        self._record_call("get_item_fee")
+        return await super().get_item_fee(
+            game_id, item_id, price_cents, ask_count=ask_count, bid_count=bid_count
+        )
+
+    async def get_item_fee_bulk(
+        self,
+        game_id: str,
+        item_ids: list[str],
+        title_volume: dict[str, int] | None = None,
+        item_id_to_title: dict[str, str] | None = None,
+    ) -> dict[str, float]:
+        self._record_call("get_item_fee_bulk")
+        return await super().get_item_fee_bulk(
+            game_id,
+            item_ids,
+            title_volume=title_volume,
+            item_id_to_title=item_id_to_title,
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        self.unknown_calls.append(name)
+        raise AttributeError(f"FakeDMarketClient has no attribute {name!r}")
