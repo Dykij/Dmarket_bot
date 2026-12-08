@@ -1,4 +1,12 @@
-"""Owner entry point for running the 4x2 backtest v2 matrix with strict pre-flight gates."""
+"""Owner entry point for the 4x2 backtest v2 matrix with strict pre-flight gates.
+
+Modes (O6, 2026-12-08):
+- full matrix (default): 8 isolated runs in sequence, then report.json/report.md;
+- ``--cell NAME``: one cell (e.g. ``M1_43``) -> runs/NAME.json + runs/NAME.manifest.json
+  (sha256 of the JSON, data/code identity, Python/platform, elapsed) — for GitHub Actions;
+- ``--aggregate-from DIR``: report from 8 cell outputs after verifying sha256 and identity;
+  the report is byte-identical to the full-matrix report for the same inputs.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +15,11 @@ import hashlib
 import json
 import os
 import platform
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +31,21 @@ MODES: tuple[str, ...] = ("M0", "M1", "M1-E3", "M1-S0")
 BALANCES: tuple[float, ...] = (43.0, 1000.0)
 FROZEN_REAL_DATA_COMMIT = "ed8c5f6d512bb9e59d7dba2b1857efcb286ed994"
 EXPECTED_DATASET_SHA256 = "2207734d8e778af76761dd84c91e310cd4e11a2bda066db162d54fc7d536fccd"
-REQUIRED_TAG = "bt-v1"
+REQUIRED_TAG = "bt-v2"
+CELLS: dict[str, tuple[str, float]] = {
+    f"{mode}_{int(balance)}": (mode, balance) for mode in MODES for balance in BALANCES
+}
+MANIFEST_IDENTITY_KEYS: tuple[str, ...] = (
+    "data_commit",
+    "tree_hash",
+    "files_count",
+    "sha256_manifest",
+    "sha256_concat",
+    "code_head",
+    "code_tag",
+    "synthetic_test",
+    "python_version",
+)
 
 
 class GateError(RuntimeError):
@@ -209,10 +233,7 @@ def execute_matrix(
     runs_dir = out_dir / "runs"
     runs_dir.mkdir(parents=True, exist_ok=False)
 
-    run_one_script = Path(__file__).resolve().parent / "run_one.py"
     raw_runs: dict[str, dict[str, Any]] = {}
-    runs_by_balance: dict[str, dict[str, dict[str, Any]]] = {}
-
     with tempfile.TemporaryDirectory(prefix="bt4_matrix_snaps_") as snap_tmp:
         snaps_dir = Path(snap_tmp)
         sha_manifest, sha_concat = _extract_and_hash_snapshots(
@@ -221,43 +242,90 @@ def execute_matrix(
             sorted_paths=sorted_paths,
             dest_dir=snaps_dir,
         )
+        for run_key, (mode, balance) in CELLS.items():
+            raw_runs[run_key] = _run_cell(
+                run_key=run_key,
+                mode=mode,
+                balance=balance,
+                snaps_dir=snaps_dir,
+                runs_dir=runs_dir,
+                titles_json=titles_json,
+            )
 
-        for mode in MODES:
-            for balance in BALANCES:
-                bal_int = int(balance)
-                run_key = f"{mode}_{bal_int}"
-                run_json = runs_dir / f"{run_key}.json"
-                if run_json.exists():
-                    raise FileExistsError(f"Run output already exists: {run_json.name}")
+    report = _build_matrix_report(
+        raw_runs=raw_runs,
+        synthetic_test=synthetic_test,
+        data_commit=data_commit,
+        tree_hash=expect_tree_hash,
+        files_count=expect_files,
+        sha_manifest=sha_manifest,
+        sha_concat=sha_concat,
+        head_sha=head_sha,
+        tag_name=tag_name,
+        python_version=platform.python_version(),
+    )
+    _write_report(out_dir, report, synthetic_test)
+    return report
 
-                with tempfile.TemporaryDirectory(prefix=f"bt4_m_{run_key}_") as work_tmp:
-                    work_dir = Path(work_tmp)
-                    data_dir = work_dir / "data"
-                    data_dir.mkdir(parents=True, exist_ok=True)
-                    clean_env = build_isolated_env(work_dir=work_dir, data_dir=data_dir, mode=mode)
-                    cmd = [
-                        sys.executable,
-                        "-I",
-                        "-B",
-                        str(run_one_script),
-                        "--snapshots-dir",
-                        str(snaps_dir),
-                        "--output-json",
-                        str(run_json),
-                        "--mode",
-                        mode,
-                        "--start-balance",
-                        str(balance),
-                        "--min-run-id",
-                        str(DEFAULT_MIN_RUN_ID),
-                    ]
-                    if titles_json is not None:
-                        cmd.extend(["--titles-json", str(titles_json)])
-                    subprocess.check_call(cmd, env=clean_env)
 
-                res = json.loads(run_json.read_text(encoding="utf-8"))
-                raw_runs[run_key] = res
-                runs_by_balance.setdefault(str(bal_int), {})[mode] = res
+def _run_cell(
+    *,
+    run_key: str,
+    mode: str,
+    balance: float,
+    snaps_dir: Path,
+    runs_dir: Path,
+    titles_json: Path | None,
+) -> dict[str, Any]:
+    """Run one (mode, balance) cell in an isolated run_one.py process; return its result JSON."""
+    run_one_script = Path(__file__).resolve().parent / "run_one.py"
+    run_json = runs_dir / f"{run_key}.json"
+    if run_json.exists():
+        raise FileExistsError(f"Run output already exists: {run_json.name}")
+    with tempfile.TemporaryDirectory(prefix=f"bt4_m_{run_key}_") as work_tmp:
+        work_dir = Path(work_tmp)
+        data_dir = work_dir / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        clean_env = build_isolated_env(work_dir=work_dir, data_dir=data_dir, mode=mode)
+        cmd = [
+            sys.executable,
+            "-I",
+            "-B",
+            str(run_one_script),
+            "--snapshots-dir",
+            str(snaps_dir),
+            "--output-json",
+            str(run_json),
+            "--mode",
+            mode,
+            "--start-balance",
+            str(balance),
+            "--min-run-id",
+            str(DEFAULT_MIN_RUN_ID),
+        ]
+        if titles_json is not None:
+            cmd.extend(["--titles-json", str(titles_json)])
+        subprocess.check_call(cmd, env=clean_env)
+    return json.loads(run_json.read_text(encoding="utf-8"))
+
+
+def _build_matrix_report(
+    *,
+    raw_runs: dict[str, dict[str, Any]],
+    synthetic_test: bool,
+    data_commit: str,
+    tree_hash: str,
+    files_count: int,
+    sha_manifest: str,
+    sha_concat: str,
+    head_sha: str,
+    tag_name: str,
+    python_version: str,
+) -> dict[str, Any]:
+    """Build the matrix report dict from the 8 run results (shared by full and aggregate modes)."""
+    runs_by_balance: dict[str, dict[str, dict[str, Any]]] = {}
+    for run_key, (mode, balance) in CELLS.items():
+        runs_by_balance.setdefault(str(int(balance)), {})[mode] = raw_runs[run_key]
 
     calendar_sha256_by_mode = {
         mode: raw_runs[f"{mode}_{int(BALANCES[0])}"]["calendar_sha256"]
@@ -276,11 +344,11 @@ def execute_matrix(
         for run_key in sorted(raw_runs.keys())
     }
 
-    report: dict[str, Any] = {
+    return {
         "synthetic_test": synthetic_test,
         "data_commit": data_commit,
-        "tree_hash": expect_tree_hash,
-        "files_count": expect_files,
+        "tree_hash": tree_hash,
+        "files_count": files_count,
         "sha256_manifest": sha_manifest,
         "sha256_concat": sha_concat,
         "matches_expected_sha256": (
@@ -288,7 +356,7 @@ def execute_matrix(
         ),
         "code_head": head_sha,
         "code_tag": tag_name,
-        "python_version": platform.python_version(),
+        "python_version": python_version,
         "tz": "Europe/Bucharest",
         "decisions": {"D9": "A", "D10": "A"},
         "spec_refs": [
@@ -302,16 +370,182 @@ def execute_matrix(
         "runs": reports_by_run,
     }
 
+
+def _write_report(out_dir: Path, report: dict[str, Any], synthetic_test: bool) -> None:
     with open(out_dir / "report.json", "x", encoding="utf-8") as f_json:
         f_json.write(json.dumps(report, sort_keys=True, indent=2))
     with open(out_dir / "report.md", "x", encoding="utf-8") as f_md:
         f_md.write(_render_matrix_markdown(report, synthetic_test=synthetic_test))
 
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def execute_cell(
+    *,
+    cell: str,
+    repo_root: Path,
+    data_commit: str,
+    expect_tree_hash: str,
+    expect_files: int,
+    out_dir: Path,
+    i_understand: bool,
+    synthetic_test: bool = False,
+    titles_json: Path | None = None,
+) -> dict[str, Any]:
+    """Run ONE matrix cell with the same gates; write runs/<cell>.json and runs/<cell>.manifest.json."""
+    if cell not in CELLS:
+        raise GateError(f"Gate (cell) failed: unknown cell {cell!r}; expected one of {sorted(CELLS)}")
+    mode, balance = CELLS[cell]
+    head_sha, tag_name, sorted_paths = _run_preflight_gates(
+        repo_root=repo_root,
+        data_commit=data_commit,
+        expect_tree_hash=expect_tree_hash,
+        expect_files=expect_files,
+        out_dir=out_dir,
+        i_understand=i_understand,
+        synthetic_test=synthetic_test,
+    )
+    out_dir.mkdir(parents=True, exist_ok=False)
+    runs_dir = out_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=False)
+
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="bt4_cell_snaps_") as snap_tmp:
+        snaps_dir = Path(snap_tmp)
+        sha_manifest, sha_concat = _extract_and_hash_snapshots(
+            repo_root=repo_root,
+            data_commit=data_commit,
+            sorted_paths=sorted_paths,
+            dest_dir=snaps_dir,
+        )
+        _run_cell(
+            run_key=cell,
+            mode=mode,
+            balance=balance,
+            snaps_dir=snaps_dir,
+            runs_dir=runs_dir,
+            titles_json=titles_json,
+        )
+    elapsed = time.monotonic() - t0
+
+    manifest: dict[str, Any] = {
+        "cell": cell,
+        "mode": mode,
+        "start_balance": balance,
+        "json_file": f"{cell}.json",
+        "json_sha256": _sha256_file(runs_dir / f"{cell}.json"),
+        "data_commit": data_commit,
+        "tree_hash": expect_tree_hash,
+        "files_count": expect_files,
+        "sha256_manifest": sha_manifest,
+        "sha256_concat": sha_concat,
+        "code_head": head_sha,
+        "code_tag": tag_name,
+        "synthetic_test": synthetic_test,
+        "python_version": platform.python_version(),
+        "python_build": " ".join(platform.python_build()),
+        "python_compiler": platform.python_compiler(),
+        "platform": platform.platform(),
+        "sqlite_version": sqlite3.sqlite_version,
+        "elapsed_s": round(elapsed, 1),
+    }
+    with open(runs_dir / f"{cell}.manifest.json", "x", encoding="utf-8") as f_m:
+        f_m.write(json.dumps(manifest, sort_keys=True, indent=2))
+    return manifest
+
+
+def aggregate_cells(
+    *,
+    from_dir: Path,
+    repo_root: Path,
+    data_commit: str,
+    expect_tree_hash: str,
+    expect_files: int,
+    out_dir: Path,
+    i_understand: bool,
+    synthetic_test: bool = False,
+) -> dict[str, Any]:
+    """Build the matrix report from 8 cell outputs (any layout under from_dir) after verification.
+
+    Checks: the same gates as a full run; exactly one manifest per cell (all 8); sha256 of every
+    cell JSON equals its manifest; identity fields (data, code, tag, Python version, synthetic
+    flag) are equal across cells and match the arguments and the local HEAD.
+    """
+    head_sha, tag_name, _ = _run_preflight_gates(
+        repo_root=repo_root,
+        data_commit=data_commit,
+        expect_tree_hash=expect_tree_hash,
+        expect_files=expect_files,
+        out_dir=out_dir,
+        i_understand=i_understand,
+        synthetic_test=synthetic_test,
+    )
+    manifests: dict[str, dict[str, Any]] = {}
+    json_paths: dict[str, Path] = {}
+    for mpath in sorted(from_dir.rglob("*.manifest.json")):
+        man = json.loads(mpath.read_text(encoding="utf-8"))
+        cell = man.get("cell")
+        if cell not in CELLS:
+            raise GateError(f"Gate (aggregate) failed: unknown cell in {mpath.name}")
+        if cell in manifests:
+            raise GateError(f"Gate (aggregate) failed: duplicate manifest for cell {cell}")
+        jpath = mpath.parent / f"{cell}.json"
+        if not jpath.is_file():
+            raise GateError(f"Gate (aggregate) failed: missing {cell}.json next to its manifest")
+        if _sha256_file(jpath) != man.get("json_sha256"):
+            raise GateError(f"Gate (aggregate) failed: sha256 mismatch for {cell}.json")
+        manifests[cell] = man
+        json_paths[cell] = jpath
+    missing = sorted(set(CELLS) - set(manifests))
+    if missing:
+        raise GateError(f"Gate (aggregate) failed: missing cells {missing}")
+
+    expected = {
+        "data_commit": data_commit,
+        "tree_hash": expect_tree_hash,
+        "files_count": expect_files,
+        "code_head": head_sha,
+        "code_tag": tag_name,
+        "synthetic_test": synthetic_test,
+    }
+    first = manifests[next(iter(CELLS))]
+    for cell, man in manifests.items():
+        for key in MANIFEST_IDENTITY_KEYS:
+            if man.get(key) != first.get(key):
+                raise GateError(f"Gate (aggregate) failed: {key} differs between cells ({cell})")
+        for key, val in expected.items():
+            if man.get(key) != val:
+                raise GateError(f"Gate (aggregate) failed: {key} of {cell} != expected")
+
+    raw_runs = {
+        cell: json.loads(json_paths[cell].read_text(encoding="utf-8")) for cell in CELLS
+    }
+    report = _build_matrix_report(
+        raw_runs=raw_runs,
+        synthetic_test=synthetic_test,
+        data_commit=data_commit,
+        tree_hash=expect_tree_hash,
+        files_count=expect_files,
+        sha_manifest=first["sha256_manifest"],
+        sha_concat=first["sha256_concat"],
+        head_sha=head_sha,
+        tag_name=tag_name,
+        python_version=first["python_version"],
+    )
+    out_dir.mkdir(parents=True, exist_ok=False)
+    _write_report(out_dir, report, synthetic_test)
+    with open(out_dir / "cells_manifest.json", "x", encoding="utf-8") as f_c:
+        f_c.write(json.dumps([manifests[c] for c in CELLS], sort_keys=True, indent=2))
     return report
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run backtest v2 4x2 matrix")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--cell", choices=sorted(CELLS), default=None)
+    group.add_argument("--aggregate-from", type=Path, default=None)
     parser.add_argument("--data-commit", required=True)
     parser.add_argument("--expect-tree-hash", required=True)
     parser.add_argument("--expect-files", type=int, required=True)
@@ -323,17 +557,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root or Path(__file__).resolve().parent.parent
+    common = {
+        "repo_root": repo_root,
+        "data_commit": args.data_commit,
+        "expect_tree_hash": args.expect_tree_hash,
+        "expect_files": args.expect_files,
+        "out_dir": args.out_dir,
+        "i_understand": args.i_understand_single_run,
+        "synthetic_test": args.synthetic_test,
+    }
     try:
-        execute_matrix(
-            repo_root=repo_root,
-            data_commit=args.data_commit,
-            expect_tree_hash=args.expect_tree_hash,
-            expect_files=args.expect_files,
-            out_dir=args.out_dir,
-            i_understand=args.i_understand_single_run,
-            synthetic_test=args.synthetic_test,
-            titles_json=args.titles_json,
-        )
+        if args.cell is not None:
+            execute_cell(cell=args.cell, titles_json=args.titles_json, **common)
+        elif args.aggregate_from is not None:
+            aggregate_cells(from_dir=args.aggregate_from, **common)
+        else:
+            execute_matrix(titles_json=args.titles_json, **common)
     except GateError as exc:
         sys.stderr.write(f"{exc}\n")
         return 2

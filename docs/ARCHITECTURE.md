@@ -222,7 +222,7 @@ src/
 ├── cot_audit/                     # Chain-of-thought audit
 └── integration/                   # Agent facade (unified interface)
 
-backtest/                          # Offline backtest v2 harness (no network, 9 files)
+backtest/                          # Offline backtest v2 harness (no network, 10 files)
 ├── __init__.py
 ├── fake_client.py                 # Strict offline DMarket client + _FeesMixin
 ├── snapshots.py                   # snap_*/ticks_* csv.gz loader, episodes, git dataset id
@@ -230,7 +230,8 @@ backtest/                          # Offline backtest v2 harness (no network, 9 
 ├── history_index.py               # O6: in-memory price_history index (result-preserving)
 ├── run_one.py                     # Isolated single-run CLI (python -I -B)
 ├── metrics.py                     # P&L grid, cluster bootstrap, mode deltas, Markdown
-├── run_matrix.py                  # 4x2 matrix runner with pre-flight gates
+├── run_matrix.py                  # 4x2 matrix runner with pre-flight gates; --cell / --aggregate-from
+├── requirements-bt.lock           # P4: exact dependency versions for backtest runs (Deck freeze)
 └── bench.py                       # Manual synthetic benchmark (300 titles x 120 ticks)
 ```
 
@@ -378,7 +379,8 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 | `backtest/history_index.py` | O6: копия `price_history` в памяти процесса бэктеста; `get_recent_prices` с семантикой SQL (`recorded_at > cutoff`, `ORDER BY recorded_at DESC`, равные метки — в порядке вставки), запись по-прежнему в SQLite |
 | `backtest/run_one.py` | Изолированный запуск одного прогона (`python -I -B`) |
 | `backtest/metrics.py` | Сетка P&L (`FEE_GRID = (0.02, 0.05, 0.07, 0.10)` × `bid`/`ask`), закрытые и открытые позиции отдельно, линейные перцентили (`method="linear"`), cluster bootstrap по `title` (`BOOTSTRAP_B = 10000`, `BOOTSTRAP_SEED = 20261205`), дельты режимов, детерминированный Markdown |
-| `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе |
+| `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе; режимы `--cell` и `--aggregate-from` (P4) |
+| `backtest/requirements-bt.lock` | Точные версии зависимостей для прогонов бэктеста (P4): `uv pip freeze` venv Deck, 210 пакетов; ограничения для `-r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock` |
 | `backtest/bench.py` | Ручной синтетический бенчмарк (300 titles × 120 ticks: 60 warmup + 60 trading), запускающий `backtest/run_one.py` в изолированных подпроцессах |
 
 ### Изоляция процесса (`backtest/run_one.py`)
@@ -400,23 +402,32 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - Сознательные расхождения с Deck: `TRADE_LOCK_HOURS=168` (D6), 300 названий (D10). Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
 - **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
 
-### Ворота `run_matrix` (`backtest/run_matrix.py:53-104`)
+### Ворота `run_matrix` (`backtest/run_matrix.py:77-128`)
 
 Перед чтением содержимого снимков `_run_preflight_gates` проверяет:
-1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:67-68`).
-2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:70-71`).
-3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:77-82`).
-4. `HEAD == tag bt-v1` (`REQUIRED_TAG = "bt-v1"`, `run_matrix.py:24,84-91`).
-5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:93-97`).
-6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:99-102`).
+1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:91-92`).
+2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:94-95`).
+3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:100-107`).
+4. `HEAD == tag bt-v2` (`REQUIRED_TAG = "bt-v2"`, `run_matrix.py:34,108-115`).
+5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:118-121`).
+6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:123-126`).
+
+- **Ранее:** `REQUIRED_TAG = "bt-v1"` → стало `"bt-v2"` 2026-12-08 (запись `CHANGELOG.md` «Backtest: matrix cells and aggregation for GitHub Actions (P4)»). **Причина:** официальный прогон матрицы идёт на коде с O5 v2 + O6 + P4 (тег `bt-v1` = `e5499f3f`, до O6); план `research/dmarket-bt-github-speedup-plan-2026-12-07.md`.
+
+### Ячейки и сборка отчёта (P4)
+
+- `--cell NAME` (`execute_cell`, `run_matrix.py:385`): те же ворота, один прогон ячейки из `CELLS` (`M0_43` … `M1-S0_1000`, `run_matrix.py:35`) → `runs/NAME.json` и `runs/NAME.manifest.json` (sha256 JSON, `data_commit`, `tree_hash`, `files_count`, sha256 датасета, `code_head`, `code_tag`, `synthetic_test`, версия/сборка Python, платформа, версия SQLite, `elapsed_s`).
+- `--aggregate-from DIR` (`aggregate_cells`, `run_matrix.py:459`): те же ворота; ищет `*.manifest.json` в любой вложенности; требует ровно 8 ячеек без дублей, sha256 каждого JSON = манифест, поля `MANIFEST_IDENTITY_KEYS` (`run_matrix.py:38`) одинаковы во всех ячейках и совпадают с аргументами и локальным `HEAD`; пишет `report.json`, `report.md`, `cells_manifest.json`.
+- Отчёт собирает одна функция `_build_matrix_report` (`run_matrix.py:312`) для обоих путей; `python_version` в сводном отчёте берётся из манифестов. Тест: сводный отчёт из 8 ячеек байт-в-байт равен отчёту последовательной матрицы.
+- `--cell` и `--aggregate-from` взаимоисключающие; без них — прежний последовательный прогон всех 8 ячеек.
 
 ### Синтетический режим
 
-Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v1` (`run_matrix.py:76`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:142-143`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:22,64-65`).
+Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v2` (`run_matrix.py:98-100`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:167`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:32,88-89`).
 
 ### Тесты
 
-- `tests/backtest/` — 6 файлов, 50 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`, `test_history_index.py`).
+- `tests/backtest/` — 7 файлов, 57 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`, `test_history_index.py`, `test_bt_lock.py`).
 
 ---
 

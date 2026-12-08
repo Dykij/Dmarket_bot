@@ -88,7 +88,7 @@ def _init_synthetic_repo(tmp_path: Path, *, with_tag: bool = True) -> tuple[Path
     _git(repo, "add", "snapshots")
     _git(repo, "commit", "-m", "synthetic snapshots")
     if with_tag:
-        _git(repo, "tag", "bt-v1")
+        _git(repo, "tag", "bt-v2")
 
     commit = _git(repo, "rev-parse", "HEAD")
     tree_hash = _git(repo, "rev-parse", "HEAD:snapshots")
@@ -100,11 +100,11 @@ def test_unit_gates_c_and_d() -> None:
     with pytest.raises(GateError, match="clean"):
         check_clean_working_tree(" M backtest/run_matrix.py\n")
 
-    check_head_matches_tag("abc123", "abc123", "bt-v1")
-    with pytest.raises(GateError, match="bt-v1"):
-        check_head_matches_tag("abc123", None, "bt-v1")
-    with pytest.raises(GateError, match="bt-v1"):
-        check_head_matches_tag("abc123", "def456", "bt-v1")
+    check_head_matches_tag("abc123", "abc123", "bt-v2")
+    with pytest.raises(GateError, match="bt-v2"):
+        check_head_matches_tag("abc123", None, "bt-v2")
+    with pytest.raises(GateError, match="bt-v2"):
+        check_head_matches_tag("abc123", "def456", "bt-v2")
 
 
 def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
@@ -199,9 +199,9 @@ def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
         )
     (repo / "dirty.txt").unlink()
 
-    # Gate (d): missing tag bt-v1 (checked when synthetic_test=False)
-    _git(repo, "tag", "-d", "bt-v1")
-    with pytest.raises(GateError, match="bt-v1"):
+    # Gate (d): missing tag bt-v2 (checked when synthetic_test=False)
+    _git(repo, "tag", "-d", "bt-v2")
+    with pytest.raises(GateError, match="bt-v2"):
         execute_matrix(
             repo_root=repo,
             data_commit=commit,
@@ -266,3 +266,128 @@ def test_synthetic_matrix_end_to_end_and_determinism(tmp_path: Path) -> None:
     assert run_m0["default_tracked_titles_count"] == 40
     assert run_m0["default_tracked_titles_intersection"] >= 0
     assert str(tmp_path) not in json1_bytes.decode("utf-8")
+
+
+# --- O6/P4 (2026-12-08): --cell and --aggregate-from -------------------------------------------
+
+@pytest.fixture(scope="module")
+def _cells_and_full(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path | str | int]:
+    """One synthetic repo; the full matrix once and the 8 cells separately (as GitHub jobs would)."""
+    from backtest.run_matrix import CELLS, execute_cell
+
+    base = tmp_path_factory.mktemp("cells")
+    repo, commit, tree_hash, expect_files = _init_synthetic_repo(base, with_tag=True)
+    titles_json = base / "titles.json"
+    titles_json.write_text(json.dumps([TITLE_A, TITLE_B]), encoding="utf-8")
+    common = {
+        "repo_root": repo,
+        "data_commit": commit,
+        "expect_tree_hash": tree_hash,
+        "expect_files": expect_files,
+        "i_understand": True,
+        "synthetic_test": True,
+    }
+    execute_matrix(out_dir=base / "full", titles_json=titles_json, **common)
+    cells_dir = base / "cells"
+    cells_dir.mkdir()
+    for cell in CELLS:
+        execute_cell(cell=cell, out_dir=cells_dir / f"artifact-{cell}", titles_json=titles_json, **common)
+    return {"base": base, "repo": repo, "commit": commit, "tree_hash": tree_hash,
+            "expect_files": expect_files, "full": base / "full", "cells": cells_dir}
+
+
+def _aggregate(ctx: dict, from_dir: Path, out_name: str) -> None:
+    from backtest.run_matrix import aggregate_cells
+
+    aggregate_cells(
+        from_dir=from_dir,
+        repo_root=ctx["repo"],
+        data_commit=ctx["commit"],
+        expect_tree_hash=ctx["tree_hash"],
+        expect_files=ctx["expect_files"],
+        out_dir=ctx["base"] / out_name,
+        i_understand=True,
+        synthetic_test=True,
+    )
+
+
+def test_aggregate_of_cells_equals_full_matrix(_cells_and_full: dict) -> None:
+    """Отчёт, собранный из 8 отдельных ячеек, байт-в-байт равен отчёту последовательной матрицы."""
+    import hashlib
+
+    ctx = _cells_and_full
+    _aggregate(ctx, ctx["cells"], "agg_ok")
+    agg = ctx["base"] / "agg_ok"
+    assert (agg / "report.json").read_bytes() == (ctx["full"] / "report.json").read_bytes()
+    assert (agg / "report.md").read_bytes() == (ctx["full"] / "report.md").read_bytes()
+    cells = json.loads((agg / "cells_manifest.json").read_text(encoding="utf-8"))
+    assert [c["cell"] for c in cells] == ["M0_43", "M0_1000", "M1_43", "M1_1000",
+                                          "M1-E3_43", "M1-E3_1000", "M1-S0_43", "M1-S0_1000"]
+    for man in cells:
+        jpath = ctx["cells"] / f"artifact-{man['cell']}" / "runs" / man["json_file"]
+        assert man["json_sha256"] == hashlib.sha256(jpath.read_bytes()).hexdigest()
+        assert man["code_tag"] == "SYNTHETIC" and man["synthetic_test"] is True
+        assert man["elapsed_s"] >= 0 and man["sqlite_version"] and man["python_version"]
+
+
+def _copy_cells(ctx: dict, name: str) -> Path:
+    import shutil
+
+    dst = ctx["base"] / name
+    shutil.copytree(ctx["cells"], dst)
+    return dst
+
+
+def test_aggregate_rejects_tampered_json(_cells_and_full: dict) -> None:
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_tamper")
+    jpath = bad / "artifact-M1_43" / "runs" / "M1_43.json"
+    jpath.write_bytes(jpath.read_bytes() + b" ")
+    with pytest.raises(GateError, match="sha256 mismatch for M1_43.json"):
+        _aggregate(ctx, bad, "agg_tamper")
+
+
+def test_aggregate_rejects_missing_cell(_cells_and_full: dict) -> None:
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_missing")
+    (bad / "artifact-M1-S0_1000" / "runs" / "M1-S0_1000.manifest.json").unlink()
+    with pytest.raises(GateError, match="missing cells"):
+        _aggregate(ctx, bad, "agg_missing")
+
+
+def test_aggregate_rejects_duplicate_cell(_cells_and_full: dict) -> None:
+    import shutil
+
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_dup")
+    shutil.copytree(bad / "artifact-M0_43", bad / "artifact-M0_43-copy")
+    with pytest.raises(GateError, match="duplicate manifest"):
+        _aggregate(ctx, bad, "agg_dup")
+
+
+def test_aggregate_rejects_identity_mismatch(_cells_and_full: dict) -> None:
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_identity")
+    mpath = bad / "artifact-M0_1000" / "runs" / "M0_1000.manifest.json"
+    man = json.loads(mpath.read_text(encoding="utf-8"))
+    man["python_version"] = "0.0.0"
+    mpath.write_text(json.dumps(man), encoding="utf-8")
+    with pytest.raises(GateError, match="python_version differs between cells"):
+        _aggregate(ctx, bad, "agg_identity")
+
+
+def test_cell_unknown_name_and_cli_exclusive(tmp_path: Path) -> None:
+    from backtest.run_matrix import execute_cell, main
+
+    with pytest.raises(GateError, match="unknown cell"):
+        execute_cell(
+            cell="M9_43", repo_root=REPO_ROOT, data_commit="x", expect_tree_hash="y",
+            expect_files=1, out_dir=tmp_path / "o", i_understand=True, synthetic_test=True,
+        )
+    with pytest.raises(SystemExit) as exc:
+        main([
+            "--cell", "M0_43", "--aggregate-from", str(tmp_path), "--data-commit", "x",
+            "--expect-tree-hash", "y", "--expect-files", "1", "--out-dir", str(tmp_path / "o2"),
+        ])
+    assert exc.value.code == 2
+    assert not (tmp_path / "o").exists() and not (tmp_path / "o2").exists()
