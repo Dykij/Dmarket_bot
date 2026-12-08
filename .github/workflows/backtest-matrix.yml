@@ -1,0 +1,202 @@
+name: backtest-matrix
+
+# P5 (2026-12-08): backtest v2 matrix on GitHub Actions (plan research/dmarket-bt-github-speedup-plan-2026-12-07.md).
+# Trigger: push of one of three tags only (no workflow_dispatch, no schedule):
+#   bt-v2-synth  -> 8 cells on synthetic data (mechanics: install, encrypt, artifacts, Deck aggregation)
+#   bt-v2-probe  -> real M0_43 + M1_43 under tag bt-v2-probe (platform check vs Deck; never aggregated)
+#   bt-v2        -> official 8 cells (single run rule: re-run only on infrastructure failure, before viewing results)
+# Results and logs are encrypted to the owner's GnuPG public key (backtest/keys/); only hashes,
+# versions and timings are printed. No secrets are used; GITHUB_TOKEN is read-only.
+on:
+  push:
+    tags: ['bt-v2-synth', 'bt-v2-probe', 'bt-v2']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backtest-matrix
+  cancel-in-progress: false
+
+env:
+  PY_VERSION: '3.14.8'
+  DATA_COMMIT: ed8c5f6d512bb9e59d7dba2b1857efcb286ed994
+  DATA_TREE: 2bd628d7c3b5721fe903ea7e63a90838985cc3fe
+  DATA_FILES: '510'
+  GPG_FPR: 2CC1E58EC479DFC26C4055AC72DC5F1B8692F15F
+  PUBKEY: backtest/keys/bt-results-2CC1E58E.pub.asc
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      kind: ${{ steps.p.outputs.kind }}
+      cells: ${{ steps.p.outputs.cells }}
+    steps:
+      - id: p
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          ALL='["M0_43","M0_1000","M1_43","M1_1000","M1-E3_43","M1-E3_1000","M1-S0_43","M1-S0_1000"]'
+          case "$TAG" in
+            bt-v2-synth) KIND=synth; CELLS="$ALL" ;;
+            bt-v2-probe) KIND=probe; CELLS='["M0_43","M1_43"]' ;;
+            bt-v2)       KIND=official; CELLS="$ALL" ;;
+            *) echo "unexpected tag"; exit 1 ;;
+          esac
+          echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+          echo "cells=$CELLS" >> "$GITHUB_OUTPUT"
+          echo "kind=$KIND cells=$CELLS"
+
+  synth-repo:
+    name: synth-repo
+    needs: plan
+    if: needs.plan.outputs.kind == 'synth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PY_VERSION }}
+      - name: Install pinned dependencies (venv outside the workspace)
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -q --disable-pip-version-check \
+            -r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock
+      - name: Build synthetic data repository
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -B -m backtest.synth_repo "$RUNNER_TEMP/synth"
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/synth-repo.tar" synth
+          sha256sum "$RUNNER_TEMP/synth-repo.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synth-repo
+          path: ${{ runner.temp }}/synth-repo.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  cell:
+    name: cell ${{ matrix.cell }}
+    needs: [plan, synth-repo]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.synth-repo.result == 'success' || needs.synth-repo.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.cells) }}
+    env:
+      KIND: ${{ needs.plan.outputs.kind }}
+      CELL: ${{ matrix.cell }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify tag and clean tree
+        run: |
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
+          test -z "$(git status --porcelain)"
+          echo "head=$(git rev-parse HEAD) tag=$TAG"
+      - name: Fetch frozen data commit
+        if: env.KIND != 'synth'
+        run: |
+          git fetch --no-tags --depth=1 origin "$DATA_COMMIT"
+          test "$(git rev-parse "$DATA_COMMIT:snapshots")" = "$DATA_TREE"
+          test "$(git ls-tree -r --name-only "$DATA_COMMIT" -- snapshots | wc -l)" = "$DATA_FILES"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PY_VERSION }}
+      - name: Install pinned dependencies and verify against the lock
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          V="$RUNNER_TEMP/venv/bin/python"
+          "$V" -m pip install -q --disable-pip-version-check \
+            -r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock
+          "$V" -m pip freeze --disable-pip-version-check > "$RUNNER_TEMP/freeze.txt"
+          "$V" -I -B - "$RUNNER_TEMP/freeze.txt" backtest/requirements-bt.lock <<'PYEOF'
+          import re, sys
+          norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()
+          def pins(path):
+              out = {}
+              for line in open(path, encoding="utf-8"):
+                  line = line.strip()
+                  if line and not line.startswith("#"):
+                      name, _, ver = line.partition("==")
+                      out[norm(name)] = ver
+              return out
+          inst, lock = pins(sys.argv[1]), pins(sys.argv[2])
+          bad = sorted(n for n, v in inst.items() if lock.get(n) != v)
+          print(f"installed={len(inst)} not_matching_lock={len(bad)}")
+          sys.exit(1 if bad or not inst else 0)
+          PYEOF
+          "$V" -c "import platform, sqlite3; print('python', platform.python_version(), 'sqlite', sqlite3.sqlite_version)"
+          test -z "$(git status --porcelain)"
+      - name: Fetch synthetic data repository
+        if: env.KIND == 'synth'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: synth-repo
+          path: ${{ runner.temp }}/synth-dl
+      - name: Run cell (output to an encrypted log only)
+        run: |
+          V="$RUNNER_TEMP/venv/bin/python"
+          OUT="$RUNNER_TEMP/out/$CELL"
+          LOG="$RUNNER_TEMP/$CELL.log"
+          DMARKET_DATA_DIR=$(mktemp -d)
+          export DMARKET_DATA_DIR DRY_RUN=true
+          if [ "$KIND" = synth ]; then
+            tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/synth-dl/synth-repo.tar"
+            S="$RUNNER_TEMP/synth"
+            DC=$("$V" -I -c "import json,sys; print(json.load(open(sys.argv[1]))['data_commit'])" "$S/synth.json")
+            TH=$("$V" -I -c "import json,sys; print(json.load(open(sys.argv[1]))['tree_hash'])" "$S/synth.json")
+            set +e
+            "$V" -B -m backtest.run_matrix --cell "$CELL" --synthetic-test --repo-root "$S/syn_repo" \
+              --data-commit "$DC" --expect-tree-hash "$TH" --expect-files 2 --titles-json "$S/titles.json" \
+              --out-dir "$OUT" --i-understand-single-run > "$LOG" 2>&1
+            RC=$?
+          else
+            set +e
+            "$V" -B -m backtest.run_matrix --cell "$CELL" --required-tag "$TAG" \
+              --data-commit "$DATA_COMMIT" --expect-tree-hash "$DATA_TREE" --expect-files "$DATA_FILES" \
+              --out-dir "$OUT" --i-understand-single-run > "$LOG" 2>&1
+            RC=$?
+          fi
+          echo "run_matrix_rc=$RC"
+          if [ "$RC" -ne 0 ]; then
+            grep -E '^(Gate |[A-Za-z]+Error|Traceback)' "$LOG" | head -n 5
+            exit "$RC"
+          fi
+          M="$OUT/runs/$CELL.manifest.json"
+          "$V" -I -c "import json,sys; m=json.load(open(sys.argv[1])); print({k: m[k] for k in ('cell','code_tag','code_head','json_sha256','python_version','sqlite_version','elapsed_s')})" "$M" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Encrypt results and log to the owner's key
+        if: ${{ !cancelled() }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --import "$PUBKEY"
+          test "$(gpg --batch --with-colons --list-keys "$GPG_FPR" | awk -F: '$1=="fpr"{print $10; exit}')" = "$GPG_FPR"
+          UP="$RUNNER_TEMP/up/$CELL"; mkdir -p "$UP"
+          OUT="$RUNNER_TEMP/out/$CELL"
+          for f in "$OUT/runs/$CELL.json" "$RUNNER_TEMP/$CELL.log"; do
+            [ -f "$f" ] || continue
+            gpg --batch --yes --trust-model always --recipient "$GPG_FPR" --output "$UP/$(basename "$f").gpg" --encrypt "$f"
+            rm -f "$f"
+          done
+          [ -f "$OUT/runs/$CELL.manifest.json" ] && cp "$OUT/runs/$CELL.manifest.json" "$UP/"
+          find "$UP" -type f -printf '%s %f\n' | sort -k2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ env.KIND }}-${{ matrix.cell }}
+          path: ${{ runner.temp }}/up/${{ matrix.cell }}
+          if-no-files-found: error
+          retention-days: 7

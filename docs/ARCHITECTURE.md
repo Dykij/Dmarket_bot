@@ -427,6 +427,13 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - `--required-tag` (P4b, только с `--cell`): `bt-v2` (по умолчанию) или `bt-v2-probe` — пробный прогон на GitHub (реальные `M0_43`, `M1_43` до официального). Ворота проверяют `HEAD == <тег>^{commit}`, в манифест пишется `code_tag=<тег>`; сборка принимает только `bt-v2`, поэтому ячейки пробы в официальный отчёт не попадут.
 - **Ранее:** `--cell` требовал только тег `bt-v2` → стало: `--required-tag` 2026-12-08 (запись `CHANGELOG.md` «Backtest: probe tag and synthetic data module for GitHub runs (P4b)»). **Причина:** push тега `bt-v2` запускает официальный прогон, поэтому проба на реальных данных под тегом `bt-v2` невозможна; решение владельца 2026-12-08 («Флаг тега в коде»).
 
+### Прогон матрицы на GitHub Actions (P5)
+
+- Workflow `.github/workflows/backtest-matrix.yml` (2026-12-08, фраза владельца «разрешаю: правка .github/workflows»). Запуск только push тега: `bt-v2-synth` — 8 ячеек на синтетике (`backtest/synth_repo.py`, job `synth-repo` строит один репозиторий данных и передаёт его артефактом), `bt-v2-probe` — реальные `M0_43` и `M1_43` с `--required-tag bt-v2-probe`, `bt-v2` — официальные 8 ячеек. Без `workflow_dispatch` и расписания; `permissions: contents: read`; секретов нет.
+- Ячейка: checkout тега (actions на полных SHA, `persist-credentials: false`) → тег = HEAD, чистое дерево → для реальных данных `git fetch --depth=1` коммита `ed8c5f6d…`, tree `2bd628d7…`, 510 файлов → Python 3.14.8 → venv в `$RUNNER_TEMP` с `-c backtest/requirements-bt.lock` и сверкой `pip freeze` с lock → `run_matrix --cell` (вывод только в лог-файл) → в сводку job только манифест (ячейка, тег, коммит, sha256 JSON, версии, время) → JSON и лог шифруются открытым ключом `backtest/keys/bt-results-2CC1E58E.pub.asc` → артефакт `<вид>-<ячейка>`: `.gpg` + манифест, хранение 7 дней.
+- Сборка отчёта — на Deck: `gh run download`, расшифровка `<ячейка>.json.gpg` → `<ячейка>.json` рядом с манифестом, `run_matrix --aggregate-from` (для синтетики — `--synthetic-test --repo-root <synth>/syn_repo` из артефакта `synth-repo`).
+- Правило «единственный прогон»: официальный — первый прогон по тегу `bt-v2`; Re-run только при сбое инфраструктуры и до просмотра результатов.
+
 ### Синтетический режим
 
 Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v2` (`run_matrix.py:105-107`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:174`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:37,95-96`).
