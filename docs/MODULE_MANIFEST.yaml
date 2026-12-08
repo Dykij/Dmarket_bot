@@ -161,6 +161,7 @@ research:
   - backtest/bench.py
   - backtest/engine.py
   - backtest/fake_client.py
+  - backtest/history_index.py
   - backtest/metrics.py
   - backtest/run_matrix.py
   - backtest/run_one.py

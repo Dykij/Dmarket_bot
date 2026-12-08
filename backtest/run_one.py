@@ -197,6 +197,7 @@ def run_isolated(
             tracked_titles=titles or [],
             mode=mode,
             config_overrides=dict(DECK_PROFILE_2026_12_06),
+            history_index=True,
         )
         sleep_tracker = SleepTracker(
             fast_sleep=not real_sleep,

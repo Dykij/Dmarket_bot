@@ -222,11 +222,12 @@ src/
 ├── cot_audit/                     # Chain-of-thought audit
 └── integration/                   # Agent facade (unified interface)
 
-backtest/                          # Offline backtest v2 harness (no network, 8 files)
+backtest/                          # Offline backtest v2 harness (no network, 9 files)
 ├── __init__.py
 ├── fake_client.py                 # Strict offline DMarket client + _FeesMixin
 ├── snapshots.py                   # snap_*/ticks_* csv.gz loader, episodes, git dataset id
 ├── engine.py                      # Tick loop, exits before run_cycle, equity/DD tracking
+├── history_index.py               # O6: in-memory price_history index (result-preserving)
 ├── run_one.py                     # Isolated single-run CLI (python -I -B)
 ├── metrics.py                     # P&L grid, cluster bootstrap, mode deltas, Markdown
 ├── run_matrix.py                  # 4x2 matrix runner with pre-flight gates
@@ -374,6 +375,7 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 | `backtest/fake_client.py` | Строгий офлайн-клиент `FakeDMarketClient(_FeesMixin)` и `TickQuote`; реальный `_FeesMixin`; `make_request` (`RuntimeError`) и неизвестные атрибуты (`AttributeError`) фиксируются и отклоняются |
 | `backtest/snapshots.py` | Загрузчик `snap_*`/`ticks_*` (`DEFAULT_MIN_RUN_ID = 37779348705`), исключение не-`ok` тиков, эпизоды офферов `"<title>#<n>"` с `createdAt` в начале эпизода, идентификация датасета по git tree hash (`identify_git_dataset`) |
 | `backtest/engine.py` | Тиковый цикл (`clock.set_now`), выходы разблокированных позиций до `run_cycle`, заглушки для sandbox randomness / postprocess / Telegram (`StubNotifier`), учёт cash и mark-to-market equity/drawdown, счётчики capital-velocity skips, soft-halt rejections и drawdown-freeze cycles, fast sleep с защитой от зацикливания |
+| `backtest/history_index.py` | O6: копия `price_history` в памяти процесса бэктеста; `get_recent_prices` с семантикой SQL (`recorded_at > cutoff`, `ORDER BY recorded_at DESC`, равные метки — в порядке вставки), запись по-прежнему в SQLite |
 | `backtest/run_one.py` | Изолированный запуск одного прогона (`python -I -B`) |
 | `backtest/metrics.py` | Сетка P&L (`FEE_GRID = (0.02, 0.05, 0.07, 0.10)` × `bid`/`ask`), закрытые и открытые позиции отдельно, линейные перцентили (`method="linear"`), cluster bootstrap по `title` (`BOOTSTRAP_B = 10000`, `BOOTSTRAP_SEED = 20261205`), дельты режимов, детерминированный Markdown |
 | `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе |
@@ -385,6 +387,11 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - **Блокировка `dotenv`:** `_install_dotenv_guards` (`backtest/run_one.py:34-37`) подменяет `dotenv.load_dotenv` и `dotenv.dotenv_values` до импорта `src.*`.
 - **Временный каталог данных:** `_prepare_isolated_workdir` (`backtest/run_one.py:75-98`) переводит `cwd` и `DMARKET_DATA_DIR` во временный каталог (репозиторный `data/` не затрагивается).
 - **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:101-122`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
+
+### Ускорение: индекс истории цен (O6)
+
+- `BacktestConfig.history_index` (по умолчанию `False`); `backtest/run_one.py` всегда передаёт `history_index=True`. На время прогона `HistoryIndex` (`backtest/history_index.py`) подменяет у экземпляра `price_db` три метода: `record_prices_batch` (запись в SQLite + в копию), `get_recent_prices` (из копии под `_db_lock`), `cleanup_old_prices` (удаление в SQLite + в копии); после прогона подмена снимается. Остальные чтения `price_history` идут в SQLite; `src/` не изменён. В результат пишутся `history_index` и `history_index_ties` (число равных меток времени у одного названия; ожидается 0).
+- **Ранее:** в режимах M1 каждый тик `PumpDetector.check_price` (`src/risk/pump_detector.py:226`) читал `get_recent_prices(title, days=2)` из SQLite для всех 300 названий (`cycle_orchestrator.py:333-337`); профиль P1 (py-spy, 2026-12-07): ≈ 61% времени, ≈ 2.8 с на торговый тик, прогноз прогона M1 ≈ 6.3 ч → заменено 2026-12-08 (запись `CHANGELOG.md` «Backtest: in-memory price_history index (O6)»). **Причина:** лимит 6 ч на job GitHub Actions и оговорка O6 (ускорения только в `backtest/`, только сохраняющие результат). Тесты: `tests/backtest/test_history_index.py` (совпадение с SQL на случайных последовательностях, в т.ч. с равными метками; JSON прогона M1 с индексом и без — одинаков).
 
 ### Профиль конфигурации «как на Deck» (O5 v2)
 
@@ -409,7 +416,7 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 
 ### Тесты
 
-- `tests/backtest/` — 5 файлов, 47 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`).
+- `tests/backtest/` — 6 файлов, 50 тестов (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`, `test_history_index.py`).
 
 ---
 

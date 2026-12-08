@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from backtest.fake_client import FakeDMarketClient, TickQuote
+from backtest.history_index import HistoryIndex
 from backtest.snapshots import is_valid_quote
 import src.config as cfg_mod
 from src.core.event_shield import event_shield
@@ -84,6 +85,7 @@ class BacktestConfig:
     capital_velocity_enabled: bool | None = None
     max_same_item_holdings: int | None = None
     config_overrides: dict[str, Any] = field(default_factory=dict)
+    history_index: bool = False  # O6: in-memory price_history index (result-preserving)
 
 
 # O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
@@ -433,6 +435,10 @@ async def run_backtest(
     max_drawdown = 0.0
     final_equity = bt_cfg.start_balance_usd
 
+    history_index = HistoryIndex(price_db) if bt_cfg.history_index else None
+    if history_index is not None:
+        history_index.install()
+
     try:
         for tick_ts, quotes in timeline:
             if sleep_tracker is not None:
@@ -555,6 +561,8 @@ async def run_backtest(
                     "no_valid_tick": True,
                 })
     finally:
+        if history_index is not None:
+            history_index.uninstall()
         sniping_logger.removeHandler(vel_handler)
         dyn_risk_logger.removeHandler(soft_halt_handler)
         clock.clear()
@@ -611,6 +619,8 @@ async def run_backtest(
         "scenario_modifier": scenario_engine.get_price_modifier(),
         "applied_config": applied_config,
         "config_overrides": dict(sorted(bt_cfg.config_overrides.items())),
+        "history_index": bool(bt_cfg.history_index),
+        "history_index_ties": history_index.ties if history_index is not None else 0,
         "applied_titles": applied_titles,
         "title_inversion_share": title_inversion_share,
         "title_tick_count": title_tick_count,
