@@ -166,6 +166,7 @@ research:
   - backtest/run_matrix.py
   - backtest/run_one.py
   - backtest/snapshots.py
+  - backtest/synth_repo.py
   - src/analysis/algo_pack/hawkes.py
   - src/analysis/algo_pack/hmm_regime.py
   - src/analysis/algo_pack/info_theory.py

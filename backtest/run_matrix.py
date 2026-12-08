@@ -6,6 +6,11 @@ Modes (O6, 2026-12-08):
   (sha256 of the JSON, data/code identity, Python/platform, elapsed) — for GitHub Actions;
 - ``--aggregate-from DIR``: report from 8 cell outputs after verifying sha256 and identity;
   the report is byte-identical to the full-matrix report for the same inputs.
+
+``--required-tag`` (P4b, 2026-12-08, only with ``--cell``): ``bt-v2`` (default) or
+``bt-v2-probe`` for the GitHub probe run (real ``M0_43``/``M1_43`` before the official
+run). The manifest records the tag; aggregation accepts only ``bt-v2``, so probe cells
+cannot enter the official report.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ BALANCES: tuple[float, ...] = (43.0, 1000.0)
 FROZEN_REAL_DATA_COMMIT = "ed8c5f6d512bb9e59d7dba2b1857efcb286ed994"
 EXPECTED_DATASET_SHA256 = "2207734d8e778af76761dd84c91e310cd4e11a2bda066db162d54fc7d536fccd"
 REQUIRED_TAG = "bt-v2"
+CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v2-probe")
 CELLS: dict[str, tuple[str, float]] = {
     f"{mode}_{int(balance)}": (mode, balance) for mode in MODES for balance in BALANCES
 }
@@ -83,6 +89,7 @@ def _run_preflight_gates(
     out_dir: Path,
     i_understand: bool,
     synthetic_test: bool,
+    required_tag: str = REQUIRED_TAG,
 ) -> tuple[str, str, list[str]]:
     """Run gates (p.3) and (a)-(f) BEFORE reading any snapshot contents."""
     if synthetic_test and data_commit == FROZEN_REAL_DATA_COMMIT:
@@ -95,7 +102,7 @@ def _run_preflight_gates(
         raise GateError(f"Gate (b) failed: --out-dir already exists ({out_dir.name})")
 
     head_sha = _git_output(repo_root, ["rev-parse", "HEAD"])
-    tag_name = "SYNTHETIC" if synthetic_test else REQUIRED_TAG
+    tag_name = "SYNTHETIC" if synthetic_test else required_tag
 
     if not synthetic_test:
         status_out = subprocess.check_output(
@@ -106,13 +113,13 @@ def _run_preflight_gates(
         check_clean_working_tree(status_out)
 
         tag_proc = subprocess.run(
-            ["/usr/bin/git", "rev-parse", f"{REQUIRED_TAG}^{{commit}}"],
+            ["/usr/bin/git", "rev-parse", f"{required_tag}^{{commit}}"],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
         )
         tag_sha = tag_proc.stdout.strip() if tag_proc.returncode == 0 else None
-        check_head_matches_tag(head_sha, tag_sha, REQUIRED_TAG)
+        check_head_matches_tag(head_sha, tag_sha, required_tag)
 
     identity = identify_git_dataset(commit=data_commit, subdir="snapshots", repo_root=repo_root)
     if identity.tree_hash != expect_tree_hash:
@@ -393,8 +400,11 @@ def execute_cell(
     i_understand: bool,
     synthetic_test: bool = False,
     titles_json: Path | None = None,
+    required_tag: str = REQUIRED_TAG,
 ) -> dict[str, Any]:
     """Run ONE matrix cell with the same gates; write runs/<cell>.json and runs/<cell>.manifest.json."""
+    if required_tag not in CELL_TAGS:
+        raise GateError(f"Gate (tag) failed: --required-tag must be one of {list(CELL_TAGS)}")
     if cell not in CELLS:
         raise GateError(f"Gate (cell) failed: unknown cell {cell!r}; expected one of {sorted(CELLS)}")
     mode, balance = CELLS[cell]
@@ -406,6 +416,7 @@ def execute_cell(
         out_dir=out_dir,
         i_understand=i_understand,
         synthetic_test=synthetic_test,
+        required_tag=required_tag,
     )
     out_dir.mkdir(parents=True, exist_ok=False)
     runs_dir = out_dir / "runs"
@@ -546,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cell", choices=sorted(CELLS), default=None)
     group.add_argument("--aggregate-from", type=Path, default=None)
+    parser.add_argument("--required-tag", choices=CELL_TAGS, default=REQUIRED_TAG)
     parser.add_argument("--data-commit", required=True)
     parser.add_argument("--expect-tree-hash", required=True)
     parser.add_argument("--expect-files", type=int, required=True)
@@ -567,8 +579,12 @@ def main(argv: list[str] | None = None) -> int:
         "synthetic_test": args.synthetic_test,
     }
     try:
+        if args.required_tag != REQUIRED_TAG and args.cell is None:
+            raise GateError("Gate (tag) failed: --required-tag other than bt-v2 is only allowed with --cell")
         if args.cell is not None:
-            execute_cell(cell=args.cell, titles_json=args.titles_json, **common)
+            execute_cell(
+                cell=args.cell, titles_json=args.titles_json, required_tag=args.required_tag, **common
+            )
         elif args.aggregate_from is not None:
             aggregate_cells(from_dir=args.aggregate_from, **common)
         else:

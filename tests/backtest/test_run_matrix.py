@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import csv
-import gzip
-import io
 import json
 import subprocess
 import sys
@@ -19,80 +16,11 @@ from backtest.run_matrix import (
     check_head_matches_tag,
     execute_matrix,
 )
-from backtest.snapshots import DEFAULT_MIN_RUN_ID, DEFAULT_WINDOW_START_TS
+from backtest.synth_repo import TITLE_A, TITLE_B
+from backtest.synth_repo import git as _git
+from backtest.synth_repo import init_synthetic_repo as _init_synthetic_repo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-TITLE_A = "AK-47 | Redline (Field-Tested)"
-TITLE_B = "AWP | Asiimov (Field-Tested)"
-
-
-def _git(cwd: Path, *args: str) -> str:
-    proc = subprocess.run(
-        ["/usr/bin/git", *args],
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return proc.stdout.strip()
-
-
-def _make_synthetic_gz_pair() -> tuple[bytes, bytes]:
-    t0 = DEFAULT_WINDOW_START_TS
-    warmup_end = t0 + 1800  # 6 warmup ticks (0..5)
-    t_buy = warmup_end + 300
-    t_exit = t_buy + 168 * 3600
-
-    ticks_buf = io.StringIO()
-    tw = csv.writer(ticks_buf)
-    tw.writerow(["tick_ts", "status"])
-
-    snap_buf = io.StringIO()
-    sw = csv.writer(snap_buf)
-    sw.writerow(["tick_ts", "name", "best_ask", "best_bid", "ask_count", "bid_count"])
-
-    for i in range(6):
-        ts = t0 + i * 300
-        tw.writerow([ts, "ok"])
-        sw.writerow([ts, TITLE_A, "6.00", "5.50", 5, 5])
-        sw.writerow([ts, TITLE_B, "12.00", "11.00", 5, 5])
-
-    # Trading tick with inverted ask < bid so bot buys
-    tw.writerow([t_buy, "ok"])
-    sw.writerow([t_buy, TITLE_A, "5.00", "7.00", 5, 5])
-    sw.writerow([t_buy, TITLE_B, "12.00", "11.00", 5, 5])
-
-    # Exit tick 168h later (valid ask >= bid)
-    tw.writerow([t_exit, "ok"])
-    sw.writerow([t_exit, TITLE_A, "7.50", "7.00", 5, 5])
-    sw.writerow([t_exit, TITLE_B, "12.50", "11.50", 5, 5])
-
-    return (
-        gzip.compress(snap_buf.getvalue().encode("utf-8")),
-        gzip.compress(ticks_buf.getvalue().encode("utf-8")),
-    )
-
-
-def _init_synthetic_repo(tmp_path: Path, *, with_tag: bool = True) -> tuple[Path, str, str, int]:
-    repo = tmp_path / "syn_repo"
-    snap_dir = repo / "snapshots" / "batch1"
-    snap_dir.mkdir(parents=True)
-    _git(repo, "init")
-    _git(repo, "config", "user.name", "Test")
-    _git(repo, "config", "user.email", "test@example.com")
-
-    snap_gz, ticks_gz = _make_synthetic_gz_pair()
-    (snap_dir / f"snap_run{DEFAULT_MIN_RUN_ID}-a1.csv.gz").write_bytes(snap_gz)
-    (snap_dir / f"ticks_run{DEFAULT_MIN_RUN_ID}-a1.csv.gz").write_bytes(ticks_gz)
-
-    _git(repo, "add", "snapshots")
-    _git(repo, "commit", "-m", "synthetic snapshots")
-    if with_tag:
-        _git(repo, "tag", "bt-v2")
-
-    commit = _git(repo, "rev-parse", "HEAD")
-    tree_hash = _git(repo, "rev-parse", "HEAD:snapshots")
-    return repo, commit, tree_hash, 2
 
 
 def test_unit_gates_c_and_d() -> None:
@@ -391,3 +319,64 @@ def test_cell_unknown_name_and_cli_exclusive(tmp_path: Path) -> None:
         ])
     assert exc.value.code == 2
     assert not (tmp_path / "o").exists() and not (tmp_path / "o2").exists()
+
+
+# --- P4b (2026-12-08): --required-tag for the GitHub probe run; backtest/synth_repo CLI ---------
+
+def test_probe_tag_gate_and_manifest(tmp_path: Path) -> None:
+    """bt-v2-probe: ворота требуют именно этот тег на HEAD; в манифест пишется code_tag=bt-v2-probe."""
+    from backtest.run_matrix import execute_cell
+
+    repo, commit, tree_hash, expect_files = _init_synthetic_repo(tmp_path, with_tag=True)
+    titles_json = tmp_path / "titles.json"
+    titles_json.write_text(json.dumps([TITLE_A, TITLE_B]), encoding="utf-8")
+    common = {
+        "cell": "M0_43", "repo_root": repo, "data_commit": commit, "expect_tree_hash": tree_hash,
+        "expect_files": expect_files, "i_understand": True, "synthetic_test": False,
+        "titles_json": titles_json,
+    }
+    with pytest.raises(GateError, match="bt-v2-probe"):
+        execute_cell(out_dir=tmp_path / "o1", required_tag="bt-v2-probe", **common)
+    assert not (tmp_path / "o1").exists()
+    with pytest.raises(GateError, match="required-tag must be one of"):
+        execute_cell(out_dir=tmp_path / "o2", required_tag="bt-v3", **common)
+    _git(repo, "tag", "bt-v2-probe")
+    man = execute_cell(out_dir=tmp_path / "o3", required_tag="bt-v2-probe", **common)
+    assert man["code_tag"] == "bt-v2-probe" and man["synthetic_test"] is False
+    assert man["code_head"] == commit
+
+
+def test_aggregate_rejects_probe_cells(_cells_and_full: dict) -> None:
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_probe")
+    for mpath in bad.rglob("*.manifest.json"):
+        man = json.loads(mpath.read_text(encoding="utf-8"))
+        man["code_tag"] = "bt-v2-probe"
+        mpath.write_text(json.dumps(man), encoding="utf-8")
+    with pytest.raises(GateError, match=r"code_tag of M\S+ != expected"):
+        _aggregate(ctx, bad, "agg_probe")
+
+
+def test_required_tag_cli_only_with_cell(tmp_path: Path) -> None:
+    from backtest.run_matrix import main
+
+    rc = main([
+        "--required-tag", "bt-v2-probe", "--data-commit", "x", "--expect-tree-hash", "y",
+        "--expect-files", "1", "--out-dir", str(tmp_path / "o"), "--i-understand-single-run",
+    ])
+    assert rc == 2 and not (tmp_path / "o").exists()
+
+
+def test_synth_repo_cli(tmp_path: Path) -> None:
+    from backtest.synth_repo import main
+
+    out = tmp_path / "synth"
+    assert main([str(out)]) == 0
+    info = json.loads((out / "synth.json").read_text(encoding="utf-8"))
+    repo = out / info["repo"]
+    assert info["data_commit"] == _git(repo, "rev-parse", "HEAD")
+    assert info["tree_hash"] == _git(repo, "rev-parse", "HEAD:snapshots")
+    assert info["files_count"] == 2
+    assert json.loads((out / "titles.json").read_text(encoding="utf-8")) == [TITLE_A, TITLE_B]
+    with pytest.raises(FileExistsError):
+        main([str(out)])
