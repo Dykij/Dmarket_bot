@@ -44,9 +44,8 @@
   "reportGeneralTypeIssues": "warning",
   "reportPropertyTypeMismatch": "warning",
   "reportFunctionMemberAccess": "warning",
-  "stubPath": "./typings",
   "extraPaths": [
-    "src"
+    "."
   ],
   "executionEnvironments": [
     {
@@ -54,7 +53,7 @@
       "pythonVersion": "3.13",
       "pythonPlatform": "Linux",
       "extraPaths": [
-        "src"
+        "."
       ]
     },
     {
@@ -62,7 +61,7 @@
       "pythonVersion": "3.13",
       "pythonPlatform": "Linux",
       "extraPaths": [
-        "src",
+        ".",
         "tests"
       ]
     }
