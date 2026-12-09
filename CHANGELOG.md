@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-09 — Config: basedpyright import root (`b515a7d6`)
+- **Before:** `pyrightconfig.json` had `extraPaths: ["src"]` (root and both `executionEnvironments`) and `stubPath: "./typings"`; the code imports modules as `src.*`, so with root `src` basedpyright could not resolve them; the `typings` directory does not exist.
+- **After:** `extraPaths` `"src"` → `"."` in all three places (`tests` env keeps `"tests"`); `stubPath` removed.
+- **How:** `pyrightconfig.json` only (+3/−4). No code or test changes; CI does not run pyright/basedpyright.
+- **Why:** owner decision 2026-12-09 (Claude Code setup session).
+- **Verification:** `.venv/bin/basedpyright`: `233 errors, 153 warnings, 0 notes` (remaining errors are imports of modules really deleted from the code). Baseline before the change (534 errors) is from an earlier session and was NOT re-run here. pytest not run (file is read only by the type checker).
+
 ### 2026-12-08 — CI: backtest matrix workflow on GitHub Actions (P5) (`73b0aee5`)
 - **Before:** the backtest matrix ran only on the Deck, sequentially (attempt r2: one M1 cell 69% done after 3 h 33 min); no workflow for it.
 - **After:** `.github/workflows/backtest-matrix.yml`: triggered only by push of tags `bt-v2-synth` (8 synthetic cells; job `synth-repo` builds one synthetic data repo and passes it as an artifact), `bt-v2-probe` (real `M0_43`, `M1_43` with `--required-tag bt-v2-probe`), `bt-v2` (official 8 cells). `permissions: contents: read`, no secrets, no `workflow_dispatch`/schedule; actions pinned to full SHAs (checkout v7.0.1 `3d3c42e5`, setup-python v7.1.0 `6d4fd22b`, upload-artifact v7.0.2 `cf430e03`, download-artifact v8.0.2 `9000827c`), `persist-credentials: false`; Python 3.14.8; pinned deps with a `pip freeze` vs lock check; frozen data commit `ed8c5f6d…` with tree `2bd628d7…` and 510 files checked; cell output only to a log file; job summary shows only the manifest (hashes, versions, time); JSON and log encrypted to the owner's key `2CC1E58E…F15F`; artifacts `.gpg` + manifest, 7 days. Docs: `docs/ARCHITECTURE.md` (section «Прогон матрицы на GitHub Actions (P5)»).
