@@ -2,14 +2,14 @@ name: backtest-matrix
 
 # P5 (2026-12-08): backtest v2 matrix on GitHub Actions (plan research/dmarket-bt-github-speedup-plan-2026-12-07.md).
 # Trigger: push of one of three tags only (no workflow_dispatch, no schedule):
-#   bt-v2-synth  -> 8 cells on synthetic data (mechanics: install, encrypt, artifacts, Deck aggregation)
-#   bt-v2-probe  -> real M0_43 + M1_43 under tag bt-v2-probe (platform check vs Deck; never aggregated)
-#   bt-v2        -> official 8 cells (single run rule: re-run only on infrastructure failure, before viewing results)
+#   bt-v3-synth  -> 8 cells on synthetic data (mechanics: install, encrypt, artifacts, Deck aggregation)
+#   bt-v3-probe  -> real M0_43 + M1_43 under tag bt-v3-probe (platform check vs Deck; never aggregated)
+#   bt-v3        -> official 8 cells (single run rule: re-run only on infrastructure failure, before viewing results)
 # Results and logs are encrypted to the owner's GnuPG public key (backtest/keys/); only hashes,
 # versions and timings are printed. No secrets are used; GITHUB_TOKEN is read-only.
 on:
   push:
-    tags: ['bt-v2-synth', 'bt-v2-probe', 'bt-v2']
+    tags: ['bt-v3-synth', 'bt-v3-probe', 'bt-v3']
 
 permissions:
   contents: read
@@ -41,9 +41,9 @@ jobs:
         run: |
           ALL='["M0_43","M0_1000","M1_43","M1_1000","M1-E3_43","M1-E3_1000","M1-S0_43","M1-S0_1000"]'
           case "$TAG" in
-            bt-v2-synth) KIND=synth; CELLS="$ALL" ;;
-            bt-v2-probe) KIND=probe; CELLS='["M0_43","M1_43"]' ;;
-            bt-v2)       KIND=official; CELLS="$ALL" ;;
+            bt-v3-synth) KIND=synth; CELLS="$ALL" ;;
+            bt-v3-probe) KIND=probe; CELLS='["M0_43","M1_43"]' ;;
+            bt-v3)       KIND=official; CELLS="$ALL" ;;
             *) echo "unexpected tag"; exit 1 ;;
           esac
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"

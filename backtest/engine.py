@@ -228,12 +228,35 @@ def _install_loop_overrides(loop: SnipingLoop, stub_notifier: StubNotifier) -> N
 
 
 def _compute_cash_balance(start_balance: float) -> float:
-    """D8: cash = start - sum(open buy_price) + sum(sold (sell_price - fee_paid))."""
-    open_items = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
-    sold_items = price_db.get_virtual_inventory(status="sold", only_unlocked=False)
-    open_cost = sum(float(it["buy_price"]) for it in open_items)
-    closed_net = sum(float(it["sell_price"] or 0.0) - float(it["fee_paid"] or 0.0) for it in sold_items)
-    return start_balance - open_cost + closed_net
+    """D8: cash = start - sum(buy_price of every bought row) + sum(sold (sell_price - fee_paid)).
+
+    Every row except 'failed' was paid for, whatever its status now (idle, listed,
+    selling, sold, phantom). Until 2026-12-10 only 'idle' rows were charged: a sold or
+    listed item's purchase price vanished from cash, so realised losses raised equity and
+    the soft halt never saw them. 'failed' is never set by the bot (schema comment
+    only); a rollback refund (resale_prod only) does not occur in DRY_RUN backtests.
+    'phantom' (bought, then missing from the real inventory) is set only by the PROD
+    reconciliation (src/core/target_sniping/inventory.py, returns early under DRY_RUN),
+    so it does not occur in backtests either; if it did, the row stays charged.
+    """
+    rows = price_db.state_conn.execute(
+        "SELECT buy_price, sell_price, fee_paid, status FROM virtual_inventory WHERE status != 'failed'"
+    ).fetchall()
+    paid = sum(float(r["buy_price"] or 0.0) for r in rows)
+    closed_net = sum(
+        float(r["sell_price"] or 0.0) - float(r["fee_paid"] or 0.0) for r in rows if r["status"] == "sold"
+    )
+    return start_balance - paid + closed_net
+
+
+def _held_positions() -> list[dict[str, Any]]:
+    """Rows still held: the same rows _compute_cash_balance charged and has not yet
+    credited (everything except 'sold' and 'failed'), so the equity mark covers
+    listed/selling items too and does not show their price as a drawdown."""
+    rows = price_db.state_conn.execute(
+        "SELECT hash_name, buy_price FROM virtual_inventory WHERE status NOT IN ('sold', 'failed')"
+    ).fetchall()
+    return [dict(r) for r in rows]
 
 
 class _VelocityLogCounter(logging.Handler):
@@ -383,6 +406,31 @@ def _collect_reason_summaries() -> tuple[dict[str, int], dict[str, int], dict[st
     return decision_skip_reasons, missed_opportunity_reasons, risk_event_types
 
 
+_BLOCK_PREFIX_RE = re.compile(r" @ \$-?\d+(?:\.\d+)?: ")
+
+
+def _collect_risk_block_reasons() -> dict[str, int]:
+    """Count pre_trade_block risk_events by reason, numbers normalised to N.
+
+    details look like "<title> @ $0.60: Soft-halt active (drawdown 11.6%); ..."
+    (execution.py writes f"{title} @ ${price:.2f}: {reason}"); the reason is the text
+    after the first " @ $<price>: ", so a ": " inside the title does not cut it, and
+    all blocks of one kind collapse into one key (bt-v2 M0_43 had 12315 of them and
+    no reason in the report).
+    """
+    rows = price_db.state_conn.execute(
+        "SELECT details FROM risk_events WHERE event_type = 'pre_trade_block'"
+    ).fetchall()
+    counts: dict[str, int] = {}
+    for r in rows:
+        details = str(r["details"])
+        m = _BLOCK_PREFIX_RE.search(details)
+        reason = details[m.end():] if m else details
+        norm = re.sub(r"\$?-?\d+(?:\.\d+)?", "N", reason).strip()
+        counts[norm] = counts.get(norm, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
 async def run_backtest(
     timeline: list[tuple[int, dict[str, TickQuote]]],
     bt_cfg: BacktestConfig,
@@ -514,7 +562,7 @@ async def run_backtest(
                         })
 
             # Mark equity at end of tick
-            open_items = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
+            open_items = _held_positions()
             open_val = sum(
                 (
                     last_valid_quote[str(it["hash_name"])][0]
@@ -534,6 +582,7 @@ async def run_backtest(
             final_equity = equity
         risk_state = loop.risk.get_state()
         decision_skip_reasons, missed_opportunity_reasons, risk_event_types = _collect_reason_summaries()
+        risk_block_reasons = _collect_risk_block_reasons()
         open_end = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
         open_positions: list[dict[str, Any]] = []
         for it in open_end:
@@ -607,6 +656,7 @@ async def run_backtest(
         "decision_skip_reasons": decision_skip_reasons,
         "missed_opportunity_reasons": missed_opportunity_reasons,
         "risk_event_types": risk_event_types,
+        "risk_block_reasons": risk_block_reasons,
         "notifier_calls": stub_notifier.calls,
         "unknown_calls": list(client.unknown_calls),
         "network_attempts": len(client.network_attempts),

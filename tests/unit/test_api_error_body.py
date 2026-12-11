@@ -110,3 +110,28 @@ async def test_handle_response_error_429_parses_body_and_sleeps_once() -> None:
     assert getattr(exc, "dm_message", MISSING) == "slow down"
     assert getattr(exc, "dm_body", MISSING) == {"code": "TooMany", "message": "slow down"}
     assert mock_sleep.await_count == 1
+
+
+def test_parse_error_body_capitalised_keys() -> None:
+    from src.api.dmarket_api_client.core import _parse_error_body
+
+    body = '{"Code":"Unauthorized","Message":"Unauthorized"}'
+    code, message, parsed = _parse_error_body(body)
+    assert code == "Unauthorized"
+    assert message == "Unauthorized"
+    assert parsed == {"Code": "Unauthorized", "Message": "Unauthorized"}
+
+
+def test_parse_error_body_capitalised_int_code() -> None:
+    from src.api.dmarket_api_client.core import _parse_error_body
+
+    code, message, _ = _parse_error_body('{"Code":429,"Message":"slow"}')
+    assert code == "429"
+    assert message == "slow"
+
+
+def test_parse_error_body_lowercase_wins() -> None:
+    from src.api.dmarket_api_client.core import _parse_error_body
+
+    code, message, _ = _parse_error_body('{"code":"a","Code":"b","message":"m","Message":"M"}')
+    assert (code, message) == ("a", "m")

@@ -78,6 +78,7 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         effective_balance: float | None,
         dynamic_max_price: float | None,
         game_id: str,
+        current_equity: float | None = None,
     ) -> bool:
         # --- v14.0 Bait/Spoof Detection ---
         bait_result = check_bait_detection(title, base_price)
@@ -105,11 +106,21 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         # This is the CRITICAL safety gate: blocks buys during drawdown freeze,
         # daily loss limit, consecutive loss streak, and pump-blacklist.
         if hasattr(self, "risk") and self.risk is not None:
+            # Drawdown from total equity (cash + inventory) when known; spendable cash is
+            # already net of BALANCE_RESERVE_USD, so the gate must not subtract it again.
+            # current_equity None -> legacy call (equity = cash, gate subtracts reserve).
+            _spendable: float | None = None
+            if current_equity is not None:
+                _spendable = (
+                    effective_balance if effective_balance is not None
+                    else max(0.0, current_balance - Config.BALANCE_RESERVE_USD)
+                )
             risk_check = self.risk.pre_trade_check(
                 proposed_size_usd=base_price,
-                current_equity_usd=current_balance,
+                current_equity_usd=current_equity if current_equity is not None else current_balance,
                 game_id=game_id,
                 item_title=title,
+                available_cash_usd=_spendable,
             )
             if not risk_check.allowed:
                 if Config.DRY_RUN:
@@ -372,6 +383,7 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         saturation_counts: dict[str, int] | None = None,
         effective_balance: float | None = None,
         dynamic_max_price: float | None = None,
+        current_equity: float | None = None,
     ) -> dict[str, Any] | None:
         """
         Evaluate a single market item and return a buy payload, or None.
@@ -395,6 +407,7 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
             effective_balance=effective_balance,
             dynamic_max_price=dynamic_max_price,
             game_id=game_id,
+            current_equity=current_equity,
         ):
             return None
 

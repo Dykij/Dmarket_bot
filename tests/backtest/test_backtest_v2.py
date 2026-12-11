@@ -304,7 +304,7 @@ async def test_e_warmup_period_zero_buys() -> None:
     q = _quote(TITLE_A, ask=1.00, bid=1.15, offer_id=f"{TITLE_A}#1", created_at=t_warm)
     client.set_tick(t_warm, {TITLE_A: q})
     resp_items = await client.get_market_items_v2("a8db", title=TITLE_A)
-    assert resp_items == {"objects": [], "total": 0}
+    assert resp_items == {"items": [], "total": 0, "cursor": ""}
     resp_buy = await client.buy_items([{"offerId": q.offer_id}])
     assert resp_buy["status"] == "TxFailed"
 

@@ -28,11 +28,11 @@ def test_unit_gates_c_and_d() -> None:
     with pytest.raises(GateError, match="clean"):
         check_clean_working_tree(" M backtest/run_matrix.py\n")
 
-    check_head_matches_tag("abc123", "abc123", "bt-v2")
-    with pytest.raises(GateError, match="bt-v2"):
-        check_head_matches_tag("abc123", None, "bt-v2")
-    with pytest.raises(GateError, match="bt-v2"):
-        check_head_matches_tag("abc123", "def456", "bt-v2")
+    check_head_matches_tag("abc123", "abc123", "bt-v3")
+    with pytest.raises(GateError, match="bt-v3"):
+        check_head_matches_tag("abc123", None, "bt-v3")
+    with pytest.raises(GateError, match="bt-v3"):
+        check_head_matches_tag("abc123", "def456", "bt-v3")
 
 
 def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
@@ -127,9 +127,9 @@ def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
         )
     (repo / "dirty.txt").unlink()
 
-    # Gate (d): missing tag bt-v2 (checked when synthetic_test=False)
-    _git(repo, "tag", "-d", "bt-v2")
-    with pytest.raises(GateError, match="bt-v2"):
+    # Gate (d): missing tag bt-v3 (checked when synthetic_test=False)
+    _git(repo, "tag", "-d", "bt-v3")
+    with pytest.raises(GateError, match="bt-v3"):
         execute_matrix(
             repo_root=repo,
             data_commit=commit,
@@ -324,7 +324,7 @@ def test_cell_unknown_name_and_cli_exclusive(tmp_path: Path) -> None:
 # --- P4b (2026-12-08): --required-tag for the GitHub probe run; backtest/synth_repo CLI ---------
 
 def test_probe_tag_gate_and_manifest(tmp_path: Path) -> None:
-    """bt-v2-probe: ворота требуют именно этот тег на HEAD; в манифест пишется code_tag=bt-v2-probe."""
+    """bt-v3-probe: ворота требуют именно этот тег на HEAD; в манифест пишется code_tag=bt-v3-probe."""
     from backtest.run_matrix import execute_cell
 
     repo, commit, tree_hash, expect_files = _init_synthetic_repo(tmp_path, with_tag=True)
@@ -335,14 +335,14 @@ def test_probe_tag_gate_and_manifest(tmp_path: Path) -> None:
         "expect_files": expect_files, "i_understand": True, "synthetic_test": False,
         "titles_json": titles_json,
     }
-    with pytest.raises(GateError, match="bt-v2-probe"):
-        execute_cell(out_dir=tmp_path / "o1", required_tag="bt-v2-probe", **common)
+    with pytest.raises(GateError, match="bt-v3-probe"):
+        execute_cell(out_dir=tmp_path / "o1", required_tag="bt-v3-probe", **common)
     assert not (tmp_path / "o1").exists()
     with pytest.raises(GateError, match="required-tag must be one of"):
-        execute_cell(out_dir=tmp_path / "o2", required_tag="bt-v3", **common)
-    _git(repo, "tag", "bt-v2-probe")
-    man = execute_cell(out_dir=tmp_path / "o3", required_tag="bt-v2-probe", **common)
-    assert man["code_tag"] == "bt-v2-probe" and man["synthetic_test"] is False
+        execute_cell(out_dir=tmp_path / "o2", required_tag="bt-v4", **common)
+    _git(repo, "tag", "bt-v3-probe")
+    man = execute_cell(out_dir=tmp_path / "o3", required_tag="bt-v3-probe", **common)
+    assert man["code_tag"] == "bt-v3-probe" and man["synthetic_test"] is False
     assert man["code_head"] == commit
 
 
@@ -351,7 +351,7 @@ def test_aggregate_rejects_probe_cells(_cells_and_full: dict) -> None:
     bad = _copy_cells(ctx, "bad_probe")
     for mpath in bad.rglob("*.manifest.json"):
         man = json.loads(mpath.read_text(encoding="utf-8"))
-        man["code_tag"] = "bt-v2-probe"
+        man["code_tag"] = "bt-v3-probe"
         mpath.write_text(json.dumps(man), encoding="utf-8")
     with pytest.raises(GateError, match=r"code_tag of M\S+ != expected"):
         _aggregate(ctx, bad, "agg_probe")
@@ -361,7 +361,7 @@ def test_required_tag_cli_only_with_cell(tmp_path: Path) -> None:
     from backtest.run_matrix import main
 
     rc = main([
-        "--required-tag", "bt-v2-probe", "--data-commit", "x", "--expect-tree-hash", "y",
+        "--required-tag", "bt-v3-probe", "--data-commit", "x", "--expect-tree-hash", "y",
         "--expect-files", "1", "--out-dir", str(tmp_path / "o"), "--i-understand-single-run",
     ])
     assert rc == 2 and not (tmp_path / "o").exists()

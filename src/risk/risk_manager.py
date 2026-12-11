@@ -172,9 +172,17 @@ class RiskManager:
         game_id: str = "a8db",
         item_title: str = "",
         current_position_count: int = 0,
+        available_cash_usd: float | None = None,
     ) -> PreTradeCheck:
         """
         Pre-trade risk check. Returns PreTradeCheck with .allowed.
+
+        ``current_equity_usd`` is total equity (cash + open inventory) and drives the
+        drawdown checks. ``available_cash_usd``, when given, is spendable cash already
+        net of ``BALANCE_RESERVE_USD`` and is used as-is by the balance gate; when it
+        is None the gate falls back to ``current_equity_usd - BALANCE_RESERVE_USD``.
+        Passing reserve-reduced cash as equity made the reserve itself look like a
+        drawdown (bt-v2 M0_43: (43-38)/43 = 11.6% >= soft halt 5%, every buy blocked).
 
         Order of checks (cheapest first):
         1. New day? Reset counters.
@@ -247,8 +255,11 @@ class RiskManager:
                     allowed=False,
                     reason=f"Zero or negative equity: ${current_equity_usd:.2f} — cannot trade",
                 )
-            from src.config import Config
-            effective_balance = current_equity_usd - float(getattr(Config, "BALANCE_RESERVE_USD", 0.0))
+            if available_cash_usd is not None:
+                effective_balance = available_cash_usd
+            else:
+                from src.config import Config
+                effective_balance = current_equity_usd - float(getattr(Config, "BALANCE_RESERVE_USD", 0.0))
             if proposed_size_usd > effective_balance:
                 self._daily_blocked += 1
                 return PreTradeCheck(

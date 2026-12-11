@@ -107,7 +107,34 @@ class _ExecutionMixin:
                 fail_reason = buy_response.get("dmOffersFailReason", {}) or {}
                 if fail_reason:
                     failed_code = fail_reason.get("code", "unknown")
-                    failed_offer_id = fail_reason.get("offerId", "")
+                    # Spec v2.0.0 .dmOffersFailReason has only `code`; per-offer outcome is
+                    # dmOffersStatus[offerId].started (docs.dmarket.com/v1/swagger.html,
+                    # fetched 2026-12-10). Legacy `offerId` in the fail reason is kept first.
+                    legacy_offer_id = fail_reason.get("offerId", "")
+                    if legacy_offer_id:
+                        failed_offer_ids = [legacy_offer_id]
+                    else:
+                        _statuses = buy_response.get("dmOffersStatus", {}) or {}
+                        failed_offer_ids = [
+                            oid for oid, info in _statuses.items()
+                            if isinstance(info, dict) and info.get("started") is False
+                        ]
+                        # The spec does not say whether TxFailed is atomic: if every offer of a
+                        # multi-offer request is started:false, the missing one is unknown —
+                        # blacklist nothing rather than every offer of the batch.
+                        if len(_statuses) > 1 and len(failed_offer_ids) == len(_statuses):
+                            failed_offer_ids = []
+                        if not failed_offer_ids and not _statuses and len(verified_buys) == 1:
+                            _only = verified_buys[0].get("buy_offer", {}).get("offerId", "")
+                            failed_offer_ids = [_only] if _only else []
+                    if not failed_offer_ids:
+                        failed_offer_ids = [""]
+                else:
+                    failed_code = ""
+                    failed_offer_ids = []
+                    if status == "TxFailed":
+                        logger.warning(f"Buy TxFailed: {buy_response}")
+                for failed_offer_id in failed_offer_ids:
                     logger.warning(
                         f"Buy failed: {failed_code} "
                         f"for {failed_offer_id[:12]}..."
@@ -129,8 +156,6 @@ class _ExecutionMixin:
                                 f"[STALE] Blacklisted offer {failed_offer_id[:12]}... "
                                 f"(total blacklisted: {len(self._failed_offer_ids)})"
                             )
-                elif status == "TxFailed":
-                    logger.warning(f"Buy TxFailed: {buy_response}")
             logger.info(
                 f"Buy response: status={status} orderId={order_id!r} txId={tx_id!r} "
                 f"successful={len(successful_offer_ids)}/{len(verified_buys)} "
@@ -144,8 +169,14 @@ class _ExecutionMixin:
         instant_buys: list[dict[str, Any]],
         current_balance: float,
         game_id: str = "",
+        total_cash_usd: float | None = None,
     ) -> None:
-        """..."""
+        """Execute a batch of instant buys.
+
+        ``current_balance`` is spendable cash (already net of BALANCE_RESERVE_USD);
+        ``total_cash_usd`` is the full cash balance used for equity/drawdown. When it
+        is None, ``current_balance`` is used for both (legacy behaviour).
+        """
         if not instant_buys:
             return
 
@@ -153,6 +184,7 @@ class _ExecutionMixin:
             instant_buys=instant_buys,
             current_balance=current_balance,
             game_id=game_id,
+            total_cash_usd=total_cash_usd,
         )
         if not verified_buys:
             return
@@ -217,18 +249,25 @@ class _ExecutionMixin:
         instant_buys: list[dict[str, Any]],
         current_balance: float,
         game_id: str,
+        total_cash_usd: float | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
         # v13.1: Calculate available balance (excludes frozen TP-held funds)
         available_balance = current_balance
         _cached_equity = None  # BUG-15 FIX: Cache equity to avoid redundant DB calls
+        # Total equity for drawdown checks: full cash (incl. BALANCE_RESERVE_USD) +
+        # open inventory. None -> legacy: pre_trade_check gets available_balance.
+        self._batch_equity_usd: float | None = None
+        _equity_cash = current_balance if total_cash_usd is None else total_cash_usd
         if hasattr(self, "risk"):
             try:
                 await price_db.run_in_thread(price_db.release_expired_funds)
-                equity_now = await price_db.run_in_thread(price_db.get_total_equity, current_balance)
+                equity_now = await price_db.run_in_thread(price_db.get_total_equity, _equity_cash)
                 if isinstance(equity_now, dict):
                     _cached_equity = equity_now  # Cache for pre-buy cap check below
                     self.risk._update_equity(equity_now["total"])
-                    available_balance = equity_now["available"]
+                    available_balance = max(0.0, current_balance - equity_now["frozen"])
+                    if total_cash_usd is not None:
+                        self._batch_equity_usd = float(equity_now["total"])
                     if equity_now["frozen"] > 0:
                         logger.info(
                             f"[FUNDS] ${available_balance:.2f} available / "
@@ -277,7 +316,10 @@ class _ExecutionMixin:
                 resp = await self.client.get_market_items_v2(
                     game_id, limit=5, title=title
                 )
-                current_listings = resp.get("objects", [])
+                # Spec v2.0.0 marketplacev2GetMarketplaceOffersResponse: {items, total, cursor}
+                # (docs.dmarket.com/v1/swagger.html, fetched 2026-12-10). "objects" was the
+                # pre-v2 key and is never sent by /marketplace-api/v2/offers.
+                current_listings = resp.get("items") or resp.get("objects") or []
                 if not current_listings:
                     # Listing disappeared — item was already sold or removed.
                     # Don't proceed with a stale price.
@@ -338,11 +380,16 @@ class _ExecutionMixin:
             pre_checked = []
             for item_data in verified_buys:
                 if hasattr(self, "risk"):
+                    _has_equity = self._batch_equity_usd is not None
                     risk_check = self.risk.pre_trade_check(
                         proposed_size_usd=item_data["base_price"],
-                        current_equity_usd=available_balance,
+                        current_equity_usd=(
+                            self._batch_equity_usd if self._batch_equity_usd is not None
+                            else available_balance
+                        ),
                         game_id=game_id,
                         item_title=item_data["title"],
+                        available_cash_usd=available_balance if _has_equity else None,
                     )
                     if not risk_check.allowed:
                         logger.warning(
@@ -455,11 +502,15 @@ class _ExecutionMixin:
             return False
 
         if hasattr(self, "risk"):
+            # Buying moves cash into inventory at cost: total equity for the batch is
+            # unchanged, so the batch equity (not the decremented cash) drives drawdown.
+            batch_equity = getattr(self, "_batch_equity_usd", None)
             risk_check = self.risk.pre_trade_check(
                 proposed_size_usd=base_price,
-                current_equity_usd=available_balance,
+                current_equity_usd=batch_equity if batch_equity is not None else available_balance,
                 game_id=game_id,
                 item_title=title,
+                available_cash_usd=available_balance if batch_equity is not None else None,
             )
             if not risk_check.allowed:
                 logger.warning(

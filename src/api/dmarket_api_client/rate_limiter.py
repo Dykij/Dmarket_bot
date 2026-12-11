@@ -93,8 +93,7 @@ class EndpointRateLimiter:
         "/marketplace-api/v1/aggregated-prices": 10.0,
         "/exchange/v1/customized-fees": 6.0,
         "/trade-aggregator/v1/last-sales": 6.0,
-        "/marketplace-api/v1/fee": 110.0,
-
+        # 2026-12-10: removed /marketplace-api/v1/fee (110 RPS) - not in spec v2.0.0, no caller
     }
     DEFAULT_LIMIT = 20.0  # 20 RPS for other endpoints
     SAFETY_MARGIN = 0.5  # Start value; without 429s rises to ADAPTIVE_MARGIN_MAX

@@ -34,6 +34,8 @@ class CycleContext:
     game_id: str = ""
     current_balance: float = 0.0
     effective_balance: float = 0.0
+    # Cash + open inventory at cost; None if it could not be read (legacy risk input).
+    current_equity: float | None = None
     dynamic_max_price: float = 0.0
     agg_prices: dict[str, Any] = field(default_factory=dict)
     items: list[dict[str, Any]] = field(default_factory=list)
@@ -105,6 +107,14 @@ class CycleOrchestrator:
         ctx.current_balance = await self.client.get_real_balance()
         ctx.balance_before = ctx.current_balance
         ctx.effective_balance = max(0.0, ctx.current_balance - Config.BALANCE_RESERVE_USD)
+        # Total equity for pre-trade drawdown checks: full cash (reserve included) +
+        # open inventory at cost. Cash alone would turn every buy into a "drawdown".
+        try:
+            equity_now = await price_db.run_in_thread(price_db.get_total_equity, ctx.current_balance)
+            ctx.current_equity = float(equity_now["total"]) if isinstance(equity_now, dict) else None
+        except Exception as e:
+            logger.warning(f"[EQUITY] cycle equity read failed: {e}")
+            ctx.current_equity = None
         ctx.dynamic_max_price = max(
             Config.MAX_SNIPING_PRICE_FLOOR,
             ctx.effective_balance * Config.MAX_SNIPING_PRICE_BALANCE_FRACTION,
@@ -396,6 +406,7 @@ class CycleOrchestrator:
                     effective_balance=ctx.effective_balance,
                     dynamic_max_price=ctx.dynamic_max_price,
                     saturation_counts=sat_counts,
+                    current_equity=ctx.current_equity,
                 )
 
         results = await asyncio.gather(*[_eval(it) for it in candidates], return_exceptions=True)
@@ -422,6 +433,7 @@ class CycleOrchestrator:
                 instant_buys=ctx.instant_buys,
                 current_balance=effective_now,
                 game_id=ctx.game_id,
+                total_cash_usd=ctx.balance_during,
             )
             ctx.total_spent += sum(b.get("base_price", 0.0) for b in ctx.instant_buys)
         except Exception as e:
@@ -461,23 +473,14 @@ class CycleOrchestrator:
         except Exception as e:
             logger.debug(f"[BALANCE] post-sell check failed: {e}")
 
-        # P1g: Update equity at end of cycle for accurate drawdown calculation
-        # equity = available balance + value of open inventory (by best_bid)
+        # P1g: Update equity at end of cycle for accurate drawdown calculation.
+        # Same definition as the pre-trade gates (filter/execution): cash + cost basis
+        # of non-sold inventory (price_db.get_total_equity). Mixing a best_bid valuation
+        # here with cost basis in the gates produced false drawdowns.
         try:
             if hasattr(self, 'risk') and hasattr(self.risk, '_update_equity'):
-                inventory_value = 0.0
-                if hasattr(self, 'inventory_mgr') and self.inventory_mgr:
-                    try:
-                        open_items = await price_db.run_in_thread(price_db.get_virtual_inventory)
-                        for item in open_items:
-                            title = item.get("hash_name", "")
-                            if title and title in ctx.agg_prices:
-                                bid = ctx.agg_prices[title].get("best_bid", 0) or 0
-                                inventory_value += bid
-                    except Exception:
-                        pass
-                total_equity = ctx.balance_after + inventory_value
-                self.risk._update_equity(total_equity)
+                equity_end = await price_db.run_in_thread(price_db.get_total_equity, ctx.balance_after)
+                self.risk._update_equity(float(equity_end["total"]))
         except Exception as e:
             logger.debug(f"[EQUITY] update failed: {e}")
 

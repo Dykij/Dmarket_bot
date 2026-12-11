@@ -18,6 +18,8 @@ from aiogram.fsm.state import State, StatesGroup
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
+from src.core.target_sniping.item_utils import get_item_title
+from src.utils.units import cents_to_usd
 
 from ..formatters import escape_md
 from ..keyboards import BTN_TEST, get_main_keyboard
@@ -115,8 +117,9 @@ async def _do_test(message, item_name: str) -> None:
         found = next(
             (
                 it
-                for it in market.get("objects", [])
-                if it.get("title", "").lower() == item_name.lower()
+                # Spec v2.0.0: {items: [{attributes: {title}, priceCents}]} (fetched 2026-12-10)
+                for it in (market.get("items") or market.get("objects") or [])
+                if get_item_title(it).lower() == item_name.lower()
             ),
             None,
         )
@@ -125,7 +128,7 @@ async def _do_test(message, item_name: str) -> None:
             await message.answer(f"❌ `{safe_name}` not found on DMarket.")
             return
 
-        dm_price = float(found.get("price", {}).get("USD", 0)) / 100.0
+        dm_price = cents_to_usd(found.get("priceCents", 0) or found.get("price", {}).get("USD", 0))
         agg = await retry_async(
             lambda: client.get_aggregated_prices(Config.GAME_ID, [item_name]),
             operation="test.agg",

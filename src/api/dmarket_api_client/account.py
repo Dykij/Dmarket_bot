@@ -66,21 +66,29 @@ class _AccountMixin:
             res = await self.make_request("GET", "/account/v1/balance")
             if not isinstance(res, dict):
                 raise ValueError(f"Unexpected response type from balance API: {type(res)}")
+            # Spec components.schemas["representation.UserBalance"] has only usd,
+            # usdAvailableToWithdraw, dmc, dmcAvailableToWithdraw (cents as strings);
+            # no `balance` field (fetched 2026-12-10 https://docs.dmarket.com/v1/swagger.html).
+            # `balance` is kept only as a legacy fallback.
+            if "usd" in res:
+                usd_balance = cents_to_usd(res["usd"])
+            elif "balance" in res:
+                usd_balance = float(res["balance"])
+            else:
+                raise KeyError("Balance fields missing in response")
             if "usdAvailableToWithdraw" in res:
                 raw_val = res["usdAvailableToWithdraw"]
                 try:
-                    num_val = float(raw_val)
+                    withdrawable: Any = cents_to_usd(raw_val)
+                    withdrawable_str = f"${withdrawable:.2f}"
                 except (ValueError, TypeError):
-                    num_val = 0.0
-                known_bal = float(res.get("balance") or 0)
-                ratio_str = f"{num_val/known_bal}" if known_bal else "N/A"
-                logger.info(f"OBSERVED (not used): usdAvailableToWithdraw={raw_val}, balance={known_bal}, ratio={ratio_str}")
-            if "balance" in res:
-                usd_balance = float(res["balance"])
-            elif "usd" in res:
-                usd_balance = cents_to_usd(res["usd"])
-            else:
-                raise KeyError("Balance fields missing in response")
+                    withdrawable = None
+                    withdrawable_str = "n/a"
+                ratio_str = f"{withdrawable / usd_balance}" if withdrawable is not None and usd_balance else "N/A"
+                logger.info(
+                    f"OBSERVED (not used): usdAvailableToWithdraw={raw_val} ({withdrawable_str}), "
+                    f"usd=${usd_balance:.2f}, ratio={ratio_str}"
+                )
             # Update cache on success
             type(self)._cached_balance = usd_balance
             type(self)._cached_balance_ts = clock.monotonic_ts()

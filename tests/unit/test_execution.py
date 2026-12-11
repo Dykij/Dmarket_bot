@@ -933,3 +933,102 @@ class TestDryRunWithBoughtItems:
 
         # attach_dm_item_id should be called (line 408)
         _patch_execution.attach_dm_item_id.assert_called()
+
+
+class TestSpecV2ResponseShapes:
+    """Response shapes from the official spec (Trading API v2.0.0,
+    docs.dmarket.com/v1/swagger.html, fetched 2026-12-10)."""
+
+    @pytest.mark.asyncio
+    async def test_slippage_accepts_spec_v2_offers_response(self, _patch_execution):
+        """GET /marketplace-api/v2/offers returns {items, total, cursor} with offerId/priceCents.
+
+        Before the fix the slippage check read only the pre-v2 key "objects", so every
+        real response looked empty and every buy was skipped as "listing no longer available".
+        """
+        _exec_mod.Config.DRY_RUN = True
+        from src.core.target_sniping.execution import _ExecutionMixin
+
+        mixin = _make_mixin()
+        mixin.client.get_market_items_v2 = AsyncMock(return_value={
+            "items": [{
+                "offerId": "item_001",
+                "priceCents": "1000",
+                "attributes": {"title": "AK-47 | Redline"},
+                "offerType": "dmarket",
+            }],
+            "total": "1",
+            "cursor": "",
+        })
+
+        await _ExecutionMixin._execute_instant_buys(
+            mixin, instant_buys=[_make_item()], current_balance=100.0, game_id="a8db",
+        )
+
+        mixin.client.buy_items.assert_called_once()
+        _patch_execution.add_virtual_item.assert_called()
+
+    def test_tx_failed_blacklists_offer_from_dm_offers_status(self):
+        """.dmOffersFailReason has only `code`; the failed offer id is in dmOffersStatus."""
+        from src.core.target_sniping.execution import _ExecutionMixin
+
+        mixin = _make_mixin()
+        mixin._permanent_failures = set()
+        buys = [_make_item(item_id="a"), _make_item(item_id="b")]
+        response = {
+            "status": "TxFailed",
+            "orderId": "o1",
+            "txId": "t1",
+            "dmOffersFailReason": {"code": "OfferNotFound"},
+            "dmOffersStatus": {"offer_a": {"started": False}, "offer_b": {"started": True}},
+        }
+
+        for _ in range(2):
+            ok, _items = _ExecutionMixin._parse_buy_response(mixin, response, buys)
+            assert ok == set()
+        assert set(mixin._failed_offer_ids) == {"offer_a"}
+
+        _ExecutionMixin._parse_buy_response(mixin, response, buys)
+        assert mixin._permanent_failures == {"offer_a"}
+        assert "offer_a" not in mixin._failed_offer_ids
+
+    def test_tx_failed_single_offer_without_status_map(self):
+        """No dmOffersStatus and one offer in the request: that offer is the failed one."""
+        from src.core.target_sniping.execution import _ExecutionMixin
+
+        mixin = _make_mixin()
+        response = {
+            "status": "TxFailed", "orderId": "", "txId": "",
+            "dmOffersFailReason": {"code": "OfferNotFound"},
+        }
+        _ExecutionMixin._parse_buy_response(mixin, response, [_make_item()])
+        assert set(mixin._failed_offer_ids) == {"offer_item_001"}
+
+    def test_tx_failed_many_offers_without_status_map_blacklists_nothing(self):
+        """Several offers and no per-offer status: the failed one is unknown, nothing is guessed."""
+        from src.core.target_sniping.execution import _ExecutionMixin
+
+        mixin = _make_mixin()
+        response = {
+            "status": "TxFailed", "orderId": "", "txId": "",
+            "dmOffersFailReason": {"code": "OfferNotFound"},
+        }
+        _ExecutionMixin._parse_buy_response(
+            mixin, response, [_make_item(item_id="a"), _make_item(item_id="b")],
+        )
+        assert mixin._failed_offer_ids == {}
+
+    def test_tx_failed_all_offers_not_started_blacklists_nothing(self):
+        """Every offer of a multi-offer TxFailed is started:false: the missing one is unknown."""
+        from src.core.target_sniping.execution import _ExecutionMixin
+
+        mixin = _make_mixin()
+        response = {
+            "status": "TxFailed", "orderId": "", "txId": "",
+            "dmOffersFailReason": {"code": "OfferNotFound"},
+            "dmOffersStatus": {"offer_a": {"started": False}, "offer_b": {"started": False}},
+        }
+        _ExecutionMixin._parse_buy_response(
+            mixin, response, [_make_item(item_id="a"), _make_item(item_id="b")],
+        )
+        assert mixin._failed_offer_ids == {}

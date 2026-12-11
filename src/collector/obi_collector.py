@@ -30,7 +30,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-VERSION = "1.2"
+VERSION = "1.3"  # 1.3 (2026-12-11): includeP2p=False — asks are DMarket-held offers only
+INCLUDE_P2P = False  # recorded in run_*.json; snapshots before 1.3 include P2P asks
 REPO = Path(
     os.environ.get("DMARKET_REPO") or Path(__file__).resolve().parents[2]
 )  # корень репозитория
@@ -143,6 +144,7 @@ async def run(
     t0 = now()
     meta = {
         "version": VERSION,
+        "include_p2p": INCLUDE_P2P,
         "tag": tag,
         "run_id": os.environ.get("GITHUB_RUN_ID", tag),
         "commit": _git_commit(),
@@ -282,7 +284,8 @@ def make_real_fetcher():
         return await client.make_request(
             "POST",
             "/marketplace-api/v1/aggregated-prices",
-            body={"limit": 100, "filter": {"game": game_id, "titles": ch}},
+            # DMarket-held offers only, as the bot trades; see market.get_aggregated_prices
+            body={"limit": 100, "filter": {"game": game_id, "titles": ch, "includeP2p": INCLUDE_P2P}},
         )
 
     return client, fetch_chunk, parse_aggregated_prices_from_dict, tmp

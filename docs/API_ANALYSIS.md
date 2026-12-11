@@ -160,4 +160,4 @@ position_size = min(
 
 ### 4.4 Rate Limit Coordination
 - Актуальный ограничитель: `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-100`, введён в `db23378` 2026-07-14; лимит `/exchange/v1/customized-fees` добавлен в `26f4843`, 2026-11-28) вместо прежних плоских лимитов 10/2 RPS в этом документе.
-- Актуальные лимиты (`SAFETY_MARGIN = 0.5`): `v2/offers` (`10.0` RPS), `aggregated-prices` (`10.0` RPS), `customized-fees` (`6.0` RPS), `last-sales` (`6.0` RPS), `v1/fee` (`110.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
+- Актуальные лимиты (`SAFETY_MARGIN = 0.5`): `v2/offers` (`10.0` RPS), `aggregated-prices` (`10.0` RPS), `customized-fees` (`6.0` RPS), `last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.

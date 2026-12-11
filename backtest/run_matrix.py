@@ -7,9 +7,9 @@ Modes (O6, 2026-12-08):
 - ``--aggregate-from DIR``: report from 8 cell outputs after verifying sha256 and identity;
   the report is byte-identical to the full-matrix report for the same inputs.
 
-``--required-tag`` (P4b, 2026-12-08, only with ``--cell``): ``bt-v2`` (default) or
-``bt-v2-probe`` for the GitHub probe run (real ``M0_43``/``M1_43`` before the official
-run). The manifest records the tag; aggregation accepts only ``bt-v2``, so probe cells
+``--required-tag`` (P4b, 2026-12-08, only with ``--cell``): ``bt-v3`` (default) or
+``bt-v3-probe`` for the GitHub probe run (real ``M0_43``/``M1_43`` before the official
+run). The manifest records the tag; aggregation accepts only ``bt-v3``, so probe cells
 cannot enter the official report.
 """
 
@@ -35,9 +35,9 @@ from backtest.snapshots import DEFAULT_MIN_RUN_ID, extract_run_id, identify_git_
 MODES: tuple[str, ...] = ("M0", "M1", "M1-E3", "M1-S0")
 BALANCES: tuple[float, ...] = (43.0, 1000.0)
 FROZEN_REAL_DATA_COMMIT = "ed8c5f6d512bb9e59d7dba2b1857efcb286ed994"
-EXPECTED_DATASET_SHA256 = "2207734d8e778af76761dd84c91e310cd4e11a2bda066db162d54fc7d536fccd"
-REQUIRED_TAG = "bt-v2"
-CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v2-probe")
+EXPECTED_DATASET_SHA256 = "4f6bebccd28ed7cce9a3631a624ffa26d65499e0aa609a80777d85d5fe9526cd"
+REQUIRED_TAG = "bt-v3"
+CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v3-probe")
 CELLS: dict[str, tuple[str, float]] = {
     f"{mode}_{int(balance)}": (mode, balance) for mode in MODES for balance in BALANCES
 }
@@ -580,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     try:
         if args.required_tag != REQUIRED_TAG and args.cell is None:
-            raise GateError("Gate (tag) failed: --required-tag other than bt-v2 is only allowed with --cell")
+            raise GateError(f"Gate (tag) failed: --required-tag other than {REQUIRED_TAG} is only allowed with --cell")
         if args.cell is not None:
             execute_cell(
                 cell=args.cell, titles_json=args.titles_json, required_tag=args.required_tag, **common

@@ -75,14 +75,16 @@ def _parse_error_body(text: str) -> tuple[str | None, str | None, dict[str, Any]
         return None, None, {}
     if not isinstance(parsed, dict):
         return None, None, {}
-    raw_code = parsed.get("code")
+    # Spec marketplaceErrorDetails (and real 401 bodies) use capitalised Code/Message;
+    # lowercase keys win when both are present.
+    raw_code = parsed["code"] if "code" in parsed else parsed.get("Code")
     if isinstance(raw_code, str):
         dm_code: str | None = raw_code
     elif isinstance(raw_code, int) and not isinstance(raw_code, bool):
         dm_code = str(raw_code)
     else:
         dm_code = None
-    raw_msg = parsed.get("message")
+    raw_msg = parsed["message"] if "message" in parsed else parsed.get("Message")
     dm_message = raw_msg if isinstance(raw_msg, str) else None
     return dm_code, dm_message, parsed
 

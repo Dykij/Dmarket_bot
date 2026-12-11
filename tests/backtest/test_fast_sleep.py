@@ -170,7 +170,13 @@ finally:
 
 @pytest.mark.asyncio
 async def test_soft_halt_rejections_counted_and_zero_when_below_threshold() -> None:
-    """(в) soft_halt_rejections > 0 when drawdown >= 1.5%, and == 0 when below threshold."""
+    """(в) Buying at cost is not a drawdown: no SOFT HALT after a 2% buy, none after a 0.1% buy.
+
+    Until 2026-12-10 case 1 expected a SOFT HALT: RiskManager equity was cash only, so a
+    $20 buy from $1000 looked like a 2% drawdown (>= DynamicRiskManager 1.5%). Equity is now
+    cash + inventory at cost (bt-v2 M0_43: the same bug blocked all 12315 buys at $43).
+    The counter itself is covered by test_soft_halt_log_counter_counts_rejections.
+    """
     from backtest.engine import BacktestConfig, run_backtest
     from src.db.price_history import price_db
 
@@ -185,8 +191,8 @@ async def test_soft_halt_rejections_counted_and_zero_when_below_threshold() -> N
     title_a = "AK-47 | Redline (Field-Tested)"
     title_b = "AWP | Asiimov (Field-Tested)"
 
-    # Case 1: start_balance=1000.0, first buy $20.00 -> cash drops 2.0% (>= 1.5% and < 5.0%),
-    # so pre_trade_check passes and DynamicRiskManager rejects second buy with SOFT HALT ACTIVE
+    # Case 1: start_balance=1000.0, first buy $20.00 -> cash drops 2.0%, equity (cash +
+    # inventory at cost) does not, so DynamicRiskManager must not reject the second buy
     _clear_db()
     t0 = WARMUP_END + 300
     t1 = t0 + 300
@@ -203,7 +209,8 @@ async def test_soft_halt_rejections_counted_and_zero_when_below_threshold() -> N
             capital_velocity_enabled=False,
         ),
     )
-    assert res_halt["soft_halt_rejections"] >= 1
+    assert res_halt["soft_halt_rejections"] == 0
+    assert len(res_halt["buy_trades"]) == 2
     rep_halt = build_report(res_halt)
     assert rep_halt["soft_halt_rejections"] == res_halt["soft_halt_rejections"]
     assert f"Soft halt rejections: `{res_halt['soft_halt_rejections']}`" in render_markdown(rep_halt)
@@ -226,3 +233,163 @@ async def test_soft_halt_rejections_counted_and_zero_when_below_threshold() -> N
     assert res_ok["soft_halt_rejections"] == 0
     rep_ok = build_report(res_ok)
     assert rep_ok["soft_halt_rejections"] == 0
+
+
+def test_soft_halt_log_counter_counts_rejections() -> None:
+    """_SoftHaltLogCounter counts only DynamicRiskManager SOFT HALT rejections."""
+    import logging
+
+    from backtest.engine import _SoftHaltLogCounter
+
+    counter = _SoftHaltLogCounter()
+    log = logging.getLogger("test_soft_halt_counter")
+    log.propagate = False
+    log.addHandler(counter)
+    try:
+        log.warning("SOFT HALT ACTIVE (Drawdown: 2.00%). Rejecting BUY order.")
+        log.warning("SOFT HALT ACTIVE (Drawdown: 3.00%). Rejecting BUY order.")
+        log.warning("unrelated warning")
+    finally:
+        log.removeHandler(counter)
+    assert counter.count == 2
+    rep = build_report({"soft_halt_rejections": counter.count})
+    assert "Soft halt rejections: `2`" in render_markdown(rep)
+
+
+@pytest.mark.asyncio
+async def test_small_balance_reserve_is_not_a_drawdown() -> None:
+    """bt-v2 M0_43 regression: $43 start, $5 reserve, no trades -> the buy is not blocked.
+
+    Before 2026-12-10 the execution step passed cash net of BALANCE_RESERVE_USD ($38) as
+    equity against a $43 peak: (43-38)/43 = 11.6% >= soft halt 5%, every buy blocked.
+    """
+    from backtest.engine import BacktestConfig, run_backtest
+    from src.db.price_history import price_db
+
+    for conn in (price_db.state_conn, price_db.history_conn):
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall():
+            conn.execute(f"DELETE FROM {r[0]}")
+        conn.commit()
+
+    title = "AK-47 | Redline (Field-Tested)"
+    t0 = WARMUP_END + 300
+    res = await run_backtest(
+        [(t0, {title: TickQuote(title, 1.00, 1.30, 5, 5, f"{title}#1", t0)})],
+        BacktestConfig(
+            start_balance_usd=43.0,
+            warmup_end_ts=WARMUP_END,
+            tracked_titles=[title],
+            capital_velocity_enabled=False,
+        ),
+    )
+    assert len(res["buy_trades"]) == 1
+    assert "pre_trade_block" not in res["risk_event_types"]
+    assert res["risk_block_reasons"] == {}
+    rep = build_report(res)
+    assert "- Pre-trade block reasons: `none`" in render_markdown(rep)
+
+
+@pytest.mark.asyncio
+async def test_real_loss_over_soft_halt_blocks_next_buy() -> None:
+    """End-to-end counterpart of the reserve regression: a realised loss > 5% of the
+    peak still trips the soft halt and blocks the next buy (the fix only removed the
+    false drawdown, not the real one). $3.00 stays under the $5 price cap at $43."""
+    from backtest.engine import BacktestConfig, run_backtest
+    from src.db.price_history import price_db
+
+    for conn in (price_db.state_conn, price_db.history_conn):
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall():
+            conn.execute(f"DELETE FROM {r[0]}")
+        conn.commit()
+
+    a = "AK-47 | Redline (Field-Tested)"
+    b = "MAC-10 | Neon Rider (Field-Tested)"
+    t0 = WARMUP_END + 300
+    t_exit = t0 + 168 * 3600
+    t_next = t_exit + 300
+    res = await run_backtest(
+        [
+            (t0, {a: TickQuote(a, 3.00, 3.90, 5, 5, f"{a}#1", t0)}),
+            (t_exit, {a: TickQuote(a, 0.70, 0.60, 5, 5, f"{a}#2", t_exit)}),
+            (t_next, {b: TickQuote(b, 1.00, 1.30, 5, 5, f"{b}#1", t_next)}),
+        ],
+        BacktestConfig(
+            start_balance_usd=43.0,
+            warmup_end_ts=WARMUP_END,
+            tracked_titles=[a, b],
+            capital_velocity_enabled=False,
+        ),
+    )
+    assert [t["title"] for t in res["buy_trades"]] == [a]
+    assert res["closed_trades_count"] == 1
+    assert res["closed_trades"][0]["pnl"] < -0.05 * 43.0
+    assert res["final_equity_usd"] == pytest.approx(43.0 - 3.00 + 0.60 - res["closed_trades"][0]["fee"])
+    assert res["max_drawdown"] > 0.05
+    # the candidate-stage risk gate (filter.py) rejects b before execution
+    assert res["decision_skip_reasons"].get("Risk blocked", 0) >= 1
+    details = [
+        r[0] for r in price_db.state_conn.execute(
+            "SELECT details FROM decision_logs WHERE reason = 'Risk blocked' AND hash_name = ?", (b,)
+        ).fetchall()
+    ]
+    assert details and all(d.startswith("Soft-halt active") for d in details)
+
+
+def test_cash_balance_charges_listed_and_sold_rows() -> None:
+    """D8 cash: every bought row is charged (idle, listed, sold); sold adds net proceeds."""
+    from backtest.engine import _compute_cash_balance
+    from src.db.price_history import price_db
+
+    conn = price_db.state_conn
+    conn.execute("DELETE FROM virtual_inventory")
+    conn.commit()
+    for name, buy in (("idle", 1.0), ("listed", 2.0), ("sold", 3.0)):
+        price_db.add_virtual_item(hash_name=name, buy_price=buy, trade_lock_hours=0)
+    with conn:
+        conn.execute("UPDATE virtual_inventory SET status='listed', sell_price=2.5 WHERE hash_name='listed'")
+        conn.execute("UPDATE virtual_inventory SET status='sold', sell_price=2.0, fee_paid=0.1 WHERE hash_name='sold'")
+
+    # 43 - (1 + 2 + 3) + (2.0 - 0.1); the listed row's asking price is not cash yet
+    assert _compute_cash_balance(43.0) == pytest.approx(38.9)
+
+
+def test_held_positions_match_rows_charged_but_not_credited() -> None:
+    """Equity mark covers every row cash charged and not yet credited: idle, listed,
+    selling, phantom; not sold (credited) and not failed (never charged)."""
+    from backtest.engine import _held_positions
+    from src.db.price_history import price_db
+
+    conn = price_db.state_conn
+    conn.execute("DELETE FROM virtual_inventory")
+    conn.commit()
+    statuses = ("idle", "listed", "selling", "phantom", "sold", "failed")
+    for st in statuses:
+        price_db.add_virtual_item(hash_name=st, buy_price=1.0, trade_lock_hours=0)
+    with conn:
+        for st in statuses[1:]:
+            conn.execute("UPDATE virtual_inventory SET status=? WHERE hash_name=?", (st, st))
+
+    assert sorted(str(r["hash_name"]) for r in _held_positions()) == ["idle", "listed", "phantom", "selling"]
+
+
+def test_risk_block_reasons_survive_colon_in_title() -> None:
+    """Reason is cut after " @ $<price>: " (execution.py format), not after the first ": "."""
+    from backtest.engine import _collect_risk_block_reasons
+    from src.db.price_history import price_db
+
+    conn = price_db.state_conn
+    conn.execute("DELETE FROM risk_events")
+    conn.commit()
+    reason = "Soft-halt active (drawdown 11.6%); limit 5%"
+    for title, price in (("Sticker | Team: Liquid", 0.6), ("AK-47 | Redline (Field-Tested)", 3.25)):
+        price_db.record_risk_event("pre_trade_block", "warning", f"{title} @ ${price:.2f}: {reason}")
+    price_db.record_risk_event("pre_trade_block", "warning", "no price prefix")
+
+    assert _collect_risk_block_reasons() == {
+        "Soft-halt active (drawdown N%); limit N%": 2,
+        "no price prefix": 1,
+    }

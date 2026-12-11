@@ -57,6 +57,14 @@ class _MarketMixin:
         Returns: {title: {"best_ask": float, "best_bid": float, "ask_count": int, "bid_count": int}}
 
         Parses via parse_aggregated_prices_from_dict (Python).
+
+        filter.includeP2p=False: best_ask/ask_count cover DMarket-held offers only, the
+        ones the bot buys (offers-buy type "dmarket"). Spec v2.0.0
+        ListAggregatedPricesRequestFilter.includeP2p (docs.dmarket.com/v1/swagger.html,
+        fetched 2026-12-10): "Defaults to true: offerBestPrice (the lower of the two) and
+        offerCount (the sum) include active P2P listings ... Send false for DMarket offers
+        only." Live check 2026-12-11 (logs/api/20261211-132022_aggregated-prices.json):
+        with P2P 3 of 5 titles had ask < bid, without P2P none.
         """
         from src.api.dmarket_parser import parse_aggregated_prices_from_dict
 
@@ -67,7 +75,7 @@ class _MarketMixin:
                 res = await self.make_request(
                     "POST",
                     "/marketplace-api/v1/aggregated-prices",
-                    body={"limit": 100, "filter": {"game": game_id}},
+                    body={"limit": 100, "filter": {"game": game_id, "includeP2p": False}},
                 )
                 for entry in parse_aggregated_prices_from_dict(res):
                     results[entry["title"]] = {
@@ -86,7 +94,7 @@ class _MarketMixin:
                 res = await self.make_request(
                     "POST",
                     "/marketplace-api/v1/aggregated-prices",
-                    body={"limit": 100, "filter": {"game": game_id, "titles": chunk}},
+                    body={"limit": 100, "filter": {"game": game_id, "titles": chunk, "includeP2p": False}},
                 )
                 for entry in parse_aggregated_prices_from_dict(res):
                     results[entry["title"]] = {

@@ -45,16 +45,36 @@ class TestGetRealBalance:
         assert result == 43.91
 
     @pytest.mark.asyncio
-    async def test_both_fields_balance_takes_precedence(self):
-        """When both fields present, 'balance' (new format) takes precedence."""
+    async def test_both_fields_usd_takes_precedence(self):
+        """When both fields present, spec field 'usd' (cents) wins over legacy 'balance'."""
         account = FakeAccount()
-        account.make_request = AsyncMock(return_value={"usd": 5000, "balance": 50.0})
+        account.make_request = AsyncMock(return_value={"usd": "5000", "balance": 99.0})
 
         with patch("src.api.dmarket_api_client.account.Config") as mock_cfg:
             mock_cfg.DRY_RUN = True
             result = await account.get_real_balance()
 
         assert result == 50.0
+
+    @pytest.mark.asyncio
+    async def test_usd_and_withdrawable_logs_ratio(self):
+        """Spec shape: usd/usdAvailableToWithdraw are cent strings; ratio is logged."""
+        account = FakeAccount()
+        account.make_request = AsyncMock(
+            return_value={"usd": "4391", "usdAvailableToWithdraw": "1000"}
+        )
+
+        with (
+            patch("src.api.dmarket_api_client.account.Config") as mock_cfg,
+            patch("src.api.dmarket_api_client.account.logger") as mock_logger,
+        ):
+            mock_cfg.DRY_RUN = True
+            result = await account.get_real_balance()
+
+        assert result == 43.91
+        msg = mock_logger.info.call_args[0][0]
+        assert msg.startswith("OBSERVED (not used): usdAvailableToWithdraw=1000")
+        assert "ratio=0.2277" in msg
 
     @pytest.mark.asyncio
     async def test_neither_field_returns_zero(self):

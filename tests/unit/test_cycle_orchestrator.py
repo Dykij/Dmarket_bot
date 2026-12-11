@@ -626,6 +626,38 @@ class TestStagePostprocess:
 
     @pytest.mark.asyncio
     @patch("src.core.target_sniping.cycle_orchestrator.price_db")
+    async def test_postprocess_equity_uses_cost_basis_like_gates(self, mock_db):
+        """End-of-cycle equity = cash + cost basis (get_total_equity), same as the gates.
+
+        Previously it was cash + best_bid of titles present in agg_prices, so an open
+        position without a quote counted as 0 and showed up as a drawdown.
+        """
+        async def _fake_run(func, *a, **kw): return func(*a, **kw)
+        mock_db.run_in_thread = AsyncMock(side_effect=_fake_run)
+        mock_db.get_total_equity.return_value = {
+            "cash": 40.0, "frozen": 0.0, "available": 40.0,
+            "assets": 3.0, "total": 43.0, "count": 1,
+        }
+        mock_db.get_virtual_inventory.return_value = [{"hash_name": "No Quote Item", "buy_price": 3.0}]
+        orch = _make_orchestrator()
+        orch.deep_scan_counter = 1
+        orch.reprice_counter = 1
+        orch.inventory_mgr = MagicMock()
+        orch.client.get_real_balance = AsyncMock(return_value=40.0)
+        orch.risk.get_state.return_value = MagicMock(current_drawdown_pct=0.0)
+
+        ctx = _make_ctx(balance=43.0)
+        ctx.balance_before = 43.0
+        ctx.total_spent = 3.0
+        ctx.agg_prices = {}
+
+        await CycleOrchestrator._stage_postprocess(orch, ctx)
+
+        mock_db.get_total_equity.assert_called_with(40.0)
+        orch.risk._update_equity.assert_called_once_with(43.0)
+
+    @pytest.mark.asyncio
+    @patch("src.core.target_sniping.cycle_orchestrator.price_db")
     async def test_postprocess_handles_resale_error(self, mock_db):
         async def _fake_run(func, *a, **kw): return func(*a, **kw)
         mock_db.run_in_thread = AsyncMock(side_effect=_fake_run)

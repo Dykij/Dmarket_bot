@@ -95,10 +95,14 @@ async def test_stop_loss_demand_item_on_real_rows(
 
 
 @pytest.mark.asyncio
-async def test_postprocess_equity_includes_inventory_bid(
+async def test_postprocess_equity_includes_inventory_cost(
     real_db: PriceHistoryDB, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Protects src/core/target_sniping/cycle_orchestrator.py:449 _stage_postprocess() .get('hash_name') on real rows."""
+    """_stage_postprocess() end-of-cycle equity on real rows: cash + cost basis via get_total_equity.
+
+    Until 2026-12-10 it was cash + best_bid (47.5 here); now it matches the pre-trade gates
+    (owner decision 2026-12-10), so the bid in agg_prices no longer matters.
+    """
     monkeypatch.setattr("src.core.target_sniping.cycle_orchestrator.price_db", real_db)
     real_db.add_virtual_item(hash_name="X", buy_price=5.0, trade_lock_hours=0)
 
@@ -111,7 +115,7 @@ async def test_postprocess_equity_includes_inventory_bid(
 
     await orch._stage_postprocess(ctx)
 
-    orch.risk._update_equity.assert_called_once_with(47.5)
+    orch.risk._update_equity.assert_called_once_with(45.0)
 
 
 @pytest.mark.asyncio

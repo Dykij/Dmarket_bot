@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from src.utils.units import cents_to_usd
+
 logger = logging.getLogger("SnipingBot")
 
 
@@ -262,13 +264,15 @@ class TWAPExecutor:
                 resp = await self.client.get_market_items_v2(
                     game_id, limit=3, title=title
                 )
-                listings = resp.get("objects", [])
+                # Spec v2.0.0: /marketplace-api/v2/offers returns {items: [{priceCents, ...}]}
+                # (docs.dmarket.com/v1/swagger.html, fetched 2026-12-10); "objects"/"price.USD" are pre-v2.
+                listings = resp.get("items") or resp.get("objects") or []
                 if listings:
                     cheapest_cents = min(
-                        int(lst.get("price", {}).get("USD", 0))
+                        int(lst.get("priceCents", 0) or lst.get("price", {}).get("USD", 0))
                         for lst in listings
                     )
-                    current_price = cheapest_cents / 100.0
+                    current_price = cents_to_usd(cheapest_cents)
             except Exception as e:
                 logger.warning(
                     f"[TWAP] Price refresh failed for slice "

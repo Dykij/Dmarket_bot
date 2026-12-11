@@ -93,10 +93,15 @@ class FakeDMarketClient(_FeesMixin):
         **filters: Any,
     ) -> dict[str, Any]:
         self._record_call("get_market_items_v2")
+        # Only the wrapper mirrors spec v2.0.0 marketplacev2GetMarketplaceOffersResponse
+        # {items, total, cursor} (docs.dmarket.com/v1/swagger.html, fetched 2026-12-10).
+        # Item fields do not: spec items (marketplacev2OfferV2) carry offerId, priceCents
+        # as a string, createdAt as date-time; title, itemId and price.USD are not in the
+        # schema and stay here because the bot's readers fall back to them.
         if self._tick_ts < self._warmup_end_ts:
-            return {"objects": [], "total": 0}
+            return {"items": [], "total": 0, "cursor": ""}
         if filters.get("treeFilters") or cursor:
-            return {"objects": [], "total": 0}
+            return {"items": [], "total": 0, "cursor": ""}
 
         req_title = filters.get("title")
         price_from = int(filters["priceFrom"]) if filters.get("priceFrom") is not None else None
@@ -124,8 +129,9 @@ class FakeDMarketClient(_FeesMixin):
 
         matched.sort(key=lambda obj: (obj["priceCents"], obj["title"]))
         return {
-            "objects": matched[:limit],
+            "items": matched[:limit],
             "total": len(matched),
+            "cursor": "",
         }
 
     async def buy_items(self, offers: list[dict[str, Any]]) -> dict[str, Any]:

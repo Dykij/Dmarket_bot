@@ -243,6 +243,7 @@ def build_report(
         "top_decision_skip_reasons": _top_reasons(result.get("decision_skip_reasons", {})),
         "top_missed_opportunity_reasons": _top_reasons(result.get("missed_opportunity_reasons", {})),
         "top_risk_event_types": _top_reasons(result.get("risk_event_types", {})),
+        "top_risk_block_reasons": _top_reasons(result.get("risk_block_reasons", {})),
         "closed_pnl_grid": compute_pnl_grid(closed, is_closed=True),
         "open_pnl_grid": compute_pnl_grid(open_pos, is_closed=False),
         "hold_stats": compute_hold_stats(closed),
@@ -264,6 +265,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Turnover: `${report['turnover_usd']:.2f}`",
         f"- Cycles: `{report['cycles_total']}` | Velocity skips: `{report['velocity_skips']}` | Soft halt rejections: `{report['soft_halt_rejections']}` | Drawdown freeze skips: `{report['drawdown_freeze_skips']}`",
         f"- Max drawdown: `{report['max_drawdown']:.4f}` | Exit shifts: `{report['exit_shift_count']}`",
+        "- Pre-trade block reasons: "
+        + (
+            "; ".join(f"`{reason}`: `{cnt}`" for reason, cnt in report.get("top_risk_block_reasons", []))
+            or "`none`"
+        ),
         "",
         "## Closed Trades P&L Grid",
         "| Fee | Exit | Count | Sum PnL | Win Share | Median | P10 | P90 | 95% CI Mean |",

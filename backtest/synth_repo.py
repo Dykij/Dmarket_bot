@@ -85,7 +85,7 @@ def init_synthetic_repo(tmp_path: Path, *, with_tag: bool = True) -> tuple[Path,
     git(repo, "add", "snapshots")
     git(repo, "commit", "-m", "synthetic snapshots")
     if with_tag:
-        git(repo, "tag", "bt-v2")
+        git(repo, "tag", "bt-v3")
 
     commit = git(repo, "rev-parse", "HEAD")
     tree_hash = git(repo, "rev-parse", "HEAD:snapshots")
