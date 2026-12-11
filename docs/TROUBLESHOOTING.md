@@ -1,207 +1,75 @@
-# Troubleshooting Guide — Все ошибки и их решения (v14.9)
+# Решение типичных проблем
 
-Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+Актуально на 2026-12-11. Запуск — `docs/QUICK_START.md`, развёртывание — `docs/deployment.md`, безопасность — `docs/SECURITY.md`.
 
-> **Объединённое руководство по устранению неполадок DMarket Quantitative Engine**
-> 
-> **Последнее обновление:** Июнь 2026 | **Версия:** 14.9
+## Docker
 
----
-
-## 📋 Содержание
-
-- [Docker](#docker)
-- [Установка и настройка](#установка-и-настройка)
-- [Telegram Bot](#telegram-bot)
-- [DMarket API](#dmarket-api)
-- [База данных](#база-данных-и-миграции)
-- [v14.4 Balance-Aware](#v144-balance-aware-специфичные-ошибки)
-- [Исправленные баги](#исправленные-баги)
-
----
-
-## 🐳 Docker
-
-### Контейнер не запускается
+### Контейнер не запускается или unhealthy
 ```bash
 docker compose logs dmarket_bot
-# Проверьте:
-# 1. .env заполнен правильно
-# 2. Dockerfile собран (docker compose build)
-# 3. Порты не заняты
-# 4. curl -sf http://127.0.0.1:9091/healthz (health check)
+curl -sf http://127.0.0.1:9091/healthz   # внутри контейнера: docker compose exec dmarket_bot curl -sf http://127.0.0.1:9091/healthz
 ```
+Проверьте, что `.env` существует и заполнен, а `HEALTH_PORT` задан (в `docker-compose.yml` это `9091`). Без `HEALTH_PORT` сервер здоровья не стартует и healthcheck падает.
 
-### Ошибка: TelemetryConflictError / terminated by other getUpdates request
-**Причина:** Telegram bot работает в polling mode с другим инстансом.
-**Решение:** Убедитесь, что только один процесс использует TELEGRAM_BOT_TOKEN.
+### `telegram_bot` не стартует
+Сервис ждёт `service_healthy` у `dmarket_bot` (`docker-compose.yml`). Сначала добейтесь healthy у основного сервиса.
 
-### Health check failing
+### Не хватает памяти
+Лимиты в `docker-compose.yml`: 512M у `dmarket_bot`, 256M у `telegram_bot`. Поднимите `deploy.resources.limits.memory`.
+
+## Установка
+
+### `ModuleNotFoundError`
 ```bash
-# Проверьте, что HEALTH_PORT=9091 установлен в .env
-curl http://127.0.0.1:9091/healthz
-# Если нет ответа — бот не запущен или порт занят
+.venv/bin/pip install -r requirements.txt
 ```
+Запускайте как модуль из корня репозитория: `.venv/bin/python -m src`.
 
-### Memory limit reached
-```yaml
-# В docker-compose.yml увеличьте memory limit
-deploy:
-  resources:
-    limits:
-      memory: 1G  # было 512M
-```
+## Telegram-панель
 
-### Docker build fails on ARM64 (Raspberry Pi)
-```bash
-# Проверьте архитектуру базового образа и доступность piwheels / wheels для зависимостей
-```
+### Панель не запускается: «No valid admin IDs found»
+Задайте `TELEGRAM_ADMIN_IDS` (числовые ID через запятую) или `TELEGRAM_ADMIN_ID` в `.env` (`src/telegram/control_bot/state.py:51-74`). Переменной нет в `.env.example` — добавьте вручную.
 
----
-
-## Установка и настройка
-
-### Ошибка: ModuleNotFoundError
-```bash
-pip install -r requirements.txt
-```
-
-### Ошибка: Database connection failed
-Для SQLite (по умолчанию) — ошибок не бывает. Бот создаёт БД автоматически.
-
----
-
-## Telegram Bot (v14.9)
-
-### Кнопки не работают / игнорируются
-**Проверьте:**
-1. `ADMIN_IDS` в Config (не `ADMIN_ID` — множественное число)
-2. Telegram bot token жив (@BotFather → /mybots)
-3. Нет другого процесса, запущенного с тем же токеном
-
-### Ошибка: entity offset X beyond message length (MarkdownV2)
-**Исправлено в v14.4**: все сообщения экранируются через `escape_md()`.
-
-### Кнопка TEST зависает / FSM не завершается
-**Исправлено в v14.4**: `cmd_test` разделена на две: команда и кнопка.
-После нажатия TEST — отправьте title предмета. CANCEL = выход.
-
-### Команда ANALYZE не отвечает
-**Исправлено в v14.4**: добавлен `await` перед `analyze_recent_trades()`.
-
-### Команда SELL-TOP не продаёт
-**Исправлено в v14.4**: `sell_inventory_items()` возвращает `list[int]`, сравнение фиксировано.
-
-### /start не работает (Markdown parse error)
-**Исправлено в v14.4**: все специальные символы экранируются.
-
-### Ошибка: got an unexpected keyword argument 'title'
-При отправке цены/статуса. Проверьте, что кнопка отправляет правильный формат.
-
----
+### Бот не реагирует на кнопки
+1. Ваш ID есть в `TELEGRAM_ADMIN_IDS`.
+2. Токен жив (@BotFather → /mybots).
+3. С этим токеном работает только один процесс: второй polling-процесс вызывает конфликт `getUpdates`.
 
 ## DMarket API
 
-### Ошибка: 401 Unauthorized
-**Причины:**
-1. Истёкшие API ключи
-2. Clock drift >120 секунд (авто-синхронизация через ClockSync)
-3. **Ранее:** расхождение Rust-подписи с Python fallback; `src/rust_core` → удалено без замены в `7f2bc37`, подпись теперь только PyNaCl (Ed25519).
+### 401 Unauthorized
+1. Ключи `DMARKET_PUBLIC_KEY` / `DMARKET_SECRET_KEY` неверны или отозваны — перевыпустить в настройках аккаунта DMarket.
+2. Расхождение времени: `/clock` показывает состояние синхронизации (`src/utils/clock_sync.py`).
+3. Подпись строится по точному отправляемому URL (Ed25519, PyNaCl; `src/api/dmarket_api_client/core.py`). Ошибка в коде, меняющая URL после подписи, тоже даёт 401.
 
-**Решение:**
-```bash
-# Проверьте ключи в .env
-# Перегенерируйте в https://dmarket.com/account/api-settings
-```
+Тело ошибки DMarket приходит в виде `{"Code": …, "Message": …}`; клиент читает оба регистра ключей.
 
-### Ошибка: 429 Rate Limit
-**Решение:** Circuit breaker делает exponential backoff (30s → 60s → 120s → 300s). Ждите.
+### 429 Too Many Requests
+Лимиты по эндпоинтам — `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py`); при 429 запросы замедляются автоматически. Если 429 частые — проверьте, не запущено ли два экземпляра бота с одними ключами.
 
-### Ошибка: RetryError / CANCEL_PANIC_OFFER_FAILED
-**Сценарий:** Ошибка при отмене ордера через PANIC.
-**Не критично.** Транзиторная ошибка DMarket API. Повторите PANIC через цикл.
-
-### Ошибка: RefreshTokenRequiredError / offers v1 migrated to v2
-**Решение:** Обновите API ключи. Все эндпоинты на v2.
-
----
-
-## База данных и миграции
-
-v14.4 использует **Dual SQLite** (state.db + history.db). Создаются автоматически.
+## База данных
 
 ### Нет таблиц / пустая БД
-Бот создаёт таблицы при первом запуске. Проверьте права на `data/`:
-```bash
-chmod 600 data/*.db
-```
+Таблицы создаются при первом запуске в `data/`. Проверьте, что каталог существует и доступен пользователю процесса (в Docker — `bot`).
 
-### SQLite database is locked
-**Решение:** Исправлено в v14.4 — WAL mode включён для параллельного доступа.
+### `database is locked`
+Базы работают в режиме WAL (`src/db/sqlite_helpers.py:5`). Блокировку обычно даёт второй процесс бота или внешний инструмент, держащий транзакцию открытой.
 
----
+## Бот не покупает
 
-## v14.9 Balance-Aware специфичные ошибки
+Сначала убедитесь, что это не DRY_RUN (`/status`, режим SIMULATION / LIVE). Затем найдите причину в логах:
 
-### Бот не покупает — "Drawdown freeze active"
-**Причина:** Баланс упал более чем на 15% от пика.
-**Решение:** Бот продолжит только продавать. Когда баланс восстановится — покупки возобновятся автоматически.
+| В логе | Причина | Что делать |
+|---|---|---|
+| `Drawdown freeze: …% >= …%. Sells only until recovery.` | Просадка ≥ 15% | Бот только продаёт; покупки вернутся после восстановления |
+| `Soft-halt active (drawdown …%)` | Просадка ≥ 5% | То же; порог — `SOFT_HALT_DRAWDOWN_PCT` |
+| `Max drawdown hit: …` | Просадка ≥ `MAX_DRAWDOWN_PCT` | Разобрать убытки до перезапуска |
+| `Daily loss limit hit: …` | Дневной убыток ≥ `MAX_DAILY_LOSS_USD` | Ждать следующего дня |
+| `Consecutive loss streak (…)` | 3 убытка подряд | Разобрать сделки |
+| `Insufficient balance: …` | Покупка больше баланса минус резерв $5 | Пополнить баланс |
+| `[VELOCITY] …x < 0.5x. Skipping.` | Оборот капитала за неделю ниже `CAPITAL_VELOCITY_MIN` | Ждать продаж |
+| `[LOCK-CAP] …` (уровень debug) | Под trade-lock больше `LOCK_AWARE_LIQUID_FRACTION` капитала | Ждать снятия lock |
 
-### Бот не покупает — "Capital velocity too low"
-**Причина:** Менее 0.5× оборота капитала в неделю.
-**Решение:** Продайте замороженные предметы вручную или подождите естественного оборота.
+Максимальная цена покупки: `max(MAX_SNIPING_PRICE_FLOOR, баланс × MAX_SNIPING_PRICE_BALANCE_FRACTION)` = `max($5, 10% баланса)`; если в окружении задан `MAX_SNIPING_PRICE_USD`, используется он; в любом случае не больше доступного баланса (`src/core/target_sniping/cycle_orchestrator.py:118-125`).
 
-### Бот не покупает — "Lock-aware cap reached"
-**Причина:** Более 80% капитала в trade-lock.
-**Решение:** Дождитесь разморозки предметов (7 дней). Уменьшите `LOCK_AWARE_LIQUID_FRACTION`.
-
-### Бот не покупает — "Price exceeds dynamic max"
-**Причина:** Цена предмета выше `max($5.00, balance × 10%)`.
-**Решение:** Пополните баланс или уменьшите `MAX_SNIPING_PRICE_FLOOR`.
-
-### "Half Kelly: no trade history, using MAX_POSITION_RISK_PCT"
-**Причина:** Нет завершённых сделок для расчёта win rate.
-**Решение:** После первых 3-5 сделок бот автоматически перейдёт на Kelly sizing.
-
-### Sandbox: "Affordable: X | Missed: Y"
-Это нормальный вывод симуляции. Missed — предметы, которые бот мог бы купить при большем балансе.
-
----
-
-## Исправленные баги (v14.9 changelog)
-
-### Docker
-- Новый multi-stage Dockerfile (убрал 432 MB Rust target/ из финального образа)
-- Non-root user (uid 1000), tini init, healthcheck
-- docker-compose с persistent volumes и memory limits
-
-### Telegram
-- `_ADMIN_ID` → `_ADMIN_IDS` (множественное число)
-- **Ранее:** `multi_source_oracle.py` в Telegram-командах (`commands/test.py`, `views.py`) → архивировано в `8e793a9` (2026-08-03) и удалено без замены в `2b8dcc0` (2026-08-05; остаточные комментарии обновлены в `cb70b75` 2026-11-25). **Причина:** стратегия ограничена DMarket (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
-- MarkdownV2 escaping для всех сообщений
-- `sqlite3.Row.get()` → `_row_bool()` helper
-- `await analyze_recent_trades()` (был пропущенный await)
-- `sell_inventory_items()` list → int сравнение
-- `cmd_test` split into command + button (FSM fix)
-
-### Core
-- Volume-tier fix: title_volume lookup получает реальные данные
-- Таблицы SQLite создаются при первом запуске
-- Lock-файл защищён SHA-256 хешем
-
----
-
-## 📚 Полезные ссылки
-
-- [ARCHITECTURE.md](ARCHITECTURE.md) — архитектура v14.9
-- [QUICK_START.md](QUICK_START.md) — быстрый старт
-- [deployment.md](deployment.md) — Docker + bare metal deployment
-- [DMarket API](https://docs.dmarket.com/)
-- [Telegram Bot API](https://core.telegram.org/bots/api)
-
-
-**Версия:** 14.9  
-**Создано:** Июнь 2026  
-
-
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
+Пороги меняются только после полного бэктеста (`AGENTS.md`).

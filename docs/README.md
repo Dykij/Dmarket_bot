@@ -1,20 +1,22 @@
 # 📚 DMarket Quantitative Engine Documentation
 
-Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+Актуально на 2026-12-11. Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
 
 ## Состав документации
 
 | Документ | Описание |
 |----------|----------|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура v14.9 Value Scanner Engine |
-| [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 |
-| [API_COMPLETE_REFERENCE.md](API_COMPLETE_REFERENCE.md) | Краткий справочник всех API эндпоинтов |
-| [TELEGRAM_BOT_API.md](TELEGRAM_BOT_API.md) | Документация Telegram Bot API |
-| [SECURITY.md](SECURITY.md) | Руководство по безопасности |
-| [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker + bare metal) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура и текущее состояние (Current State) |
+| [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 (первичный источник — https://docs.dmarket.com/v1/swagger.html) |
+| [DATABASE_ANALYSIS.md](DATABASE_ANALYSIS.md) | Схема баз SQLite |
+| [CS2_FINANCIAL_INSTRUMENTS.md](CS2_FINANCIAL_INSTRUMENTS.md) | Рыночные метрики CS2 (стакан, VPIN, CVD, float) |
+| [SECURITY.md](SECURITY.md) | Безопасность: DRY_RUN, ключи, доступ к Telegram |
+| [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker и без Docker) |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Решение типичных проблем |
 | [deployment.md](deployment.md) | Развёртывание |
-| [STRATEGY_ROADMAP.md](STRATEGY_ROADMAP.md) | Стратегия и roadmap v14.9 |
+| [STRATEGY_ROADMAP.md](STRATEGY_ROADMAP.md) | Стратегия и roadmap |
+
+- **Ранее:** `API_COMPLETE_REFERENCE.md` (REST API бота, которого нет), `TELEGRAM_BOT_API.md` (копия справочника Telegram 9.2), `API_ANALYSIS.md`, `ANALYSIS_TYPES.md` (общая методология; есть скиллы `archy-check`, `security-audit`, `python-asyncio`) → удалены 2026-12-11.
 
 ## Стратегия бота (DMarket-only)
 

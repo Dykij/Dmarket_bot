@@ -1,173 +1,40 @@
-# Deployment Guide (v14.9)
+# Развёртывание
 
-Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+Актуально на 2026-12-11. Быстрый старт и переменные окружения — `docs/QUICK_START.md`.
 
-**Версия**: 14.9.0
-**Последнее обновление**: Июнь 2026
+Деплой на продовый сервер выполняет только владелец. `DRY_RUN` остаётся `true`, пока владелец явно не решит иначе (`AGENTS.md`).
 
----
+## Docker
 
-## 📋 Обзор
+Образ (`Dockerfile`): двухстадийная сборка на `python:3.13-slim`, пользователь `bot`, init `tini`, `STOPSIGNAL SIGTERM`, `CMD ["python", "-m", "src"]`, `HEALTHCHECK` через `curl -sf http://127.0.0.1:9091/healthz`.
 
-Руководство по развертыванию DMarket Quantitative Engine. Поддерживаемые платформы:
-- **Docker** (рекомендовано) — x86_64 + ARM64 (Raspberry Pi 4/5, mini-PC, сервер)
-- **Bare metal** — Python 3.14 напрямую на Linux (в Docker: `python:3.13-slim`)
-- **Совместимость**: Intel Celeron, Raspberry Pi 4/5, Steam Deck, любой Linux x86_64/aarch64
+Сервисы (`docker-compose.yml`):
 
----
-
-## 🐳 Docker (Рекомендовано)
-
-### Требования к хосту
-
-| Параметр | Минимум | Рекомендовано |
-|---|---|---|
-| **CPU** | 1 ядро (x86_64 или ARM64) | 2+ ядра |
-| **RAM** | 512 MB | 1+ GB |
-| **Диск** | 2 GB свободно | 10+ GB (логи + БД) |
-| **ОС** | Linux с Docker 20.10+ | Debian 12, Ubuntu 22.04, Raspberry Pi OS |
-| **Docker** | docker + docker compose | docker compose v2 |
-
-### Быстрый запуск
-
-```bash
-git clone https://github.com/Dykij/Dmarket_bot.git
-cd Dmarket_bot
-cp .env.example .env
-# Отредактировать .env — заполнить ключи
-
-# Запустить основной бот
-docker compose up -d
-
-# Смотреть логи
-docker compose logs -f
-
-# Опционально — Telegram admin
-docker compose --profile telegram up -d
-```
-
-### docker-compose.yml (v14.9)
-
-```yaml
-services:
-  dmarket_bot:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    env_file: .env
-    volumes:
-      - ./data:/app/data       # SQLite persistence
-      - ./logs:/app/logs       # Log persistence
-    healthcheck:
-      test: curl -sf http://127.0.0.1:9091/healthz
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-
-  telegram_bot:  # (optional — profile: telegram)
-    command: python -m src.telegram.control_bot
-    memory: 256M
-```
-
-### Команды Docker
-
-```bash
-docker compose build              # сборка
-docker compose up -d              # запуск
-docker compose logs -f            # логи
-docker compose down               # остановка
-docker compose --profile telegram up -d   # + Telegram
-```
-
----
-
-## 🍓 Raspberry Pi Deployment
-
-### Совместимость
-
-| Модель | Архитектура | RAM | Docker | Вердикт |
+| Сервис | Контейнер | Запуск | Память (limit / reservation) | Healthcheck |
 |---|---|---|---|---|
-| **Pi 5 (4+ GB)** | ARM64 | 4-8 GB | ✅ | ⭐ Лучший |
-| **Pi 4 (2+ GB)** | ARM64 | 2-8 GB | ✅ | ⭐ Отлично |
-| Pi 400 (4 GB) | ARM64 | 4 GB | ✅ | ✅ Хорошо |
-| Pi 3 B+ (1 GB) | ARM64 | 1 GB | ✅ | ⚠️ Тесно |
-| Pi Zero 2 W | ARM64 | 512 MB | ⚠️ | ❌ Мало RAM |
-| Pi Zero W | ARMv6 | 512 MB | ❌ | ❌ Нет ARM64 |
+| `dmarket_bot` | `dmarket_bot` | `python -m src`, `HEALTH_PORT=9091` | 512M / 128M | `curl -sf http://127.0.0.1:9091/healthz` |
+| `telegram_bot` (profile `telegram`) | `dmarket_telegram` | `python -m src.telegram.control_bot` | 256M / 64M | ждёт `service_healthy` у `dmarket_bot` |
 
-### Настройка Pi
+Оба сервиса читают `.env`, монтируют `./data:/app/data` и `./logs:/app/logs`, сеть `dmarket_net`.
 
 ```bash
-# 1. Raspberry Pi OS Lite 64-bit (Bookworm)
-# 2. Установка Docker
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker $USER
-
-# 3. Клонирование и запуск
-git clone https://github.com/Dykij/Dmarket_bot.git
-cd Dmarket_bot
-cp .env.example .env
-# Заполнить ключи
+docker compose build
 docker compose up -d
+docker compose --profile telegram up -d
+docker compose logs -f dmarket_bot
+docker compose down          # SIGTERM → бот закрывает цикл штатно
 ```
 
-**Важно**: Для всех зависимостей есть Python wheels с ARM64-поддержкой (через piwheels). Подпись и парсинг выполняются на Python (PyNaCl / orjson).
-
----
-
-## 💻 Мини-ПК / Intel Celeron
-
-Подходит любой x86_64 Linux мини-ПК:
-- Intel Celeron J4125/N5105/N100 (4 ядра, 4+ GB RAM)
-- Intel NUC / ASUS PN-series
-- HP EliteDesk / Dell OptiPlex mini
-- Lenovo ThinkCentre Tiny
-
-Установка идентична Raspberry Pi: `docker compose up -d`.
-
----
-
-## 🔧 Manual Deployment (без Docker)
-
-### Требования
-
-- Python 3.14 (в Docker: `python:3.13-slim`)
-- Linux (Debian/Ubuntu recommended)
-
-### Установка
-
-```bash
-# Системные зависимости (Debian/Ubuntu)
-sudo apt install build-essential curl pkg-config libssl-dev
-
-# Проект
-git clone https://github.com/Dykij/Dmarket_bot.git
-cd Dmarket_bot
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Конфигурация
-cp .env.example .env
-nano .env
-
-# Запуск
-python -m src
-```
-
-### Systemd Service
+## Без Docker (systemd)
 
 ```ini
-# /etc/systemd/system/dmarket-bot.service
 [Unit]
-Description=DMarket Quantitative Engine
-After=network.target
+Description=DMarket bot
+After=network-online.target
 
 [Service]
 User=bot
 WorkingDirectory=/home/bot/Dmarket_bot
-Environment="PATH=/home/bot/Dmarket_bot/.venv/bin"
 EnvironmentFile=/home/bot/Dmarket_bot/.env
 ExecStart=/home/bot/Dmarket_bot/.venv/bin/python -m src
 Restart=always
@@ -177,49 +44,18 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable dmarket-bot
-sudo systemctl start dmarket-bot
-```
+Telegram-панель — отдельный unit с `ExecStart=… -m src.telegram.control_bot`.
 
----
+## Мониторинг
 
-## 🏭 Production Checklist
+- HTTP-сервер здоровья (`src/utils/health_server.py`): `/healthz`, `/readyz`, `/metrics`. Включается только при заданном `HEALTH_PORT`, слушает `127.0.0.1` (переопределяется `HEALTH_HOST`). Если задан `HEALTH_PASSWORD`, требуется HTTP Basic Auth (`HEALTH_USERNAME`/`HEALTH_PASSWORD`).
+- Отчёты об ошибках в Telegram: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (`src/risk/error_reporter.py:271-272`).
+- Команды `/status`, `/daily`, `/pnl` в Telegram-панели.
 
-- [ ] **DRY_RUN=true** первые 48 часов
-- [ ] `.env` permissions: `chmod 600 .env`
-- [ ] `data/` и `logs/` в `.gitignore` (уже есть)
-- [ ] Memory limits в docker-compose.yml (512M)
-- [ ] Health check настроен (HTTP :9091/healthz)
-- [ ] Баланс DMarket ≥ $20 (минимум для работы balance-аware)
-- [ ] DMarket `EndpointRateLimiter` активен (`src/api/dmarket_api_client/rate_limiter.py`)
-- [ ] Telegram bot token жив и без конфликтов
-- [ ] Lock file механизм активен (bot.lock)
+## Перед включением реальной торговли (решение владельца)
 
----
-
-## 📊 Мониторинг
-
-### Health Server (встроенный)
-- `http://127.0.0.1:9091/healthz` — основные проверки
-- `http://127.0.0.1:9091/readyz` — готовность к работе
-- `http://127.0.0.1:9190/metrics` — Prometheus метрики
-
-### Docker healthcheck
-```yaml
-healthcheck:
-  test: ["CMD", "curl", "-sf", "http://127.0.0.1:9091/healthz"]
-  interval: 30s
-  timeout: 10s
-  retries: 3
-```
-
-### Telegram Admin
-16 кнопок управления: статус, баланс, инвентарь, тест, цены и др.
-
-
-**Подробнее**: [ARCHITECTURE.md](ARCHITECTURE.md), [QUICK_START.md](QUICK_START.md)
-
-
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
+1. Полный `pytest tests/` зелёный на деплоимом коммите.
+2. Пороги и формулы не менялись без полного бэктеста.
+3. Задан `ENCRYPTION_KEY`; `.env` с правами `600`, не в git.
+4. `DRY_RUN=false` и `ENVIRONMENT=production` — оба, иначе бот вернёт DRY_RUN (`src/__main__.py:134-140`).
+5. Проверен путь экстренной остановки: `/stop_bot`, `/panic` (`docs/SECURITY.md`).

@@ -1,132 +1,68 @@
-# Быстрый старт: DMarket Quantitative Engine (v14.9)
+# Быстрый старт
 
-Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+Актуально на 2026-12-11. Архитектура — `docs/ARCHITECTURE.md` (Current State), изменения — `CHANGELOG.md`.
 
-**Дата**: Июнь 2026 г.
-**Версия**: 14.9.0
-**Концепция**: Value Detection Scanner + Spread Sniper (dual-signal)
+Бот торгует только на DMarket (`src/core/target_sniping/`); внешних площадок и оракулов нет (`2b8dcc0`, `cb70b75`).
 
----
+## Режим DRY_RUN
 
-## ⚠️ РЕЖИМ БЕЗОПАСНОСТИ: DRY_RUN
+- По умолчанию `DRY_RUN = True` (`src/config.py:241`): бот находит сделки, но не отправляет их.
+- Даже при `DRY_RUN=false` бот принудительно вернёт `DRY_RUN=true`, если `ENVIRONMENT` не задан или равен `development` (`src/__main__.py:134-140`). Живая торговля требует обоих: `DRY_RUN=false` и `ENVIRONMENT=production`.
+- При `DRY_RUN=false` обязателен `ENCRYPTION_KEY` (`src/utils/vault.py:59-73`).
 
-По умолчанию бот запускается в режиме **DRY_RUN=true**.
-- ✅ **Симуляция**: Бот находит сделки, но не отправляет их на биржу.
-- ✅ **Ваш баланс защищен**.
-- 🔴 **LIVE**: Для реальной торговли установите `DRY_RUN=false` в файле `.env` только после 48 часов успешных тестов.
+## Требования
 
----
+- Docker с Compose v2 (образ `python:3.13-slim`, `Dockerfile:15,44`) или Python 3.14 для локального запуска.
+- Ключи DMarket API (public/secret, Ed25519) из настроек аккаунта DMarket.
+- Для Telegram-панели — токен бота от @BotFather и ваш числовой Telegram ID.
 
-## 📋 Предварительные требования
-
-- ✅ Docker 20.10+ **или** Python 3.14 (Docker: `python:3.13-slim`)
-- ✅ Telegram Bot Token ([@BotFather](https://t.me/BotFather))
-- ✅ DMarket API Keys ([DMarket Profile](https://dmarket.com/profile/api))
-- ✅ **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено в торговом контуре на DMarket `agg_prices` (`filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05); остаточные ссылки и `*_API_KEY` очищены в `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Причина:** стратегия ограничена DMarket OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
-- ✅ Мини-ПК или Raspberry Pi 4/5 с Linux
-
----
-
-## 🛠 Быстрый старт (Docker — рекомендовано)
+## Docker (рекомендуется)
 
 ```bash
-git clone https://github.com/Dykij/Dmarket_bot.git
-cd Dmarket_bot
-cp .env.example .env
-# Заполните ключи в .env:
-#   DMARKET_PUBLIC_KEY, DMARKET_SECRET_KEY, TELEGRAM_BOT_TOKEN
-
-docker compose up -d          # запуск торгового бота
-docker compose logs -f        # смотреть логи
-docker compose --profile telegram up -d   # + Telegram admin (опционально)
+cp .env.example .env              # заполнить переменные из раздела ниже
+docker compose up -d              # торговый бот (сервис dmarket_bot)
+docker compose logs -f dmarket_bot
+docker compose --profile telegram up -d   # + Telegram-панель (сервис telegram_bot)
 ```
 
----
+Данные и логи — в `./data` и `./logs` на хосте (`docker-compose.yml`).
 
-## 🛠 Быстрый старт (без Docker)
+## Без Docker
 
 ```bash
-# 1. Клонирование
-git clone https://github.com/Dykij/Dmarket_bot.git
-cd Dmarket_bot
-
-# 2. Виртуальное окружение
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# 3. Конфигурация
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 cp .env.example .env
-# Заполните ключи
-
-# 5. Запуск
-python -m src
+.venv/bin/python -m src                       # торговый бот
+.venv/bin/python -m src.telegram.control_bot  # Telegram-панель (отдельный процесс)
 ```
 
----
+## Переменные окружения, которые читает код
 
-## 🔑 Конфигурация (.env)
+| Переменная | Где читается | Назначение |
+|---|---|---|
+| `DMARKET_PUBLIC_KEY`, `DMARKET_SECRET_KEY` | `src/config.py:34-35` | Ключи DMarket API |
+| `DRY_RUN` | `src/config.py:241` | `true` по умолчанию |
+| `ENVIRONMENT` | `src/__main__.py:134` | `production` нужен для живой торговли |
+| `ENCRYPTION_KEY` | `src/utils/vault.py:59` | Ключ Fernet; обязателен при `DRY_RUN=false` |
+| `TELEGRAM_BOT_TOKEN` | `src/telegram/control_bot/state.py`, `src/risk/error_reporter.py:271` | Токен бота |
+| `TELEGRAM_ADMIN_IDS` (или устаревшая `TELEGRAM_ADMIN_ID`) | `src/telegram/control_bot/state.py:51,61` | Кто может управлять ботом; без неё панель не стартует |
+| `TELEGRAM_CHAT_ID` | `src/risk/error_reporter.py:272` | Куда слать отчёты об ошибках |
+| `HEALTH_PORT`, `HEALTH_HOST`, `HEALTH_USERNAME`, `HEALTH_PASSWORD` | `src/utils/health_server.py` | HTTP `/healthz`, `/readyz`, `/metrics`; выключен, пока `HEALTH_PORT` не задан; по умолчанию `127.0.0.1` |
+| `LOG_LEVEL` | `src/__main__.py:34` | `INFO` по умолчанию |
 
-Минимальный `.env` для запуска:
+`.env.example` содержит много переменных, которые код больше не читает (`DATABASE_URL`, `REDIS_URL`, `SENTRY_DSN`, `MAX_TRADE_VALUE`, `ALLOWED_USERS` и др.), и не содержит `TELEGRAM_ADMIN_IDS` — ориентируйтесь на таблицу выше.
 
-```env
-# КЛЮЧИ (обязательно)
-DMARKET_PUBLIC_KEY=your_key
-DMARKET_SECRET_KEY=your_secret
-TELEGRAM_BOT_TOKEN=your_bot_token
-ENCRYPTION_KEY=your_fernet_key
+Торговые пороги (`BALANCE_RESERVE_USD`, `MAX_SNIPING_PRICE_*`, `DRAWDOWN_FREEZE_*`, `LOCK_AWARE_*`, `CAPITAL_VELOCITY_*` и др.) — поля `Config` в `src/config.py`; менять их можно только после полного бэктеста (`AGENTS.md`).
 
-# РЕЖИМ
-DRY_RUN=true
-```
+## Telegram-панель
 
-Полный список — в `.env.example`.
+Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/shadow`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`.
 
----
+Предметы с пометкой `exclusive` не продаются автоматически и через `/sell` (`AGENTS.md`, Key Invariants).
 
-## 🧬 v14.9 Новые возможности
+## Дальше
 
-### Balance-Aware Trading (v14.4+)
-- **Dynamic Max Price**: `max($5.00, balance × 10%)`. При $43 → $5, при $500 → $50
-- **Reserve Buffer**: $5 всегда неприкосновенны (снижено с $10 в v14.9)
-- **Half Kelly**: Келли (50%) для размера позиции
-- **Drawdown Freeze**: При просадке >15% — стоп покупок
-- **Capital Velocity**: Минимум 0.5× оборота/неделю
-
-### Стратегия и сканер
-- **Single-Venue DMarket**: **Ранее:** `value_pipelines.py` и `multi_source_oracle.py` → `value_pipelines.py` удалён без замены из рабочего контура в `1055ff9` (2026-08-02, дубликат `filter.py`), а внешние оракулы удалены и заменены в `filter.py`/`resale_prod.py`/`resale_pipeline.py` на DMarket `agg_prices` в `2b8dcc0` (2026-08-05), с очисткой остатков в `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Причина:** стратегия ограничена DMarket (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
-- **OBI & Spread**: Внутрирыночный анализ стакана и спреда на DMarket (`src/core/target_sniping/`)
-- **Relaxed Microstructure**: HFT фильтры настраиваются в `src/config.py`
-
-### Docker
-- Multi-stage build для x86_64 + ARM64 (Raspberry Pi, Celeron)
-- Health check `/healthz`, memory limits, persistent volumes
-
-### Архитектура
-- Модули: `microstructure` (4 файла), `target_sniping` (`src/core/target_sniping/`), `dmarket_api_client` (`src/api/dmarket_api_client/`)
-- Telegram: панель управления и команды в `src/telegram/control_bot/`
-
----
-
-## 📡 Основные команды Telegram (16 кнопок)
-
-| Кнопка | Действие |
-|---|---|
-| STATUS | Текущий статус + баланс |
-| INVENTORY | Просмотр инвентаря |
-| BALANCE | Баланс и динамика |
-| SELL-TOP | Продажа топ-предмета |
-| ANALYZE | Анализ сделок |
-| TEST | Тестовый цикл |
-| PRICES | Цены на предметы |
-| CLOCK | Синхронизация времени |
-| REFRESH | Обновление данных |
-| PANIC | Отмена всех ордеров |
-| STOP/START | Стоп/пуск торговли |
-| HELP | Справка по командам |
-| LOGOUT | Выход из админ-панели |
-| DONATE | Ссылка на донат |
-| CANCEL | Отмена операции |
-
-
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
+- `docs/deployment.md` — развёртывание и systemd.
+- `docs/TROUBLESHOOTING.md` — типичные ошибки.
+- `docs/SECURITY.md` — ключи, доступ, экстренная остановка.
