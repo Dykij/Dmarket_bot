@@ -1,18 +1,18 @@
-# Fixed dependency versions for backtest runs (O6/P4, 2026-12-08).
+# Fixed dependency versions for backtest runs (O6/P4, 2026-12-08; deps upgrade 2026-12-11).
 # Source: uv pip freeze of the Deck venv (/usr/bin/python3.14 3.14.8, SQLite 3.54.0), 210 packages.
 # Used as a pip/uv constraints file: -r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock
 aiocache==0.12.3
 aiofiles==25.1.0
 aiogram==3.29.0
 aiohappyeyeballs==2.6.2
-aiohttp==3.14.1
+aiohttp==3.14.4
 aiometer==1.0.0
 aiosignal==1.4.0
 alabaster==1.0.0
 alembic==1.18.4
 annotated-doc==0.0.4
 annotated-types==0.7.0
-anyio==4.14.0
+anyio==4.14.2
 apscheduler==3.11.2
 archy==0.36.0
 ast-serialize==0.5.0
@@ -27,7 +27,7 @@ basedpyright==1.40.1
 bcrypt==5.0.0
 black==26.5.1
 cachetools==7.1.4
-certifi==2026.5.20
+certifi==2026.10.18
 cffi==2.0.0
 cfgv==3.5.0
 charset-normalizer==3.4.7
@@ -37,7 +37,7 @@ codecov==2.1.13
 colorama==0.4.6
 contourpy==1.3.3
 coverage==7.14.1
-cryptography==49.0.0
+cryptography==50.0.0
 cycler==0.12.1
 dependency-injector==4.49.0
 distlib==0.4.3
@@ -93,7 +93,7 @@ mkdocs-material==9.7.6
 mkdocs-material-extensions==1.3.1
 msgpack==1.2.0
 msgspec==0.21.1
-multidict==6.7.1
+multidict==6.9.1
 mypy==2.1.0
 mypy-extensions==1.1.0
 narwhals==2.22.1
@@ -110,7 +110,7 @@ pact-python-ffi==0.5.4.0
 paginate==0.5.7
 pandas==3.0.3
 pathspec==1.1.1
-pillow==12.2.0
+pillow==13.0.0
 platformdirs==4.10.0
 plotly==6.8.0
 pluggy==1.6.0
@@ -122,7 +122,7 @@ py==1.11.0
 pycparser==3.0
 pydantic==2.13.4
 pydantic-core==2.46.4
-pydantic-settings==2.14.1
+pydantic-settings==2.14.2
 pydeps==1.12.20
 pygments==2.20.0
 pyjwt==2.13.0
@@ -203,11 +203,11 @@ types-setuptools==82.0.0.20260518
 typing-extensions==4.15.0
 typing-inspection==0.4.2
 tzlocal==5.4
-urllib3==2.7.0
+urllib3==2.8.0
 uvicorn==0.49.0
 vcrpy==8.2.0
 virtualenv==21.5.0
 vulture==2.16
 watchdog==6.0.0
 wrapt==2.2.1
-yarl==1.24.2
+yarl==1.25.1
