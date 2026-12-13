@@ -99,13 +99,23 @@ def classify_trade_lee_ready(
     return None
 
 
+def _trade_side(sale: dict[str, Any], price: float, running_mid: float) -> int | None:
+    """True aggressor side from last-sales txOperationType (+1/-1) when known; otherwise the
+    price-vs-running-mid heuristic (audit 2026-12-13: the side was inferred even though the
+    API reports it)."""
+    side = sale.get("side")
+    if side in (1, -1):
+        return int(side)
+    return classify_trade_lee_ready(price, running_mid)
+
+
 def compute_cvd(sales: list[dict[str, Any]], prev_mid: float = 0.0) -> float:
     cvd = 0.0
     running_mid = prev_mid
     for s in sales:
         price = s.get("price", 0.0)
         qty = s.get("amount", 1)
-        direction = classify_trade_lee_ready(price, running_mid)
+        direction = _trade_side(s, price, running_mid)
         if direction is not None:
             cvd += direction * qty
         if price > 0:
@@ -140,7 +150,7 @@ def compute_vpin(sales: list[dict[str, Any]], n_buckets: int = 8) -> float | Non
     for s in sales:
         price = s.get("price", 0.0)
         qty = s.get("amount", 1)
-        direction = classify_trade_lee_ready(price, running_mid) or 0
+        direction = _trade_side(s, price, running_mid) or 0
         bucket_total += qty
         bucket_imbalance += direction * qty
         running_mid = running_mid * 0.9 + price * 0.1 if price > 0 else running_mid

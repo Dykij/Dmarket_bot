@@ -271,7 +271,7 @@ Scanner → Aggregated Prices → OBI Filter → Demand Score → Peak Check →
 # Справка по запуску матрицы 4x2 (M0, M1, M1-E3, M1-S0 x $43/$1000)
 .venv/bin/python -B -m backtest.run_matrix --help
 
-# Запуск матрицы 4x2 (константа замороженного датасета в backtest/run_matrix.py:22 — ed8c5f6d512bb9e59d7dba2b1857efcb286ed994)
+# Запуск матрицы 4x2 (константа замороженного датасета в backtest/run_matrix.py:38 — ed8c5f6d512bb9e59d7dba2b1857efcb286ed994)
 .venv/bin/python -B -m backtest.run_matrix \
   --data-commit <DATA_COMMIT> \
   --expect-tree-hash <EXPECT_TREE_HASH> \

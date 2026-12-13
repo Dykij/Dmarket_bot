@@ -129,23 +129,38 @@ class MarkovRegimeDetector:
 # ══════════════════════════════════════════════════════════════════════
 
 
-def hurst_exponent(prices: list[float], max_lag: int = 20) -> float | None:
-    """Estimate Hurst exponent via Rescaled Range (R/S) analysis.
+def _expected_rs(n: int) -> float:
+    """Anis–Lloyd expected R/S for i.i.d. noise of window n, with the Peters (n-0.5)/n factor."""
+    tail = sum(math.sqrt((n - i) / i) for i in range(1, n))
+    if n <= 340:
+        g = math.exp(math.lgamma((n - 1) / 2) - math.lgamma(n / 2)) / math.sqrt(math.pi)
+    else:
+        g = 1.0 / math.sqrt(n * math.pi / 2)
+    return (n - 0.5) / n * g * tail
 
-    Reference: Mandelbrot (1972), Lo & MacKinlay (1988)
 
-    H > 0.5 → trending (persistent, momentum strategies work)
-    H = 0.5 → random walk (no predictability)
-    H < 0.5 → mean-reverting (anti-persistent, reversion strategies work)
+def hurst_exponent(prices: list[float], max_lag: int = 20, min_lag: int = 8) -> float | None:
+    """Estimate the Hurst exponent via bias-corrected Rescaled Range (R/S) analysis.
+
+    Reference: Mandelbrot (1972); Anis & Lloyd (1976); Peters (1994).
+
+    Audit 2026-12-13: classical R/S over lags 2..19 is biased up on short samples (a random
+    walk read H ≈ 0.66, "trending" on 81% of noise) and lag 2 always gives R/S = 1. Now:
+        H = 0.5 + slope of [log(R/S)_n - log E[R/S]_n] on log n,  n = min_lag..max_lag,
+    where E[R/S]_n is the Anis–Lloyd expectation for i.i.d. returns, so noise reads H ≈ 0.5.
+
+    H > 0.5 → trending, H ≈ 0.5 → random walk, H < 0.5 → mean-reverting.
 
     Args:
         prices: Price series (oldest first).
-        max_lag: Maximum lag for R/S calculation (default 20).
+        max_lag: Largest window (default 20).
+        min_lag: Smallest window (default 8).
 
     Returns:
-        Hurst exponent [0, 1] or None if insufficient data.
+        Hurst exponent clipped to [0, 1], or None if there is too little data or a
+        non-finite price.
     """
-    if len(prices) < max_lag * 2:
+    if len(prices) < max_lag * 2 or any(not math.isfinite(p) for p in prices):
         return None
 
     returns = []
@@ -156,20 +171,13 @@ def hurst_exponent(prices: list[float], max_lag: int = 20) -> float | None:
     if len(returns) < max_lag:
         return None
 
-    rs_values: list[tuple[float, float]] = []
-
-    for lag in range(2, min(max_lag + 1, len(returns) // 2)):
-        # Split returns into non-overlapping windows of size `lag`
+    points: list[tuple[float, float]] = []
+    for lag in range(max(3, min_lag), min(max_lag + 1, len(returns) // 2 + 1)):
         num_windows = len(returns) // lag
-        if num_windows < 1:
-            continue
-
         rs_list: list[float] = []
         for w in range(num_windows):
             window = returns[w * lag:(w + 1) * lag]
             mean_r = sum(window) / lag
-
-            # Cumulative deviations from mean
             cumdev = 0.0
             max_cumdev = float('-inf')
             min_cumdev = float('inf')
@@ -177,33 +185,26 @@ def hurst_exponent(prices: list[float], max_lag: int = 20) -> float | None:
                 cumdev += r - mean_r
                 max_cumdev = max(max_cumdev, cumdev)
                 min_cumdev = min(min_cumdev, cumdev)
-
-            R = max_cumdev - min_cumdev
             S = (sum((r - mean_r) ** 2 for r in window) / lag) ** 0.5
-
             if S > 1e-12:
-                rs_list.append(R / S)
-
+                rs_list.append((max_cumdev - min_cumdev) / S)
         if rs_list:
             avg_rs = sum(rs_list) / len(rs_list)
-            rs_values.append((math.log(lag), math.log(max(avg_rs, 1e-10))))
+            points.append((math.log(lag), math.log(max(avg_rs, 1e-10)) - math.log(_expected_rs(lag))))
 
-    if len(rs_values) < 3:
+    if len(points) < 3:
         return None
 
-    # Linear regression: log(R/S) = H * log(n) + c
-    n = len(rs_values)
-    sum_x = sum(x for x, _ in rs_values)
-    sum_y = sum(y for _, y in rs_values)
-    sum_xy = sum(x * y for x, y in rs_values)
-    sum_x2 = sum(x * x for x, _ in rs_values)
-
+    n = len(points)
+    sum_x = sum(x for x, _ in points)
+    sum_y = sum(y for _, y in points)
+    sum_xy = sum(x * y for x, y in points)
+    sum_x2 = sum(x * x for x, _ in points)
     denom = n * sum_x2 - sum_x * sum_x
     if abs(denom) < 1e-12:
         return None
-
-    H = (n * sum_xy - sum_x * sum_y) / denom
-    return round(max(0.0, min(1.0, H)), 4)
+    slope = (n * sum_xy - sum_x * sum_y) / denom
+    return round(max(0.0, min(1.0, 0.5 + slope)), 4)
 
 
 def regime_with_hurst(

@@ -136,7 +136,8 @@ class _PositionGuardMixin:
                 # Dynamic time-based stop: EWMA volatility → hold days
                 try:
                     history = await _run_db(db, db.get_recent_prices, it["hash_name"], days=14)
-                    prices = [p for p, _ in history if p > 0]
+                    # get_recent_prices returns NEWEST FIRST (ORDER BY recorded_at DESC); ewma_volatility expects oldest first (audit 2026-12-13)
+                    prices = [p for p, _ in reversed(history) if p > 0]
 
                     if len(prices) >= 10:
                         vol = ewma_volatility(prices, alpha=0.06)

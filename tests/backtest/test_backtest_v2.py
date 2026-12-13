@@ -187,6 +187,40 @@ async def test_a_buy_at_best_ask_price_cents() -> None:
     assert res["buy_trades"][0]["bid"] == pytest.approx(1.15)
 
 
+@pytest.mark.asyncio
+async def test_o3b_no_buy_on_inverted_tick() -> None:
+    """O3b: при buy_inverted=False на перевёрнутом тике (ask < bid) оффер не выставляется, покупки нет."""
+    t0 = WARMUP_END + 300
+    timeline = [
+        (t0, {TITLE_A: _quote(TITLE_A, ask=1.00, bid=1.15, offer_id=f"{TITLE_A}#1", created_at=t0)}),
+    ]
+    res = await _run_bt(
+        timeline,
+        start_balance_usd=1000.0,
+        warmup_end_ts=WARMUP_END,
+        tracked_titles=[TITLE_A],
+        buy_inverted=False,
+    )
+    assert res["open_positions_count"] == 0
+    assert len(res["buy_trades"]) == 0
+    assert res["buy_inverted"] is False
+
+
+@pytest.mark.asyncio
+async def test_o3b_buys_on_normal_tick() -> None:
+    """O3b: при buy_inverted=False нормальный стакан (ask >= bid) даёт оффер, перевёрнутый — нет."""
+    t0 = WARMUP_END + 300
+    client = FakeDMarketClient(
+        balance_provider=lambda: 1000.0, warmup_end_ts=WARMUP_END, buy_inverted=False
+    )
+    client.set_tick(t0, {TITLE_A: _quote(TITLE_A, ask=1.20, bid=1.10, offer_id="n#1", created_at=t0)})
+    normal = await client.get_market_items_v2("a8db", title=TITLE_A)
+    assert len(normal["items"]) == 1
+    client.set_tick(t0, {TITLE_A: _quote(TITLE_A, ask=1.00, bid=1.15, offer_id="i#1", created_at=t0)})
+    inverted = await client.get_market_items_v2("a8db", title=TITLE_A)
+    assert len(inverted["items"]) == 0
+
+
 @pytest.fixture()
 def _disable_capital_velocity() -> Any:
     """Disable CAPITAL_VELOCITY_ENABLED for tests isolating episode/saturation gates; restored after test."""

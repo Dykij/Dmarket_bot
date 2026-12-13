@@ -257,7 +257,13 @@ class _HistoryMixin:
         """
         now = clock.now_ts()
         rows = [
-            (hash_name, t["price"], str(t.get("date")) if t.get("date") else None, now)
+            (
+                hash_name,
+                t["price"],
+                str(t.get("date")) if t.get("date") else None,
+                now,
+                t.get("side") if t.get("side") in (1, -1) else None,
+            )
             for t in trades
             if t.get("price", 0) > 0
         ]
@@ -265,9 +271,12 @@ class _HistoryMixin:
             return 0
         with self.history_conn:
             self.history_conn.executemany(
-                "INSERT OR IGNORE INTO trade_history "
-                "(hash_name, price, trade_date, recorded_at) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO trade_history "
+                "(hash_name, price, trade_date, recorded_at, side) "
+                "VALUES (?, ?, ?, ?, ?) "
+                # same sale seen again (idx_trade_unique): keep the row, fill a side saved as NULL
+                "ON CONFLICT(hash_name, price, trade_date) DO UPDATE SET "
+                "side = COALESCE(trade_history.side, excluded.side)",
                 rows,
             )
         return len(rows)
@@ -275,16 +284,28 @@ class _HistoryMixin:
     def get_trade_history(
         self, hash_name: str, days: int = 30, limit: int = 200,
     ) -> list[dict[str, Any]]:
-        """Read accumulated trade history for microstructure analysis."""
+        """Read the most recent `limit` trades within `days`, oldest first.
+
+        Audit 2026-12-13: time is the trade's own unix timestamp (`trade_date`, last-sales
+        `date`) when it is numeric, else the insert time; the old query returned the OLDEST
+        `limit` rows by insert time, so CVD/VPIN/VWAP ran on a stale window.
+        """
         cutoff = clock.now_ts() - (days * 86400)
         with self._history_lock_ctx():
             rows = self.history_conn.execute(
-                "SELECT price, recorded_at FROM trade_history "
-                "WHERE hash_name = ? AND recorded_at > ? "
-                "ORDER BY recorded_at ASC LIMIT ?",
+                "SELECT price, side, ts FROM ("
+                "  SELECT id, price, side, "
+                "    CASE WHEN trade_date GLOB '[0-9]*' AND trade_date NOT GLOB '*[^0-9.]*' "
+                "         THEN CAST(trade_date AS REAL) ELSE recorded_at END AS ts "
+                "  FROM trade_history WHERE hash_name = ?"
+                ") WHERE ts > ? ORDER BY ts DESC, id DESC LIMIT ?",
                 (hash_name, cutoff, limit),
             ).fetchall()
-        return [{"price": r["price"]} for r in rows]  # compatible with microstructure API
+        # compatible with the microstructure API: price, timestamp (seconds), side (+1/-1/None)
+        return [
+            {"price": r["price"], "timestamp": r["ts"], "side": r["side"]}
+            for r in reversed(rows)
+        ]
 
     @with_db_retry(operation_name="cleanup_old_trades")  # P1-5: retry on transient lock
     def cleanup_old_trades(self, days: int = 90) -> int:

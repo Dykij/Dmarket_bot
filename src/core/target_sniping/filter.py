@@ -448,7 +448,8 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         # --- v15.7: Microstructure pipeline (extracted from inline checks) ---
         # v15.9: Fetch price_history early for Hawkes, Bollinger, DEMA, MACD, Hurst
         _early_history = await price_db.run_in_thread(price_db.get_recent_prices, title, 14)
-        _early_prices = [p for p, _ in _early_history] if _early_history else []
+        # get_recent_prices returns NEWEST FIRST (ORDER BY recorded_at DESC); Bollinger/DEMA/MACD/HMM/Hurst expects oldest first (audit 2026-12-13)
+        _early_prices = [p for p, _ in reversed(_early_history)] if _early_history else []
         ms_result = run_microstructure_pipeline(
             title=title,
             base_price=base_price,
@@ -768,7 +769,8 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
 
                     # Get price history for volatility estimation
                     price_hist = await price_db.run_in_thread(price_db.get_recent_prices, title, 7)
-                    prices = [p for p, _ in price_hist] if price_hist else []
+                    # get_recent_prices returns NEWEST FIRST (ORDER BY recorded_at DESC); adaptive_kelly_fraction (EWMA vol) expects oldest first (audit 2026-12-13)
+                    prices = [p for p, _ in reversed(price_hist)] if price_hist else []
 
                     # Adaptive Kelly: Bayesian win rate + EWMA volatility
                     kelly_f = adaptive_kelly_fraction(

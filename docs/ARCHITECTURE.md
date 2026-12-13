@@ -5,10 +5,10 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 ## Current State (2026-11-28)
 
 - **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.2"`, `src/collector/obi_collector.py:33`).
-- **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:133`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
+- **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:135`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
 - **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `rate_limiter.py:90-99`: `/marketplace-api/v2/offers` (`10.0` RPS), `/marketplace-api/v1/aggregated-prices` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
 - **Ранее:** ключ `/marketplace-api/v1/fee` (`110.0` RPS) → удалён 2026-12-10. **Причина:** пути нет в официальной спецификации Trading API v2.0.0 (https://docs.dmarket.com/v1/swagger.html, сверка 2026-12-10), вызывающих в `src/` нет.
-- **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:162-211`); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
+- **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:170-240`: `get_low_fee_items` — живой путь через `fetch_low_fee_titles`, `underpriced.py:106`; `get_customized_fees_all` — вызывается только тестами); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
 - **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,330-354`).
 - **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:14`.
 - **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:100`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:49-51,55,144,280`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:437,757` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
@@ -34,7 +34,7 @@ Key architectural properties:
 | Source | Status | Used By | Notes |
 |--------|--------|---------|-------|
 | DMarket aggregated prices | **PRIMARY** | demand_strategy, filter | bid_count, ask_count, best_bid, best_ask |
-| DMarket targets-by-title | **ACTIVE** | demand_strategy | Direct demand signal (buy orders) |
+| DMarket targets-by-title | **REMOVED** (2026-12-13: `get_targets_by_title` удалён — вызовов в `src/` не было с добавления в `4234f76a`) | — | Direct demand signal (buy orders) |
 
 **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено на DMarket-only логику (`agg_prices` в `filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; архивация в `8e793a9` 2026-08-03, `WITHDRAWAL_FEE_RATE=0.0` в `25aad53` 2026-11-21, очистка остаточных комментариев и `*_API_KEY` в `cb70b75`–`36de495` 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket по стакану OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 
@@ -322,7 +322,7 @@ Composite score    — reject if < 0.2
 | **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py:83` |
 | **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py:97` |
 | **Aggregated prices** | POST | `/marketplace-api/v1/aggregated-prices` | `market.py:69` |
-| **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:167` |
+| **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:181,225` |
 | **User offers** | GET | `/exchange/v1/user-offers` | `offers.py` |
 | **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py` |
 | **User inventory** | GET | `/marketplace-api/v2/user/inventory` | `account.py:136` |
@@ -407,38 +407,41 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - Сознательные расхождения с Deck: `TRADE_LOCK_HOURS=168` (D6), 300 названий (D10). Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
 - **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
 
-### Ворота `run_matrix` (`backtest/run_matrix.py:83-135`)
+### Ворота `run_matrix` (`backtest/run_matrix.py:87-139`)
 
 Перед чтением содержимого снимков `_run_preflight_gates` проверяет:
-1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:98-99`).
-2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:101-102`).
-3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:107-113`).
-4. `HEAD == tag bt-v3` (`REQUIRED_TAG = "bt-v3"`, `run_matrix.py:39,115-122`); для `--cell` тег задаёт `--required-tag` (`bt-v3` или `bt-v3-probe`, `CELL_TAGS`, `run_matrix.py:40`).
-5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:125-128`).
-6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:130-133`).
+1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:102-103`).
+2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:105-106`).
+3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:111-117`).
+4. `HEAD == tag bt-v4` (`REQUIRED_TAG = "bt-v4"`, `run_matrix.py:40,119-126`); для `--cell` тег задаёт `--required-tag` (`bt-v4` или `bt-v4-probe`, `CELL_TAGS`, `run_matrix.py:41`).
+5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:129-132`).
+6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:134-137`).
 
 - **Ранее:** `REQUIRED_TAG = "bt-v1"` → стало `"bt-v2"` 2026-12-08 (запись `CHANGELOG.md` «Backtest: matrix cells and aggregation for GitHub Actions (P4)»). **Причина:** официальный прогон матрицы идёт на коде с O5 v2 + O6 + P4 (тег `bt-v1` = `e5499f3f`, до O6); план `research/dmarket-bt-github-speedup-plan-2026-12-07.md`.
 - **Ранее:** `REQUIRED_TAG = "bt-v2"`, `EXPECTED_DATASET_SHA256 = 2207734d…fccd` → стало `"bt-v3"` и `4f6bebcc…26cd` 2026-12-11. **Причина:** в движке бэктеста изменена формула денег (списываются все купленные строки, не только `idle`) и оценка капитала по тикам (учитываются `listed`/`selling`), поэтому результаты `bt-v2` с новыми несравнимы; прежний ожидаемый sha256 не совпадал ни с `sha256_manifest`, ни с `sha256_concat` (отчёт bt-v2: `Matches expected sha256 … False`), новое значение — `sha256_manifest` из манифестов всех ячеек bt-v2.
+- **Ранее:** `REQUIRED_TAG = "bt-v3"` → стало `"bt-v4"` 2026-12-11 (O3b). В `bt-v3` бэктест покупал на перевёрнутых тиках (O3: ask < bid), поэтому результаты `bt-v3` с `bt-v4` несравнимы.
+- O3b (2026-12-11): `BUY_INVERTED = False` в `run_matrix.py` — на тиках ask < bid фейковый клиент не выставляет оффер (в данных до сборщика 1.3 такой ask — P2P-цена); `run_one --no-buy-inverted`; ключ `buy_inverted` в манифесте (входит в `MANIFEST_IDENTITY_KEYS`). Выходы и оценка капитала перевёрнутые тики и раньше игнорировали (`is_valid_quote`).
+- Ограничение датасета `ed8c5f6d` (2026-12-13): `get_aggregated_prices` фейкового клиента отдаёт ask снимка как есть, а в снимках сборщика до 1.3 он включает P2P. Бот шлёт `includeP2p: false` (спецификация `docs.dmarket.com/v1/swagger.html`, сверено 2026-12-13: «filter.includeP2p: Optional, defaults to true. offerBestPrice and offerCount include active P2P listings … Send false for DMarket offers only.»). Живой ответ `logs/api/20261211-132022_aggregated-prices.json` на 5 предметах: ask DMarket выше ask с P2P на всех пяти (с P2P → без P2P, центы: 86→120, 52→89, 80→282, 71→298, 50→143); на трёх перевёрнутых с P2P предметах офферы DMarket есть и стоят выше бида (282/7 шт. при биде 182, 298/1454 при 238, 143/304 при 91). Восстановить ask DMarket из снимков нельзя (признака P2P в них нет), поэтому ask в бэктесте на `ed8c5f6d` занижен; на перевёрнутых тиках покупку P2P-листинга исключает только O3b. Данные без P2P — только у сборщика 1.3 (`INCLUDE_P2P = False`, `src/collector/obi_collector.py:34`).
 
 ### Ячейки и сборка отчёта (P4)
 
-- `--cell NAME` (`execute_cell`, `run_matrix.py:392`): те же ворота, один прогон ячейки из `CELLS` (`M0_43` … `M1-S0_1000`, `run_matrix.py:41`) → `runs/NAME.json` и `runs/NAME.manifest.json` (sha256 JSON, `data_commit`, `tree_hash`, `files_count`, sha256 датасета, `code_head`, `code_tag`, `synthetic_test`, версия/сборка Python, платформа, версия SQLite, `elapsed_s`).
-- `--aggregate-from DIR` (`aggregate_cells`, `run_matrix.py:470`): те же ворота; ищет `*.manifest.json` в любой вложенности; требует ровно 8 ячеек без дублей, sha256 каждого JSON = манифест, поля `MANIFEST_IDENTITY_KEYS` (`run_matrix.py:44`) одинаковы во всех ячейках и совпадают с аргументами и локальным `HEAD`; пишет `report.json`, `report.md`, `cells_manifest.json`.
-- Отчёт собирает одна функция `_build_matrix_report` (`run_matrix.py:319`) для обоих путей; `python_version` в сводном отчёте берётся из манифестов. Тест: сводный отчёт из 8 ячеек байт-в-байт равен отчёту последовательной матрицы.
+- `--cell NAME` (`execute_cell`, `run_matrix.py:398`): те же ворота, один прогон ячейки из `CELLS` (`M0_43` … `M1-S0_1000`, `run_matrix.py:44`) → `runs/NAME.json` и `runs/NAME.manifest.json` (sha256 JSON, `data_commit`, `tree_hash`, `files_count`, sha256 датасета, `code_head`, `code_tag`, `buy_inverted`, `synthetic_test`, версия/сборка Python, платформа, версия SQLite, `elapsed_s`). `buy_inverted` в манифест пишется из JSON прогона; если он не равен `BUY_INVERTED`, ячейка останавливается до записи манифеста (2026-12-13, находка аудита: флаг `--no-buy-inverted` мог не дойти до `run_one`).
+- `--aggregate-from DIR` (`aggregate_cells`, `run_matrix.py:482`): те же ворота; ищет `*.manifest.json` в любой вложенности; требует ровно 8 ячеек без дублей, sha256 каждого JSON = манифест, поля `MANIFEST_IDENTITY_KEYS` (`run_matrix.py:47`) одинаковы во всех ячейках и совпадают с аргументами и локальным `HEAD`, `buy_inverted` в JSON каждой ячейки равен манифесту; пишет `report.json`, `report.md`, `cells_manifest.json`.
+- Отчёт собирает одна функция `_build_matrix_report` (`run_matrix.py:325`) для обоих путей; `python_version` в сводном отчёте берётся из манифестов. Тест: сводный отчёт из 8 ячеек байт-в-байт равен отчёту последовательной матрицы.
 - `--cell` и `--aggregate-from` взаимоисключающие; без них — прежний последовательный прогон всех 8 ячеек.
-- `--required-tag` (P4b, только с `--cell`): `bt-v3` (по умолчанию) или `bt-v3-probe` — пробный прогон на GitHub (реальные `M0_43`, `M1_43` до официального). Ворота проверяют `HEAD == <тег>^{commit}`, в манифест пишется `code_tag=<тег>`; сборка принимает только `bt-v3`, поэтому ячейки пробы в официальный отчёт не попадут.
+- `--required-tag` (P4b, только с `--cell`): `bt-v4` (по умолчанию) или `bt-v4-probe` — пробный прогон на GitHub (реальные `M0_43`, `M1_43` до официального). Ворота проверяют `HEAD == <тег>^{commit}`, в манифест пишется `code_tag=<тег>`; сборка принимает только `bt-v4`, поэтому ячейки пробы в официальный отчёт не попадут.
 - **Ранее:** `--cell` требовал только тег `bt-v2` → стало: `--required-tag` 2026-12-08 (запись `CHANGELOG.md` «Backtest: probe tag and synthetic data module for GitHub runs (P4b)»). **Причина:** push тега `bt-v2` запускает официальный прогон, поэтому проба на реальных данных под тегом `bt-v2` невозможна; решение владельца 2026-12-08 («Флаг тега в коде»).
 
 ### Прогон матрицы на GitHub Actions (P5)
 
-- Workflow `.github/workflows/backtest-matrix.yml` (2026-12-08, фраза владельца «разрешаю: правка .github/workflows»). Запуск только push тега: `bt-v3-synth` — 8 ячеек на синтетике (`backtest/synth_repo.py`, job `synth-repo` строит один репозиторий данных и передаёт его артефактом), `bt-v3-probe` — реальные `M0_43` и `M1_43` с `--required-tag bt-v3-probe`, `bt-v3` — официальные 8 ячеек (до 2026-12-11 — `bt-v2*`). Без `workflow_dispatch` и расписания; `permissions: contents: read`; секретов нет.
+- Workflow `.github/workflows/backtest-matrix.yml` (2026-12-08, фраза владельца «разрешаю: правка .github/workflows»). Запуск только push тега: `bt-v4-synth` — 8 ячеек на синтетике (`backtest/synth_repo.py`, job `synth-repo` строит один репозиторий данных и передаёт его артефактом), `bt-v4-probe` — реальные `M0_43` и `M1_43` с `--required-tag bt-v4-probe`, `bt-v4` — официальные 8 ячеек (до 2026-12-11 — `bt-v2*`, затем `bt-v3*`). Без `workflow_dispatch` и расписания; `permissions: contents: read`; секретов нет.
 - Ячейка: checkout тега (actions на полных SHA, `persist-credentials: false`) → тег = HEAD, чистое дерево → для реальных данных `git fetch --depth=1` коммита `ed8c5f6d…`, tree `2bd628d7…`, 510 файлов → Python 3.14.8 → venv в `$RUNNER_TEMP` с `-c backtest/requirements-bt.lock` и сверкой `pip freeze` с lock → `run_matrix --cell` (вывод только в лог-файл) → в сводку job только манифест (ячейка, тег, коммит, sha256 JSON, версии, время) → JSON и лог шифруются открытым ключом `backtest/keys/bt-results-2CC1E58E.pub.asc` → артефакт `<вид>-<ячейка>`: `.gpg` + манифест, хранение 7 дней.
 - Сборка отчёта — на Deck: `gh run download`, расшифровка `<ячейка>.json.gpg` → `<ячейка>.json` рядом с манифестом, `run_matrix --aggregate-from` (для синтетики — `--synthetic-test --repo-root <synth>/syn_repo` из артефакта `synth-repo`).
-- Правило «единственный прогон»: официальный — первый прогон по тегу `bt-v3`; Re-run только при сбое инфраструктуры и до просмотра результатов.
+- Правило «единственный прогон»: официальный — первый прогон по тегу `bt-v4`; Re-run только при сбое инфраструктуры и до просмотра результатов.
 
 ### Синтетический режим
 
-Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v3` (`run_matrix.py:105-107`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:174`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:37,95-96`).
+Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v4` (`run_matrix.py:109-111`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:178`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:38,99-100`).
 
 ### Тесты
 

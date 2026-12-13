@@ -47,6 +47,37 @@ SECRET_ENV_NAMES = (
 )
 
 
+# Exploratory modes (2026-12-13, owner request «прогон … с включенными алгоритмическими файлами»):
+# M1 plus every microstructure algorithm flag that defaults to False in src/config.py, set via env
+# (src/config.py itself is not changed). M1-ALL leaves COMPOSITE_SCORE_ENABLED off: with no trade
+# history in the backtest (FakeDMarketClient.get_last_sales returns []) the composite score is 0.0 and
+# filter.py rejects every candidate (composite < 0.2). M1-ALLC turns it on as well.
+ALGO_FLAGS_ALL: tuple[str, ...] = (
+    "STRICT_MICROSTRUCTURE_FILTERS",
+    "OFI_ENABLED",
+    "MICRO_PRICE_ENABLED",
+    "DOM_GAP_ENABLED",
+    "STOIKOV_MICRO_PRICE_ENABLED",
+    "MULTI_LEVEL_OBI_ENABLED",
+    "QUEUE_IMBALANCE_ENABLED",
+    "AS_ENABLED",
+    "VWAP_BANDS_ENABLED",
+    "SLIPPAGE_GATE_ENABLED",
+    "CVD_ENABLED",
+    "VPIN_ENABLED",
+    "ADVERSER_SELECTION_ENABLED",
+    "VOL_REGIME_ENABLED",
+    "ROLL_MODEL_ENABLED",
+    "VOLUME_PROFILE_ENABLED",
+    "SMART_REPRICE_ENABLED",
+)
+ALGO_MODES: dict[str, tuple[str, ...]] = {
+    "M1-ALL": ALGO_FLAGS_ALL,
+    "M1-ALLC": (*ALGO_FLAGS_ALL, "COMPOSITE_SCORE_ENABLED"),
+}
+M1_FAMILY: frozenset[str] = frozenset({"M1", "M1-E3", "M1-S0", *ALGO_MODES})
+
+
 def build_isolated_env(
     work_dir: Path,
     data_dir: Path,
@@ -63,9 +94,11 @@ def build_isolated_env(
         "DMARKET_DATA_DIR": str(data_dir),
         "DRY_RUN": "true",
         "TRADE_LOCK_HOURS": "168",
-        "PRICE_HISTORY_RECORDING_ENABLED": "true" if mode in {"M1", "M1-E3", "M1-S0"} else "false",
+        "PRICE_HISTORY_RECORDING_ENABLED": "true" if mode in M1_FAMILY else "false",
         "SEASONAL_TIMING_ENABLED": "false" if mode == "M1-S0" else "true",
     }
+    for flag in ALGO_MODES.get(mode, ()):
+        env[flag] = "true"
     for locale_key in ("LANG", "LC_ALL"):
         if locale_key in src_env:
             env[locale_key] = src_env[locale_key]
@@ -151,6 +184,7 @@ def run_isolated(
     events_source: Path | None = None,
     titles: list[str] | None = None,
     real_sleep: bool = False,
+    buy_inverted: bool = True,
 ) -> dict[str, Any]:
     """Run one backtest in an isolated temporary directory without touching repo data/."""
     repo_root = Path(__file__).resolve().parent.parent
@@ -192,12 +226,13 @@ def run_isolated(
         bt_cfg = BacktestConfig(
             start_balance_usd=start_balance,
             warmup_end_ts=warmup_end_ts,
-            price_history_recording_enabled=(mode in {"M1", "M1-E3", "M1-S0"}),
+            price_history_recording_enabled=(mode in M1_FAMILY),
             seasonal_timing_enabled=(mode != "M1-S0"),
             tracked_titles=titles or [],
             mode=mode,
             config_overrides=dict(DECK_PROFILE_2026_12_06),
             history_index=True,
+            buy_inverted=buy_inverted,
         )
         sleep_tracker = SleepTracker(
             fast_sleep=not real_sleep,
@@ -241,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run isolated backtest v2")
     parser.add_argument("--snapshots-dir", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
-    parser.add_argument("--mode", required=True, choices=["M0", "M1", "M1-E3", "M1-S0"])
+    parser.add_argument("--mode", required=True, choices=["M0", "M1", "M1-E3", "M1-S0", *ALGO_MODES])
     parser.add_argument("--start-balance", type=float, required=True)
     parser.add_argument("--min-run-id", type=int, required=True)
     parser.add_argument("--warmup-end-ts", type=int, default=1792673400)
@@ -250,6 +285,11 @@ def main(argv: list[str] | None = None) -> int:
         "--real-sleep",
         action="store_true",
         help="Disable O4 fast-sleep substitution (for equivalence tests only).",
+    )
+    parser.add_argument(
+        "--no-buy-inverted",
+        action="store_true",
+        help="O3b: no purchasable offer on inverted ticks (ask < bid)",
     )
     args = parser.parse_args(argv)
 
@@ -266,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         min_run_id=args.min_run_id,
         titles=titles,
         real_sleep=args.real_sleep,
+        buy_inverted=not args.no_buy_inverted,
     )
     return 0
 

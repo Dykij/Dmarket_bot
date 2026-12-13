@@ -62,56 +62,78 @@ def kyle_lambda(
     sales: list[dict[str, Any]],
 ) -> float | None:
     """
-    Kyle's lambda - price impact sensitivity to volume.
+    Kyle's lambda: price impact per unit of signed order flow (oldest-first trades).
 
-    lambda approx mean(|Delta price| / volume) over the trade sequences.
-    Higher lambda = more adverse selection -> avoid.
+    Audit 2026-12-13: was mean(|Δp| / qty) in DOLLARS with no flow sign and no regression,
+    so the fixed threshold rejected every item above ~$5. Now the OLS slope through the origin
+    of returns on signed flow:
+        r_t = (p_t - p_{t-1}) / p_{t-1},   q_t = side_t * qty_t
+        λ   = Σ r_t q_t / Σ q_t²
+    Scale-free (a fraction per unit of flow). Side is the true aggressor side when known
+    (last-sales txOperationType), else the price-vs-running-mid heuristic; trades whose side
+    cannot be determined are skipped. Positive λ = buys push the price up (adverse selection).
 
-    Returns None if insufficient data.
+    Returns None if fewer than 3 signed returns are available.
     """
-    if len(sales) < 3:
-        return None
-    deltas = []
-    prev_price = None
+    from src.analysis.microstructure.volume import _trade_side
+
+    num = 0.0
+    den = 0.0
+    used = 0
+    prev_price: float | None = None
+    running_mid = 0.0
     for s in sales:
         price = s.get("price", 0.0)
         qty = s.get("amount", 1)
-        if price <= 0:
+        if price <= 0 or qty <= 0:
             continue
-        if prev_price is not None and qty > 0:
-            dp = abs(price - prev_price)
-            if prev_price > 0 and dp > 0:
-                deltas.append(dp / qty)
+        side = _trade_side(s, price, running_mid)
+        if prev_price is not None and side is not None:
+            r = (price - prev_price) / prev_price
+            q = side * qty
+            num += r * q
+            den += q * q
+            used += 1
         prev_price = price
-    if not deltas:
+        running_mid = running_mid * 0.9 + price * 0.1 if running_mid > 0 else price
+    if used < 3 or den <= 0:
         return None
-    return round(sum(deltas) / len(deltas), 6)
+    return round(num / den, 6)
 
 
 def amihud_illiquidity(
     sales: list[dict[str, Any]],
 ) -> float | None:
     """
-    Amihud illiquidity ratio: avg(|return| / dollar_volume).
+    Amihud illiquidity: mean over days of |daily return| / daily dollar volume.
 
-    Higher values = larger price moves per dollar volume = illiquid.
-    Use as an avoid-if-too-large filter.
+    Audit 2026-12-13: was mean(|r| / price) per trade (no volume; qty=1), which is just
+    inversely proportional to price. Now the standard daily form (Amihud 2002) using trade
+    timestamps (seconds, UTC days): the daily close is the last trade of the day, the
+    dollar volume is Σ price * qty of that day's trades. Days are compared only when
+    consecutive in the data (a gap of days is still one return).
+
+    Returns None without timestamps or with fewer than 2 daily returns.
     """
-    if len(sales) < 3:
-        return None
-    ratios = []
-    prev_price = None
+    days: dict[int, list[tuple[float, float, float]]] = {}
     for s in sales:
         price = s.get("price", 0.0)
-        if price <= 0:
+        ts = s.get("timestamp")
+        qty = s.get("amount", 1)
+        if price <= 0 or not ts or qty <= 0:
             continue
-        if prev_price is not None and prev_price > 0:
-            ret = abs(price - prev_price) / prev_price
-            dollar_vol = price * 1  # qty=1 in our trade_history
-            if dollar_vol > 0:
-                ratios.append(ret / dollar_vol)
-        prev_price = price
-    if not ratios:
+        days.setdefault(int(ts // 86400), []).append((float(ts), price, price * qty))
+    if len(days) < 3:
+        return None
+    ordered = [sorted(days[d]) for d in sorted(days)]
+    ratios = []
+    for prev, cur in zip(ordered, ordered[1:], strict=False):
+        prev_close = prev[-1][1]
+        close = cur[-1][1]
+        dollar_vol = sum(v for _, _, v in cur)
+        if prev_close > 0 and dollar_vol > 0:
+            ratios.append(abs(close / prev_close - 1.0) / dollar_vol)
+    if len(ratios) < 2:
         return None
     return round(sum(ratios) / len(ratios), 8)
 
@@ -164,23 +186,28 @@ def realized_vol_std(sales: list[dict[str, Any]],
 def realized_vol_parkinson(sales: list[dict[str, Any]],
                            annualize_factor: float = 365.0) -> float | None:
     """
-    Parkinson high-low range estimator.
-    Uses max/min price within a bucket as proxy for intraday range.
-    More efficient than close-to-close (5.2x for Brownian motion).
+    Parkinson high-low range estimator over calendar days, annualised.
+
+    Audit 2026-12-13: the old version split the trades into 5 equal buckets (not days) yet
+    annualised with sqrt(365), dropped the last bucket, and returned 0.0 for 5-9 trades.
+    Now each UTC day with at least 2 trades (by `timestamp`, seconds) gives one range:
+        σ²_day = mean_d( ln(H_d / L_d)² ) / (4 ln 2),   σ_annual = σ_day * sqrt(annualize_factor)
+    Note: trade prices bounce between bid and ask, so the range also contains the spread.
+
+    Returns None without timestamps or with fewer than 3 such days.
     """
-    prices = [s["price"] for s in sales if s.get("price", 0) > 0]
-    if len(prices) < 5:
-        return None
-    bucket_size = max(1, len(prices) // 5)
+    days: dict[int, list[float]] = defaultdict(list)
+    for s in sales:
+        price = s.get("price", 0.0)
+        ts = s.get("timestamp")
+        if price > 0 and ts:
+            days[int(ts // 86400)].append(price)
     estimates = []
-    for i in range(0, len(prices) - bucket_size, bucket_size):
-        bucket = prices[i:i + bucket_size]
-        high = max(bucket)
-        low = min(bucket)
-        if low > 0:
-            hl = math.log(high / low)
+    for prices in days.values():
+        if len(prices) >= 2:
+            hl = math.log(max(prices) / min(prices))
             estimates.append(hl * hl)
-    if not estimates:
+    if len(estimates) < 3:
         return None
     mean_sq = sum(estimates) / len(estimates)
     daily_vol = math.sqrt(mean_sq / (4.0 * math.log(2.0)))
@@ -245,7 +272,9 @@ def roll_signal(prices: list[float], best_ask: float) -> str | None:
     if avg_price <= 0:
         return None
     obs_spread_pct = (best_ask - avg_price) / avg_price if avg_price > 0 else 0
-    roll_spread_pct = roll / avg_price
+    # Audit 2026-12-13: Roll (1984) s = 2*sqrt(-cov) is the full effective spread, while
+    # best_ask - average trade price is about half a spread: compare like with like.
+    roll_spread_pct = (roll / 2.0) / avg_price
     if obs_spread_pct < roll_spread_pct * 0.7:
         return "cheap"
     if obs_spread_pct > roll_spread_pct * 1.5:

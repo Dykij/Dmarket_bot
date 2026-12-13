@@ -4,10 +4,10 @@ trend_strength.py — Trend detection via LIS (Longest Increasing Subsequence).
 Source: CP-Algorithms (LIS O(n log n))
 Adapted for DMarket: measures trend strength from price history.
 
-trend_strength = LIS_length / window_length
-  1.0 = perfect uptrend
-  0.5 = random walk
-  0.0 = perfect downtrend
+trend_strength = LIS / (LIS + LDS)  (audit 2026-12-13; was LIS / window_length)
+  n/(n+1) = perfect uptrend
+  ~0.5    = random walk or flat series
+  1/(n+1) = perfect downtrend
 
 Use: skip buys during sustained downtrend (trend_strength < threshold).
 """
@@ -65,8 +65,12 @@ def trend_strength(
 
     recent = prices[-window:]
     lis_len = lis_length(recent)
+    # Audit 2026-12-13: LIS / n is ~2/sqrt(n) on a random walk (~0.27 at n=50), not 0.5.
+    # LIS / (LIS + LDS) is symmetric: ~0.5 on a random walk or a flat series,
+    # n/(n+1) on a strict uptrend, 1/(n+1) on a strict downtrend.
+    lds_len = lis_length([-p for p in recent])
 
-    return lis_len / len(recent)
+    return lis_len / (lis_len + lds_len)
 
 
 def should_buy_by_trend(

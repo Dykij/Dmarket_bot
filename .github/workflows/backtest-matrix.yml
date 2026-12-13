@@ -2,14 +2,15 @@ name: backtest-matrix
 
 # P5 (2026-12-08): backtest v2 matrix on GitHub Actions (plan research/dmarket-bt-github-speedup-plan-2026-12-07.md).
 # Trigger: push of one of three tags only (no workflow_dispatch, no schedule):
-#   bt-v3-synth  -> 8 cells on synthetic data (mechanics: install, encrypt, artifacts, Deck aggregation)
-#   bt-v3-probe  -> real M0_43 + M1_43 under tag bt-v3-probe (platform check vs Deck; never aggregated)
-#   bt-v3        -> official 8 cells (single run rule: re-run only on infrastructure failure, before viewing results)
+#   bt-v4-synth  -> 8 cells on synthetic data (mechanics: install, encrypt, artifacts, Deck aggregation)
+#   bt-v4-probe  -> real M0_43 + M1_43 under tag bt-v4-probe (platform check vs Deck; never aggregated)
+#   bt-v4        -> official 8 cells (single run rule: re-run only on infrastructure failure, before viewing results)
+#   bt-s2-before / bt-s2-after -> M1_1000 + M1-ALL_1000, algorithm audit stage 2 before/after S8-S10 (never aggregated)
 # Results and logs are encrypted to the owner's GnuPG public key (backtest/keys/); only hashes,
 # versions and timings are printed. No secrets are used; GITHUB_TOKEN is read-only.
 on:
   push:
-    tags: ['bt-v3-synth', 'bt-v3-probe', 'bt-v3']
+    tags: ['bt-v4-synth', 'bt-v4-probe', 'bt-v4', 'bt-s2-before', 'bt-s2-after']
 
 permissions:
   contents: read
@@ -41,9 +42,10 @@ jobs:
         run: |
           ALL='["M0_43","M0_1000","M1_43","M1_1000","M1-E3_43","M1-E3_1000","M1-S0_43","M1-S0_1000"]'
           case "$TAG" in
-            bt-v3-synth) KIND=synth; CELLS="$ALL" ;;
-            bt-v3-probe) KIND=probe; CELLS='["M0_43","M1_43"]' ;;
-            bt-v3)       KIND=official; CELLS="$ALL" ;;
+            bt-v4-synth) KIND=synth; CELLS="$ALL" ;;
+            bt-v4-probe) KIND=probe; CELLS='["M0_43","M1_43"]' ;;
+            bt-v4)       KIND=official; CELLS="$ALL" ;;
+            bt-s2-before|bt-s2-after) KIND=stage2; CELLS='["M1_1000","M1-ALL_1000"]' ;;
             *) echo "unexpected tag"; exit 1 ;;
           esac
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"

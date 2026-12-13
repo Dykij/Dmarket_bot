@@ -7,10 +7,11 @@ Modes (O6, 2026-12-08):
 - ``--aggregate-from DIR``: report from 8 cell outputs after verifying sha256 and identity;
   the report is byte-identical to the full-matrix report for the same inputs.
 
-``--required-tag`` (P4b, 2026-12-08, only with ``--cell``): ``bt-v3`` (default) or
-``bt-v3-probe`` for the GitHub probe run (real ``M0_43``/``M1_43`` before the official
-run). The manifest records the tag; aggregation accepts only ``bt-v3``, so probe cells
-cannot enter the official report.
+``--required-tag`` (P4b, 2026-12-08, only with ``--cell``): ``bt-v4`` (default) or
+``bt-v4-probe`` for the GitHub probe run (real ``M0_43``/``M1_43`` before the official
+run). The manifest records the tag; aggregation accepts only ``bt-v4``, so probe cells
+cannot enter the official report. O3b (2026-12-11): bt-v4 cells run with ``--no-buy-inverted``
+(no purchasable offer on inverted ticks); manifest key ``buy_inverted``.
 """
 
 from __future__ import annotations
@@ -36,11 +37,17 @@ MODES: tuple[str, ...] = ("M0", "M1", "M1-E3", "M1-S0")
 BALANCES: tuple[float, ...] = (43.0, 1000.0)
 FROZEN_REAL_DATA_COMMIT = "ed8c5f6d512bb9e59d7dba2b1857efcb286ed994"
 EXPECTED_DATASET_SHA256 = "4f6bebccd28ed7cce9a3631a624ffa26d65499e0aa609a80777d85d5fe9526cd"
-REQUIRED_TAG = "bt-v3"
-CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v3-probe")
+REQUIRED_TAG = "bt-v4"
+# Stage-2 before/after (2026-12-13, owner: «просто все на github перенести»): single cells only, never aggregated.
+STAGE2_TAGS: tuple[str, ...] = ("bt-s2-before", "bt-s2-after")
+CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v4-probe", *STAGE2_TAGS)
+# O3b (2026-12-11, owner: «3, делай оба варианта»)
+BUY_INVERTED: bool = False
 CELLS: dict[str, tuple[str, float]] = {
     f"{mode}_{int(balance)}": (mode, balance) for mode in MODES for balance in BALANCES
 }
+# Cells outside the official 8-cell matrix: allowed only with --cell, never part of aggregation.
+EXTRA_CELLS: dict[str, tuple[str, float]] = {"M1-ALL_1000": ("M1-ALL", 1000.0)}
 MANIFEST_IDENTITY_KEYS: tuple[str, ...] = (
     "data_commit",
     "tree_hash",
@@ -49,6 +56,7 @@ MANIFEST_IDENTITY_KEYS: tuple[str, ...] = (
     "sha256_concat",
     "code_head",
     "code_tag",
+    "buy_inverted",
     "synthetic_test",
     "python_version",
 )
@@ -310,6 +318,8 @@ def _run_cell(
             "--min-run-id",
             str(DEFAULT_MIN_RUN_ID),
         ]
+        if not BUY_INVERTED:
+            cmd.append("--no-buy-inverted")
         if titles_json is not None:
             cmd.extend(["--titles-json", str(titles_json)])
         subprocess.check_call(cmd, env=clean_env)
@@ -405,9 +415,10 @@ def execute_cell(
     """Run ONE matrix cell with the same gates; write runs/<cell>.json and runs/<cell>.manifest.json."""
     if required_tag not in CELL_TAGS:
         raise GateError(f"Gate (tag) failed: --required-tag must be one of {list(CELL_TAGS)}")
-    if cell not in CELLS:
-        raise GateError(f"Gate (cell) failed: unknown cell {cell!r}; expected one of {sorted(CELLS)}")
-    mode, balance = CELLS[cell]
+    single_cells = {**CELLS, **EXTRA_CELLS}
+    if cell not in single_cells:
+        raise GateError(f"Gate (cell) failed: unknown cell {cell!r}; expected one of {sorted(single_cells)}")
+    mode, balance = single_cells[cell]
     head_sha, tag_name, sorted_paths = _run_preflight_gates(
         repo_root=repo_root,
         data_commit=data_commit,
@@ -431,7 +442,7 @@ def execute_cell(
             sorted_paths=sorted_paths,
             dest_dir=snaps_dir,
         )
-        _run_cell(
+        run_result = _run_cell(
             run_key=cell,
             mode=mode,
             balance=balance,
@@ -440,6 +451,11 @@ def execute_cell(
             titles_json=titles_json,
         )
     elapsed = time.monotonic() - t0
+    run_buy_inverted = run_result.get("buy_inverted")
+    if run_buy_inverted is not BUY_INVERTED:
+        raise GateError(
+            f"Gate (buy_inverted) failed: run JSON has {run_buy_inverted!r}, expected {BUY_INVERTED!r}"
+        )
 
     manifest: dict[str, Any] = {
         "cell": cell,
@@ -454,6 +470,7 @@ def execute_cell(
         "sha256_concat": sha_concat,
         "code_head": head_sha,
         "code_tag": tag_name,
+        "buy_inverted": run_buy_inverted,
         "synthetic_test": synthetic_test,
         "python_version": platform.python_version(),
         "python_build": " ".join(platform.python_build()),
@@ -519,6 +536,7 @@ def aggregate_cells(
         "files_count": expect_files,
         "code_head": head_sha,
         "code_tag": tag_name,
+        "buy_inverted": BUY_INVERTED,
         "synthetic_test": synthetic_test,
     }
     first = manifests[next(iter(CELLS))]
@@ -533,6 +551,9 @@ def aggregate_cells(
     raw_runs = {
         cell: json.loads(json_paths[cell].read_text(encoding="utf-8")) for cell in CELLS
     }
+    for cell in CELLS:
+        if raw_runs[cell].get("buy_inverted") != manifests[cell].get("buy_inverted"):
+            raise GateError(f"Gate (aggregate) failed: buy_inverted of {cell} run JSON != manifest")
     report = _build_matrix_report(
         raw_runs=raw_runs,
         synthetic_test=synthetic_test,
@@ -555,7 +576,7 @@ def aggregate_cells(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run backtest v2 4x2 matrix")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--cell", choices=sorted(CELLS), default=None)
+    group.add_argument("--cell", choices=sorted({**CELLS, **EXTRA_CELLS}), default=None)
     group.add_argument("--aggregate-from", type=Path, default=None)
     parser.add_argument("--required-tag", choices=CELL_TAGS, default=REQUIRED_TAG)
     parser.add_argument("--data-commit", required=True)

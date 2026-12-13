@@ -178,9 +178,10 @@ def run_microstructure_pipeline(
     # 12. Hawkes Process — detect ажиотаж (listing clusters)
     try:
         from src.analysis.algo_pack.hawkes import (
-            HawkesEstimator,
             classify_activity_level,
+            hawkes_burst_ratio,
         )
+        from src.utils import clock
 
         # Build timestamps from trade records (seconds since epoch)
         trade_timestamps: list[float] = []
@@ -189,11 +190,11 @@ def run_microstructure_pipeline(
             if ts > 0:
                 trade_timestamps.append(float(ts))
 
-        if len(trade_timestamps) >= 3:
-            hawkes = HawkesEstimator(baseline=0.01, alpha=0.5, beta=0.1)
-            for ts in sorted(trade_timestamps):
-                hawkes.update(ts)
-            result.hawkes_intensity = hawkes.get_intensity_ratio()
+        # Audit 2026-12-13: intensity now at the current time, relative to the item's own
+        # average trade rate (was: fixed μ=0.01/s read right after the last trade -> always 51x)
+        burst = hawkes_burst_ratio(trade_timestamps, now=clock.now_ts())
+        if burst is not None:
+            result.hawkes_intensity = burst
             result.hawkes_activity = classify_activity_level(result.hawkes_intensity)
 
             # Block buying during frenzy (ажиотаж)
@@ -205,7 +206,7 @@ def run_microstructure_pipeline(
                 )
                 return result
     except Exception as e:
-        logger.debug(f"[Hawkes] Skipped: {e}")
+        logger.warning(f"[Hawkes] Skipped: {e}")
 
     # 13. Bollinger Bands — squeeze detection + %B
     if price_history and len(price_history) >= 20:
@@ -218,9 +219,9 @@ def run_microstructure_pipeline(
             result.bollinger_squeeze = bollinger_squeeze_signal(
                 price_history, period=20, squeeze_threshold=0.02
             )
-            result.bollinger_pctb = bollinger_pctb(
-                price_history, base_price, period=20
-            ) or 0.5
+            # Audit 2026-12-13: 0.0 = price on the lower band, not "unknown"; only None → 0.5
+            _pctb = bollinger_pctb(price_history, base_price, period=20)
+            result.bollinger_pctb = 0.5 if _pctb is None else _pctb
 
             # Block buying if price is above upper Bollinger Band (overbought)
             if result.bollinger_pctb > 1.0 and result.bollinger_squeeze != "squeeze":
@@ -230,7 +231,7 @@ def run_microstructure_pipeline(
                 )
                 return result
         except Exception as e:
-            logger.debug(f"[Bollinger] Skipped: {e}")
+            logger.warning(f"[Bollinger] Skipped: {e}")
 
     # 14. DEMA Crossover — momentum direction
     if price_history and len(price_history) >= 22:
@@ -247,7 +248,7 @@ def run_microstructure_pipeline(
                 result.reason = "DEMA bearish crossover"
                 return result
         except Exception as e:
-            logger.debug(f"[DEMA] Skipped: {e}")
+            logger.warning(f"[DEMA] Skipped: {e}")
 
     # 15. MACD — momentum confirmation
     if price_history and len(price_history) >= 27:
@@ -262,7 +263,7 @@ def run_microstructure_pipeline(
                 result.reason = "MACD bearish signal"
                 return result
         except Exception as e:
-            logger.debug(f"[MACD] Skipped: {e}")
+            logger.warning(f"[MACD] Skipped: {e}")
 
     # 16. Hurst Exponent — regime strength (informational, no blocking)
     if price_history and len(price_history) >= 40:
@@ -271,7 +272,7 @@ def run_microstructure_pipeline(
 
             result.hurst_exponent = hurst_exponent(price_history, max_lag=20)
         except Exception as e:
-            logger.debug(f"[Hurst] Skipped: {e}")
+            logger.warning(f"[Hurst] Skipped: {e}")
 
     # 17. HMM CRISIS Gate — hard block all buys during market crisis
     if price_history and len(price_history) >= 50:
@@ -287,7 +288,9 @@ def run_microstructure_pipeline(
             if len(log_returns) >= 50:
                 hmm = HMMRegimeDetector()
                 hmm.calibrate(log_returns)
-                hmm_result = hmm.update(log_returns[-1])
+                # Audit 2026-12-13: filtered state at the last observation (calibrate already
+                # consumed log_returns[-1]; update() would count it twice from a uniform prior)
+                hmm_result = hmm.current_regime()
                 result.hmm_regime = hmm_result.most_likely_state
 
                 # AUDIT: Log all regime detections for transition matrix calibration
@@ -312,6 +315,6 @@ def run_microstructure_pipeline(
                     )
                     return result
         except Exception as e:
-            logger.debug(f"[HMM CRISIS] Skipped: {e}")
+            logger.warning(f"[HMM CRISIS] Skipped: {e}")
 
     return result

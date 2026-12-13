@@ -29,7 +29,10 @@ class FakeDMarketClient(_FeesMixin):
         self,
         balance_provider: Callable[[], float],
         warmup_end_ts: int = 1792673400,
+        *,
+        buy_inverted: bool = True,
     ) -> None:
+        self._buy_inverted = buy_inverted
         self._balance_provider = balance_provider
         self._warmup_end_ts = warmup_end_ts
         self._fee_cache: dict[str, dict[str, Any]] = {}
@@ -113,6 +116,11 @@ class FakeDMarketClient(_FeesMixin):
             ([] if req_title is not None else list(self._quotes.values()))
         )
         for q in candidates:
+            # O3b (2026-12-11): inverted tick = P2P ask in pre-1.3 data (includeP2p default true;
+            # live check logs/api/20261211-132022_aggregated-prices.json); the bot buys DMarket
+            # offers only, so no offer is listed
+            if not self._buy_inverted and q.best_ask < q.best_bid:
+                continue
             price_cents = int(round(q.best_ask * 100))
             if price_from is not None and price_cents < price_from:
                 continue

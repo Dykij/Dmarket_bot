@@ -90,7 +90,7 @@ class BetaDistribution:
                 hi = mid
         return (lo + hi) / 2
 
-    def _beta_cdf(self, x: float) -> float:
+    def _beta_cdf(self, x: float, *, _swapped: bool = False) -> float:
         """Regularized incomplete beta function via continued fraction.
 
         Uses the Lentz continued fraction method for accurate computation
@@ -103,6 +103,13 @@ class BetaDistribution:
             return 1.0
 
         a, b = self.alpha, self.beta
+
+        # Audit 2026-12-13: the continued fraction converges only for x < (a+1)/(a+b+2)
+        # (Numerical Recipes 6.4); above it use the symmetry I_x(a,b) = 1 - I_{1-x}(b,a).
+        # Swap at most once: within 1 ulp of the threshold both float comparisons can be
+        # true, and re-checking after the swap would recurse forever.
+        if not _swapped and x > (a + 1.0) / (a + b + 2.0):
+            return 1.0 - BetaDistribution(alpha=b, beta=a)._beta_cdf(1.0 - x, _swapped=True)
 
         # For large alpha, beta — normal approximation is accurate
         if a > 100 and b > 100:

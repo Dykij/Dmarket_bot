@@ -92,9 +92,10 @@ class HawkesEstimator:
         """
         s = self._state
 
-        if s.last_update_time > 0 and event_time > s.last_update_time:
+        if s.event_count > 0 and event_time > s.last_update_time:
             dt = event_time - s.last_update_time
-            # Decay accumulated excitation
+            # Decay accumulated excitation (audit 2026-12-13: the old `last_update_time > 0`
+            # guard skipped the decay when the first event was at t=0)
             decay = math.exp(-s.beta * dt)
             s.excitation *= decay
 
@@ -104,18 +105,18 @@ class HawkesEstimator:
         # Current intensity = μ + excitation
         s.current_intensity = s.baseline + s.excitation
 
-        s.last_update_time = event_time
+        s.last_update_time = max(s.last_update_time, event_time)  # never move the clock back
         s.event_count += 1
 
         return s.current_intensity
 
     def intensity_at(self, t: float) -> float:
-        """Predict intensity at future time t (seconds from last event).
+        """Intensity at absolute time t (same clock as update()), decayed from the last event.
 
         Does NOT update state — read-only projection.
         """
         s = self._state
-        if s.last_update_time <= 0:
+        if s.event_count == 0:
             return s.baseline
 
         dt = max(0.0, t - s.last_update_time)
@@ -240,6 +241,42 @@ def hawkes_intensity_from_intervals(
         t += dt
         estimator.update(t)
     return estimator.get_intensity()
+
+
+def hawkes_burst_ratio(
+    timestamps: Sequence[float],
+    now: float,
+    branching: float = 0.5,
+    min_events: int = 10,
+) -> float | None:
+    """Current trade intensity relative to the item's own average trade rate.
+
+    Audit 2026-12-13: the pipeline used fixed μ=0.01/s (36 trades/hour), α=0.5, β=0.1 and read
+    the intensity right after the last event, so the ratio was always >= 1 + α/μ = 51 ("frenzy").
+
+    Model: λ(t) = μ + Σ α·e^(-β(t - tᵢ)) with branching ratio n = α/β < 1 (stationary).
+      - average rate over the window  λ̄ = N / T,  T = now - first event
+      - decay on the item's own time scale  β = λ̄  (excitation fades over a typical gap)
+      - α = n·β,  μ = λ̄·(1 - n)  (stationary mean μ/(1-n) = λ̄)
+    Ratio = λ(now) / λ̄. Evenly spaced trading reads about (1-n) + n/(1-e^(-1)) ≈ 1.29 for n = 0.5
+    ("normal", < 1.5); above 3 ("frenzy") needs roughly 5 extra trades within one typical gap.
+
+    Returns None if there are fewer than `min_events` events at or before `now`, or T <= 0.
+    """
+    if not 0.0 < branching < 1.0:
+        raise ValueError(f"branching must be in (0, 1), got {branching}")
+    ts = sorted(t for t in timestamps if t <= now)
+    if len(ts) < max(2, min_events):
+        return None
+    span = now - ts[0]
+    if span <= 0:
+        return None
+    mean_rate = len(ts) / span
+    beta = mean_rate
+    alpha = branching * beta
+    mu = mean_rate * (1.0 - branching)
+    excitation = sum(alpha * math.exp(-beta * (now - t)) for t in ts)
+    return (mu + excitation) / mean_rate
 
 
 def classify_activity_level(intensity_ratio: float) -> str:

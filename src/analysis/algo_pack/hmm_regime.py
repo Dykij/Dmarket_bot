@@ -91,8 +91,8 @@ class HMMRegimeDetector:
     """
     Hidden Markov Model regime detector.
 
-    Uses Baum-Welch (EM) for calibration and Viterbi for state decoding.
-    Simplified for online use with running forward probabilities.
+    Uses Baum-Welch (EM, scaled forward-backward) for calibration and forward filtering
+    for the current state (no Viterbi decoding).
 
     Typical usage:
         hmm = HMMRegimeDetector()
@@ -109,6 +109,10 @@ class HMMRegimeDetector:
         self.params: HMMParams = HMMParams()
         self._forward_probs: list[float] = [0.25] * self.N_STATES
         self._returns: list[float] = []
+        self._gamma: list[list[float]] = []
+        self._xi_sum: list[list[float]] = []
+        self._alpha_last: list[float] = [0.25] * self.N_STATES
+        self.last_log_likelihood: float = float("-inf")
 
     def calibrate(
         self,
@@ -162,20 +166,26 @@ class HMMRegimeDetector:
             else:
                 self.params.stds[s] = 0.01
 
-        # EM iterations
+        # EM iterations (Baum-Welch, scaled forward-backward). Audit 2026-12-13: the old loop
+        # ran a forward pass only, used filtered probabilities as posteriors, double-counted
+        # transitions and smoothed the M-step, so the likelihood was not monotone.
         prev_ll = float('-inf')
         for iteration in range(max_iter):
-            # E-step: forward-backward algorithm
+            # E-step
             log_likelihood = self._forward_backward(returns)
-
-            # M-step: update parameters
-            self._update_params(returns)
-
             if iteration > 0 and abs(log_likelihood - prev_ll) < 1e-6:
                 logger.info(f"[HMM] Converged after {iteration + 1} iterations")
                 break
-
+            # M-step
+            self._update_params(returns)
             prev_ll = log_likelihood
+
+        # Final E-step with the final parameters, then label states by mean (ascending:
+        # CRISIS, BEAR, RECOVERY, BULL) — EM can swap them during the iterations.
+        self.last_log_likelihood = self._forward_backward(returns)
+        self._sort_states_by_mean()
+        # Online filtering continues from the filtered distribution at the last observation.
+        self._forward_probs = list(self._alpha_last)
 
         logger.info(
             f"[HMM] Calibrated: means={[f'{m:.4f}' for m in self.params.means]} "
@@ -184,6 +194,33 @@ class HMMRegimeDetector:
 
         self.params.n_observations = len(returns)
         return self.params
+
+    def current_regime(self) -> RegimeResult:
+        """Regime from the current filtered distribution (no new observation)."""
+        if self.params.n_observations < self.MIN_OBSERVATIONS:
+            return RegimeResult()
+        return self._result_from_probs(self._forward_probs)
+
+    def _sort_states_by_mean(self) -> None:
+        order = sorted(range(self.N_STATES), key=lambda k: self.params.means[k])
+        if order == list(range(self.N_STATES)):
+            return
+        P = self.params
+        P.means = [P.means[k] for k in order]
+        P.stds = [P.stds[k] for k in order]
+        P.pi = [P.pi[k] for k in order]
+        P.transition = [[P.transition[i][j] for j in order] for i in order]
+        self._alpha_last = [self._alpha_last[k] for k in order]
+        self._gamma = [[g[k] for k in order] for g in self._gamma]
+
+    def _emissions(self, x: float) -> list[float]:
+        out = []
+        for s in range(self.N_STATES):
+            mu = self.params.means[s]
+            sigma = max(self.params.stds[s], 1e-6)
+            z = (x - mu) / sigma
+            out.append(max(math.exp(-0.5 * z * z) / (sigma * math.sqrt(2 * math.pi)), 1e-300))
+        return out
 
     def update(self, new_return: float, vpin: float = 0.0) -> RegimeResult:
         """
@@ -213,12 +250,15 @@ class HMMRegimeDetector:
             transition = [row[:] for row in transition]  # copy
             for i in range(self.N_STATES):
                 # Shift probability mass from RECOVERY/BULL to CRISIS/BEAR
-                bullish_sum = transition[i][2] + transition[i][3]  # RECOVERY + BULL
-                bearish_target = vpin_shift * bullish_sum
-                transition[i][0] += bearish_target * 0.4  # CRISIS
-                transition[i][1] += bearish_target * 0.6  # BEAR
-                transition[i][2] -= bearish_target * 0.4  # RECOVERY
-                transition[i][3] -= bearish_target * 0.6  # BULL
+                # Audit 2026-12-13: take the same fraction from each bullish state (the old
+                # fixed 0.4/0.6 split could drive a probability below zero); row sum kept.
+                take_rec = vpin_shift * transition[i][2]
+                take_bull = vpin_shift * transition[i][3]
+                moved = take_rec + take_bull
+                transition[i][2] -= take_rec   # RECOVERY
+                transition[i][3] -= take_bull  # BULL
+                transition[i][0] += moved * 0.4  # CRISIS
+                transition[i][1] += moved * 0.6  # BEAR
 
         # Compute emission probabilities for each state
         emissions = []
@@ -246,138 +286,103 @@ class HMMRegimeDetector:
         else:
             self._forward_probs = [1.0 / self.N_STATES] * self.N_STATES
 
-        # Most likely state
-        max_prob = max(self._forward_probs)
-        max_idx = self._forward_probs.index(max_prob)
+        return self._result_from_probs(self._forward_probs)
 
+    def _result_from_probs(self, probs: list[float]) -> RegimeResult:
+        max_prob = max(probs)
+        max_idx = probs.index(max_prob)
         state_names = ["CRISIS", "BEAR", "RECOVERY", "BULL"]
         current_state = MarketState(max_idx)
-
-        # Expected drift and volatility
-        expected_drift = sum(
-            self._forward_probs[s] * self.params.means[s]
-            for s in range(self.N_STATES)
-        )
-        # FIX: Wrap in max(0.0, ...) to prevent math domain error from float precision
+        expected_drift = sum(probs[s] * self.params.means[s] for s in range(self.N_STATES))
         expected_vol = math.sqrt(max(0.0, sum(
-            self._forward_probs[s] * (self.params.stds[s] ** 2 + self.params.means[s] ** 2)
+            probs[s] * (self.params.stds[s] ** 2 + self.params.means[s] ** 2)
             for s in range(self.N_STATES)
         ) - expected_drift ** 2))
-
-        # Parameter adjustment recommendation
-        recommendation = self._get_recommendation(current_state)
-
         return RegimeResult(
             current_state=current_state,
-            state_probabilities=list(self._forward_probs),
+            state_probabilities=list(probs),
             most_likely_state=state_names[max_idx],
             state_confidence=round(max_prob, 4),
-            transition_recommendation=recommendation,
+            transition_recommendation=self._get_recommendation(current_state),
             expected_drift=round(expected_drift, 6),
             expected_volatility=round(expected_vol, 6),
         )
 
     def _forward_backward(self, returns: list[float]) -> float:
-        """Forward-backward algorithm for log-likelihood computation.
-        
-        Stores per-timestep forward probabilities in self._gamma for M-step.
+        """Scaled forward-backward (Rabiner 1989). Returns the log-likelihood.
+
+        Stores posteriors gamma[t][i] = P(s_t=i | all data), expected transition counts
+        self._xi_sum[i][j] = Σ_t P(s_t=i, s_t+1=j | all data), and the filtered
+        distribution at the last observation (self._alpha_last).
         """
         n = len(returns)
         K = self.N_STATES
+        A = self.params.transition
+        emit = [self._emissions(x) for x in returns]
 
-        # Forward pass — store per-timestep normalized forward probs
-        log_likelihood = 0.0
-        alpha = list(self.params.pi)
-        self._gamma: list[list[float]] = []  # per-timestep state probs
-
+        alpha: list[list[float]] = []
+        scale: list[float] = []
+        prev: list[float] | None = None
         for t in range(n):
-            # Emission probabilities
-            emit = []
-            for s in range(K):
-                mu = self.params.means[s]
-                sigma = max(self.params.stds[s], 1e-6)
-                z = (returns[t] - mu) / sigma
-                e = math.exp(-0.5 * z * z) / (sigma * math.sqrt(2 * math.pi))
-                emit.append(max(e, 1e-10))
-
-            # Forward update
-            new_alpha = []
-            for j in range(K):
-                a_j = 0.0
-                for i in range(K):
-                    a_j += alpha[i] * self.params.transition[i][j]
-                a_j *= emit[j]
-                new_alpha.append(a_j)
-
-            # Normalize and accumulate log-likelihood
-            total = sum(new_alpha)
-            if total > 0:
-                log_likelihood += math.log(total)
-                alpha = [a / total for a in new_alpha]
+            if prev is None:
+                a = [self.params.pi[j] * emit[t][j] for j in range(K)]
             else:
-                alpha = [1.0 / K] * K
+                a = [sum(prev[i] * A[i][j] for i in range(K)) * emit[t][j] for j in range(K)]
+            c = sum(a) or 1e-300
+            a = [v / c for v in a]
+            alpha.append(a)
+            scale.append(c)
+            prev = a
 
-            # Store normalized forward probs for this timestep
-            self._gamma.append(list(alpha))
+        beta = [[1.0] * K for _ in range(n)]
+        for t in range(n - 2, -1, -1):
+            nxt = beta[t + 1]
+            e = emit[t + 1]
+            c = scale[t + 1]
+            beta[t] = [sum(A[i][j] * e[j] * nxt[j] for j in range(K)) / c for i in range(K)]
 
-        return log_likelihood
+        self._gamma = []
+        for t in range(n):
+            g = [alpha[t][i] * beta[t][i] for i in range(K)]
+            tot = sum(g) or 1e-300
+            self._gamma.append([v / tot for v in g])
+
+        xi_sum = [[0.0] * K for _ in range(K)]
+        for t in range(n - 1):
+            e = emit[t + 1]
+            c = scale[t + 1]
+            for i in range(K):
+                ai = alpha[t][i]
+                for j in range(K):
+                    xi_sum[i][j] += ai * A[i][j] * e[j] * beta[t + 1][j] / c
+        self._xi_sum = xi_sum
+        self._alpha_last = list(alpha[-1])
+        return sum(math.log(c) for c in scale)
 
     def _update_params(self, returns: list[float]) -> None:
-        """M-step: update transition and emission parameters.
-        
-        Uses per-timestep forward probabilities (gamma) from _forward_backward.
-        """
+        """M-step (Baum-Welch): pi, transition, Gaussian means and stds from posteriors."""
         n = len(returns)
         K = self.N_STATES
-        gamma = self._gamma  # per-timestep state probabilities from E-step
+        gamma = self._gamma
 
-        # Update means and stds from state-weighted data
-        for s in range(K):
-            weighted_sum = 0.0
-            weighted_sq_sum = 0.0
-            weight_total = 0.0
+        self.params.pi = list(gamma[0])
 
-            for t in range(n):
-                w = gamma[t][s]  # per-timestep weight for state s
-                weighted_sum += w * returns[t]
-                weighted_sq_sum += w * returns[t] ** 2
-                weight_total += w
-
-            if weight_total > 1e-10:
-                new_mean = weighted_sum / weight_total
-                new_var = weighted_sq_sum / weight_total - new_mean ** 2
-                new_std = max(0.001, math.sqrt(max(0, new_var)))
-
-                # Smooth update (don't change too fast)
-                self.params.means[s] = 0.7 * self.params.means[s] + 0.3 * new_mean
-                self.params.stds[s] = 0.7 * self.params.stds[s] + 0.3 * new_std
-
-        # Update transition matrix using per-timestep posteriors
-        # Correct M-step: accumulate xi[t][i][j] = P(state=i at t, state=j at t+1)
-        # then normalize by gamma[t][i] to get transition[i][j]
-        # Since we only have forward probs (no backward pass), we approximate:
-        # xi[t][i][j] ≈ gamma[t][i] * transition[i][j] * gamma[t+1][j] / normalize
-        counts = [[0.0] * K for _ in range(K)]
-        for t in range(n - 1):
-            # Compute joint probability P(i at t, j at t+1) for all i,j
-            joint = [[0.0] * K for _ in range(K)]
-            joint_total = 0.0
-            for i in range(K):
-                for j in range(K):
-                    joint[i][j] = gamma[t][i] * self.params.transition[i][j] * gamma[t + 1][j]
-                    joint_total += joint[i][j]
-            # Normalize joint to get proper xi
-            if joint_total > 1e-10:
-                for i in range(K):
-                    for j in range(K):
-                        counts[i][j] += joint[i][j] / joint_total
-
-        # Normalize rows to get transition probabilities
         for i in range(K):
-            row_sum = sum(counts[i])
-            if row_sum > 0:
-                for j in range(K):
-                    self.params.transition[i][j] = counts[i][j] / row_sum
+            denom = sum(gamma[t][i] for t in range(n - 1))
+            row = self._xi_sum[i]
+            if denom > 1e-12:
+                self.params.transition[i] = [row[j] / denom for j in range(K)]
+                total = sum(self.params.transition[i])
+                if total > 0:
+                    self.params.transition[i] = [v / total for v in self.params.transition[i]]
+
+        for s in range(K):
+            w_total = sum(gamma[t][s] for t in range(n))
+            if w_total > 1e-10:
+                mean = sum(gamma[t][s] * returns[t] for t in range(n)) / w_total
+                var = sum(gamma[t][s] * (returns[t] - mean) ** 2 for t in range(n)) / w_total
+                self.params.means[s] = mean
+                self.params.stds[s] = max(0.001, math.sqrt(max(0.0, var)))
 
     def _get_recommendation(self, state: MarketState) -> str:
         """Get parameter adjustment recommendation for current state."""

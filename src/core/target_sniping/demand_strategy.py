@@ -152,10 +152,11 @@ def calculate_demand_score(
             return result
 
     obi_norm = normalized_obi(bid_count, ask_count)
-    ofi_value, _ = _update_obi_history(title, obi_norm)
-    
-    historical = _obi_history.get(title, [])
+    # Audit 2026-12-13: z-score against the PRIOR observations only; the current value used to be
+    # appended first, which pulls the mean toward it and caps |z| (max (n-1)/sqrt(n) = 1.79 at n=5)
+    historical = list(_obi_history.get(title, []))
     z_score = obi_z_score(obi_norm, historical)
+    ofi_value, _ = _update_obi_history(title, obi_norm)
 
     qi = queue_imbalance(bid_count, ask_count)
     signal = queue_imbalance_signal(bid_count, ask_count)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -28,11 +30,11 @@ def test_unit_gates_c_and_d() -> None:
     with pytest.raises(GateError, match="clean"):
         check_clean_working_tree(" M backtest/run_matrix.py\n")
 
-    check_head_matches_tag("abc123", "abc123", "bt-v3")
-    with pytest.raises(GateError, match="bt-v3"):
-        check_head_matches_tag("abc123", None, "bt-v3")
-    with pytest.raises(GateError, match="bt-v3"):
-        check_head_matches_tag("abc123", "def456", "bt-v3")
+    check_head_matches_tag("abc123", "abc123", "bt-v4")
+    with pytest.raises(GateError, match="bt-v4"):
+        check_head_matches_tag("abc123", None, "bt-v4")
+    with pytest.raises(GateError, match="bt-v4"):
+        check_head_matches_tag("abc123", "def456", "bt-v4")
 
 
 def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
@@ -127,9 +129,9 @@ def test_preflight_gates_block_invalid_runs(tmp_path: Path) -> None:
         )
     (repo / "dirty.txt").unlink()
 
-    # Gate (d): missing tag bt-v3 (checked when synthetic_test=False)
-    _git(repo, "tag", "-d", "bt-v3")
-    with pytest.raises(GateError, match="bt-v3"):
+    # Gate (d): missing tag bt-v4 (checked when synthetic_test=False)
+    _git(repo, "tag", "-d", "bt-v4")
+    with pytest.raises(GateError, match="bt-v4"):
         execute_matrix(
             repo_root=repo,
             data_commit=commit,
@@ -324,7 +326,7 @@ def test_cell_unknown_name_and_cli_exclusive(tmp_path: Path) -> None:
 # --- P4b (2026-12-08): --required-tag for the GitHub probe run; backtest/synth_repo CLI ---------
 
 def test_probe_tag_gate_and_manifest(tmp_path: Path) -> None:
-    """bt-v3-probe: ворота требуют именно этот тег на HEAD; в манифест пишется code_tag=bt-v3-probe."""
+    """bt-v4-probe: ворота требуют именно этот тег на HEAD; в манифест пишется code_tag=bt-v4-probe."""
     from backtest.run_matrix import execute_cell
 
     repo, commit, tree_hash, expect_files = _init_synthetic_repo(tmp_path, with_tag=True)
@@ -335,14 +337,17 @@ def test_probe_tag_gate_and_manifest(tmp_path: Path) -> None:
         "expect_files": expect_files, "i_understand": True, "synthetic_test": False,
         "titles_json": titles_json,
     }
-    with pytest.raises(GateError, match="bt-v3-probe"):
-        execute_cell(out_dir=tmp_path / "o1", required_tag="bt-v3-probe", **common)
+    with pytest.raises(GateError, match="bt-v4-probe"):
+        execute_cell(out_dir=tmp_path / "o1", required_tag="bt-v4-probe", **common)
     assert not (tmp_path / "o1").exists()
     with pytest.raises(GateError, match="required-tag must be one of"):
-        execute_cell(out_dir=tmp_path / "o2", required_tag="bt-v4", **common)
-    _git(repo, "tag", "bt-v3-probe")
-    man = execute_cell(out_dir=tmp_path / "o3", required_tag="bt-v3-probe", **common)
-    assert man["code_tag"] == "bt-v3-probe" and man["synthetic_test"] is False
+        execute_cell(out_dir=tmp_path / "o2", required_tag="bt-v3", **common)
+    _git(repo, "tag", "bt-v4-probe")
+    man = execute_cell(out_dir=tmp_path / "o3", required_tag="bt-v4-probe", **common)
+    assert man["code_tag"] == "bt-v4-probe" and man["synthetic_test"] is False
+    assert man["buy_inverted"] is False
+    run_json = json.loads((tmp_path / "o3" / "runs" / "M0_43.json").read_text(encoding="utf-8"))
+    assert run_json["buy_inverted"] is False
     assert man["code_head"] == commit
 
 
@@ -351,7 +356,7 @@ def test_aggregate_rejects_probe_cells(_cells_and_full: dict) -> None:
     bad = _copy_cells(ctx, "bad_probe")
     for mpath in bad.rglob("*.manifest.json"):
         man = json.loads(mpath.read_text(encoding="utf-8"))
-        man["code_tag"] = "bt-v3-probe"
+        man["code_tag"] = "bt-v4-probe"
         mpath.write_text(json.dumps(man), encoding="utf-8")
     with pytest.raises(GateError, match=r"code_tag of M\S+ != expected"):
         _aggregate(ctx, bad, "agg_probe")
@@ -361,10 +366,60 @@ def test_required_tag_cli_only_with_cell(tmp_path: Path) -> None:
     from backtest.run_matrix import main
 
     rc = main([
-        "--required-tag", "bt-v3-probe", "--data-commit", "x", "--expect-tree-hash", "y",
+        "--required-tag", "bt-v4-probe", "--data-commit", "x", "--expect-tree-hash", "y",
         "--expect-files", "1", "--out-dir", str(tmp_path / "o"), "--i-understand-single-run",
     ])
     assert rc == 2 and not (tmp_path / "o").exists()
+
+
+def test_buy_inverted_off_in_cell_config() -> None:
+    from backtest.run_matrix import BUY_INVERTED, MANIFEST_IDENTITY_KEYS
+
+    assert BUY_INVERTED is False
+    assert "buy_inverted" in MANIFEST_IDENTITY_KEYS
+
+
+def test_cell_rejects_run_without_no_buy_inverted_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Если --no-buy-inverted не дошёл до run_one, ячейка не пишет манифест с buy_inverted=False."""
+    import backtest.run_matrix as rm
+
+    repo, commit, tree_hash, expect_files = _init_synthetic_repo(tmp_path, with_tag=True)
+    titles_json = tmp_path / "titles.json"
+    titles_json.write_text(json.dumps([TITLE_A, TITLE_B]), encoding="utf-8")
+    real_run_cell = rm._run_cell
+
+    def run_cell_without_flag(**kwargs: Any) -> dict[str, Any]:
+        monkeypatch.setattr(rm, "BUY_INVERTED", True)
+        try:
+            return real_run_cell(**kwargs)
+        finally:
+            monkeypatch.setattr(rm, "BUY_INVERTED", False)
+
+    monkeypatch.setattr(rm, "_run_cell", run_cell_without_flag)
+    with pytest.raises(GateError, match=r"Gate \(buy_inverted\) failed: run JSON has True"):
+        rm.execute_cell(
+            cell="M0_43", repo_root=repo, data_commit=commit, expect_tree_hash=tree_hash,
+            expect_files=expect_files, out_dir=tmp_path / "o", i_understand=True,
+            titles_json=titles_json,
+        )
+    assert not list((tmp_path / "o" / "runs").glob("*.manifest.json"))
+
+
+def test_aggregate_rejects_buy_inverted_mismatch(_cells_and_full: dict) -> None:
+    ctx = _cells_and_full
+    bad = _copy_cells(ctx, "bad_buy_inverted")
+    jpath = bad / "artifact-M1_43" / "runs" / "M1_43.json"
+    run = json.loads(jpath.read_text(encoding="utf-8"))
+    run["buy_inverted"] = True
+    jpath.write_text(json.dumps(run), encoding="utf-8")
+    mpath = jpath.with_name("M1_43.manifest.json")
+    man = json.loads(mpath.read_text(encoding="utf-8"))
+    man["json_sha256"] = hashlib.sha256(jpath.read_bytes()).hexdigest()
+    mpath.write_text(json.dumps(man), encoding="utf-8")
+    with pytest.raises(GateError, match="buy_inverted of M1_43 run JSON != manifest"):
+        _aggregate(ctx, bad, "agg_buy_inverted")
 
 
 def test_synth_repo_cli(tmp_path: Path) -> None:
@@ -380,3 +435,21 @@ def test_synth_repo_cli(tmp_path: Path) -> None:
     assert json.loads((out / "titles.json").read_text(encoding="utf-8")) == [TITLE_A, TITLE_B]
     with pytest.raises(FileExistsError):
         main([str(out)])
+
+
+# --- Stage 2 (2026-12-13): bt-s2-before/after tags and the extra M1-ALL_1000 cell -----------------
+
+def test_stage2_tags_and_extra_cell_are_single_cell_only(tmp_path: Path) -> None:
+    """Новые теги и ячейка M1-ALL_1000 доступны только через --cell; матрица из 8 ячеек не меняется."""
+    from backtest.run_matrix import CELL_TAGS, CELLS, EXTRA_CELLS, main
+
+    assert len(CELLS) == 8 and "M1-ALL_1000" not in CELLS
+    assert EXTRA_CELLS == {"M1-ALL_1000": ("M1-ALL", 1000.0)}
+    assert {"bt-s2-before", "bt-s2-after"} <= set(CELL_TAGS)
+    # without --cell a stage-2 tag is rejected by the gate (rc=2), nothing is written
+    rc = main([
+        "--required-tag", "bt-s2-after", "--data-commit", "x", "--expect-tree-hash", "y",
+        "--expect-files", "1", "--out-dir", str(tmp_path / "o"),
+    ])
+    assert rc == 2
+    assert not (tmp_path / "o").exists()

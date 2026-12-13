@@ -506,6 +506,13 @@ class PriceHistoryDB(  # type: ignore[misc]
                 )
             """
             )
+            # Audit 2026-12-13: true aggressor side from last-sales txOperationType
+            # (+1 buyer-initiated `Offer`, -1 seller-initiated `Target`, NULL unknown).
+            trade_cols = {
+                r[1] for r in self.history_conn.execute("PRAGMA table_info(trade_history)").fetchall()
+            }
+            if "side" not in trade_cols:
+                self.history_conn.execute("ALTER TABLE trade_history ADD COLUMN side INTEGER")
             self.history_conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_trade_name ON trade_history(hash_name)"
             )

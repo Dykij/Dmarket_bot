@@ -1,4 +1,4 @@
-"""aggregated-prices asks must cover DMarket-held offers only (includeP2p=False).
+"""aggregated-prices and the offers scan must cover DMarket-held offers only (no P2P).
 
 Spec v2.0.0 ListAggregatedPricesRequestFilter.includeP2p defaults to true, which mixes
 P2P listings into offerBestPrice; the bot buys only type "dmarket" offers. Live check
@@ -18,10 +18,22 @@ from src.collector import obi_collector as oc
 class _Client(_MarketMixin):
     def __init__(self) -> None:
         self.bodies: list[dict[str, Any]] = []
+        self.params: list[dict[str, Any]] = []
 
     async def make_request(self, method: str, path: str, params: Any = None, body: Any = None) -> Any:
         self.bodies.append(body)
+        self.params.append(params)
         return {"aggregatedPrices": [], "nextCursor": ""}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filters", [{}, {"title": "Kilowatt Case"}, {"offerType": "all"}])
+async def test_offers_scan_requests_dmarket_offers_only(filters: dict[str, Any]) -> None:
+    """GET /marketplace-api/v2/offers: offerType dmarket|p2p|all (spec v2.0.0), sent explicitly."""
+    client = _Client()
+    await client.get_market_items_v2("a8db", limit=5, cursor="c1", **filters)
+    assert client.params[-1]["offerType"] == "dmarket"
+    assert client.params[-1]["cursor"] == "c1"
 
 
 @pytest.mark.asyncio

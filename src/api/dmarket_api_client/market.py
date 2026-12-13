@@ -15,6 +15,18 @@ import structlog
 logger = structlog.get_logger("DMarketAPI")
 
 
+_TX_SIDE: dict[str, int] = {"Offer": 1, "Target": -1}
+
+
+def _epoch_seconds(value: Any) -> float | None:
+    """last-sales `date` is a unix timestamp string (spec v2.0.0); None if not numeric."""
+    try:
+        ts = float(value)
+    except (TypeError, ValueError):
+        return None
+    return ts if ts > 0 else None
+
+
 class _MarketMixin:
     """Read-only market data endpoints (no writes)."""
 
@@ -38,12 +50,18 @@ class _MarketMixin:
                   orderBy, orderDir, treeFilters.
 
         Title is passed as-is; signing matches the transmitted URL (core._prepare_request_params).
+
+        offerType is always "dmarket": the bot buys DMarket offers only (offers-buy type
+        "dmarket", targets.py). Per docs.dmarket.com/v1/swagger.html (Trading API v2.0.0,
+        checked 2026-12-10/13): offerType enum dmarket|p2p|all, default "dmarket"; sent
+        explicitly so a change of the default cannot add P2P offers to the scan.
         """
         params: dict[str, Any] = {"gameId": game_id, "limit": limit}
         if cursor:
             params["cursor"] = cursor
         if filters:
             params.update(filters)
+        params["offerType"] = "dmarket"
         return await self.make_request(
             "GET", "/marketplace-api/v2/offers", params=params
         )
@@ -149,10 +167,16 @@ class _MarketMixin:
                         price_usd = float(raw_price)
                 except (ValueError, TypeError):
                     continue
+                date = s.get("date") or s.get("soldAt") or s.get("createdAt")
                 normalized.append(
                     {
                         "price": price_usd,
-                        "date": s.get("date") or s.get("soldAt") or s.get("createdAt"),
+                        "date": date,
+                        "timestamp": _epoch_seconds(date),
+                        # Spec v2.0.0 (copy 2026-12-10), txOperationType: `Offer` — a buyer
+                        # purchased a listed offer (buyer-initiated, +1); `Target` — the offer was
+                        # matched by a buy order (seller-initiated, -1). True side for CVD/VPIN.
+                        "side": _TX_SIDE.get(s.get("txOperationType") or ""),
                     }
                 )
             return normalized
@@ -232,37 +256,3 @@ class _MarketMixin:
             offset += page_limit  # f12:page-offset
 
         return {"defaultFee": default_fee, "reducedFees": all_reduced}
-
-    # --- v17.10: Targets by Title (demand signal) ---
-    async def get_targets_by_title(
-        self, game_id: str, title: str
-    ) -> dict[str, Any]:
-        """
-        Get buy orders (targets) for a specific item title.
-
-        v17.10: Direct demand signal — shows how many people want to buy
-        an item and at what price. More accurate than aggregated bid_count.
-
-        Returns: {"orders": [...], "total_demand": int, "best_bid": float}
-        """
-        try:
-            resp = await self.make_request(
-                "GET",
-                f"/marketplace-api/v1/targets-by-title/{game_id}/{title}",
-            )
-            orders = resp.get("orders", [])
-            total_demand = sum(int(o.get("amount", 0)) for o in orders)
-            best_bid = 0.0
-            for o in orders:
-                price = int(o.get("price", 0)) / 100.0
-                if price > best_bid:
-                    best_bid = price
-            return {
-                "orders": orders,
-                "total_demand": total_demand,
-                "best_bid": best_bid,
-                "order_count": len(orders),
-            }
-        except Exception as e:
-            logger.debug(f"Targets by title failed for {title}: {e}")
-            return {"orders": [], "total_demand": 0, "best_bid": 0.0, "order_count": 0}

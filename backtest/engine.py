@@ -86,6 +86,7 @@ class BacktestConfig:
     max_same_item_holdings: int | None = None
     config_overrides: dict[str, Any] = field(default_factory=dict)
     history_index: bool = False  # O6: in-memory price_history index (result-preserving)
+    buy_inverted: bool = True  # O3; False = O3b, no offer on inverted ticks
 
 
 # O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
@@ -455,12 +456,21 @@ async def run_backtest(
         "MIN_SPREAD_PCT": float(active_cfg.MIN_SPREAD_PCT),
         "PRICE_RANGE_SCAN_ENABLED": bool(active_cfg.PRICE_RANGE_SCAN_ENABLED),
     }
+    # Algorithm flags as seen by the bot (set via env in run_one.py exploratory modes M1-ALL/M1-ALLC).
+    for flag in (
+        "OFI_ENABLED", "MICRO_PRICE_ENABLED", "DOM_GAP_ENABLED", "STOIKOV_MICRO_PRICE_ENABLED",
+        "MULTI_LEVEL_OBI_ENABLED", "QUEUE_IMBALANCE_ENABLED", "AS_ENABLED", "VWAP_BANDS_ENABLED",
+        "SLIPPAGE_GATE_ENABLED", "CVD_ENABLED", "VPIN_ENABLED", "ADVERSER_SELECTION_ENABLED",
+        "VOL_REGIME_ENABLED", "ROLL_MODEL_ENABLED", "VOLUME_PROFILE_ENABLED", "SMART_REPRICE_ENABLED",
+    ):
+        applied_config[flag] = bool(getattr(active_cfg, flag))
     applied_titles = list(active_cfg.TRACKED_TITLES)
 
     stub_notifier = StubNotifier()
     client = FakeDMarketClient(
         balance_provider=lambda: _compute_cash_balance(bt_cfg.start_balance_usd),
         warmup_end_ts=bt_cfg.warmup_end_ts,
+        buy_inverted=bt_cfg.buy_inverted,
     )
     loop = SnipingLoop(client=client)
     _install_loop_overrides(loop, stub_notifier)
@@ -635,6 +645,7 @@ async def run_backtest(
 
     return {
         "mode": bt_cfg.mode,
+        "buy_inverted": bt_cfg.buy_inverted,
         "ticks_total": len(timeline),
         "cycles_total": cycles_total,
         "velocity_skips": vel_handler.count,

@@ -106,7 +106,10 @@ def check_cvd_vpin(
     vpin_val = 0.0
     trade_records = price_db.get_trade_history(title, days=30, limit=200)
     if not trade_records:
-        trade_records = (sales_cache or {}).get(title, [])
+        # API order is not guaranteed; CVD/VPIN are order-dependent -> oldest first
+        trade_records = sorted(
+            (sales_cache or {}).get(title, []), key=lambda s: s.get("timestamp") or 0.0
+        )
     if trade_records and len(trade_records) >= 3:
         from src.analysis.microstructure import compute_cvd, compute_vpin
 
