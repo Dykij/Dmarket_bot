@@ -18,9 +18,14 @@ from src.config import Config  # noqa: E402
 from src.core.target_sniping.item_utils import get_item_title  # noqa: E402
 
 
-# Singleton regime detector (shared across ranking calls within a cycle)
+# Singleton regime detector (shared across ranking calls = one market time series)
 _regime_detector = None
 _trend_cache: dict[str, float] = {}
+# Audit 2026-12-13: best_ask per title from the previous ranking call (market price changes)
+_prev_best_ask: dict[str, float] = {}
+_market_changes: list[float] = []  # recent market median changes (newest last)
+_MIN_REGIME_OBS = 5  # titles with a previous ask needed to update the regime
+_VOL_WINDOW = 20  # market changes used for realized volatility
 
 
 def _get_regime_detector():
@@ -44,19 +49,54 @@ def _get_effective_min_spread() -> float:
     return effective_min_spread
 
 
-def _get_regime_multiplier(best_bid: float, best_ask: float) -> float:
-    regime_mult = 1.0
+def reset_regime_state() -> None:
+    """Forget the regime detector and previous asks (tests, new backtest run)."""
+    global _regime_detector
+    _regime_detector = None
+    _prev_best_ask.clear()
+    _market_changes.clear()
+
+
+def _update_market_regime(agg_prices: dict[str, dict[str, Any]]) -> float:
+    """Audit 2026-12-13: one market observation per ranking call.
+
+    Was: every item's (bid - ask) / ask fed in turn, in item order (a spread, not a price
+    change; order-dependent; never reset). Now: the market change = median change of
+    best_ask since the previous call across all titles; volatility = population std of the
+    last _VOL_WINDOW market changes (|change| while fewer than 2). Same input sequence ->
+    same regime, whatever the item order. Returns the min-spread multiplier.
+    """
+    import statistics
+
     detector = _get_regime_detector()
-    if detector is not None:
-        try:
-            # Use a simple price change estimate from best_bid/best_ask
-            price_change = (best_bid - best_ask) / max(best_ask, 0.01)
-            _ = detector.update(price_change, abs(price_change) * 0.5)
-            params = detector.get_params()
-            regime_mult = params.min_spread_mult
-        except Exception as e:
-            logger.warning(f"[RANKING] regime update: {e}")
-    return regime_mult
+    try:
+        # Changes only against the previous call (one-step horizon); titles missing now are
+        # forgotten, so the dict holds at most one call's titles.
+        changes: list[float] = []
+        current: dict[str, float] = {}
+        for title in sorted(agg_prices):
+            ask = float((agg_prices.get(title) or {}).get("best_ask") or 0.0)
+            if ask <= 0:
+                continue
+            current[title] = ask
+            prev = _prev_best_ask.get(title)
+            if prev is not None and prev > 0:
+                changes.append((ask - prev) / prev)
+        _prev_best_ask.clear()
+        _prev_best_ask.update(current)
+
+        if detector is None:
+            return 1.0
+        if len(changes) >= _MIN_REGIME_OBS:
+            med = statistics.median(changes)
+            _market_changes.append(med)
+            del _market_changes[:-_VOL_WINDOW]
+            vol = statistics.pstdev(_market_changes) if len(_market_changes) >= 2 else abs(med)
+            _ = detector.update(med, vol)
+        return detector.get_params().min_spread_mult
+    except Exception as e:
+        logger.warning(f"[RANKING] regime update: {e}")
+        return 1.0
 
 
 def _calculate_base_score(
@@ -197,6 +237,7 @@ def rank_candidates_by_spread(
     price_histories: optional dict {title: [prices...]} for trend analysis.
     """
     ranked: list[tuple[str, float]] = []
+    regime_mult = _update_market_regime(agg_prices)
     for it in items:
         title = get_item_title(it)
         if not title:
@@ -218,7 +259,6 @@ def rank_candidates_by_spread(
             continue
 
         effective_min_spread = _get_effective_min_spread()
-        regime_mult = _get_regime_multiplier(best_bid, best_ask)
 
         # ВАЖНО: spread = best_bid - best_ask (НЕ best_ask - best_bid).
         # Стратегия "Target Sniping": бот покупает по best_ask, продаёт мгновенно

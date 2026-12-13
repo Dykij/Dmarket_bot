@@ -650,6 +650,23 @@ def mock_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYTHONPATH", ".")
 
 
+@pytest.fixture(autouse=True)
+def reset_ranking_regime() -> Any:
+    """Audit 2026-12-13: ranking keeps a market regime across calls (module state);
+    start every test from a clean state so test order does not change rankings.
+    Only touches the module if it is already imported (no import side effect on Config)."""
+    import sys
+
+    def _reset() -> None:
+        mod = sys.modules.get("src.core.target_sniping.ranking")
+        if mod is not None:
+            mod.reset_regime_state()
+
+    _reset()
+    yield
+    _reset()
+
+
 @pytest.fixture()
 def mock_balance_response() -> dict[str, Any]:
     """Стандартный mock ответ баланса DMarket.

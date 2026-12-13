@@ -316,7 +316,8 @@ def bollinger_bands(
     recent = prices[-period:]
     arr = np.array(recent, dtype=np.float64)
     middle = float(np.mean(arr))
-    std = float(np.std(arr, ddof=1))
+    # Audit 2026-12-13: Bollinger (2002) uses the population sigma of the N-period window (ddof=0).
+    std = float(np.std(arr, ddof=0))
 
     upper = middle + num_std * std
     lower = middle - num_std * std

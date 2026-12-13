@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import logging
+from decimal import ROUND_CEILING, Decimal
 
 from src.config import Config
 from src.db.price_history import price_db
@@ -65,6 +66,24 @@ async def calculate_list_price(
             _, lower, upper = vwap_bands(item_sales_vwap, num_std=2.0)
             if upper > cs_price and lower < cs_price:
                 cs_price = max(cs_price, upper * 0.98)
+
+    # Audit 2026-12-13 (owner: POC -> sell price): pull the reference price toward the
+    # Point of Control of the last 30 days of trades with weight VP_POC_WEIGHT. A pull down
+    # stops where the final list price (after the discount below) would still be >= target_sell,
+    # the minimum price with the required margin after fees; it never raises cs_price itself.
+    if Config.VOLUME_PROFILE_ENABLED and Config.VP_REFINEMENT_ENABLED:
+        from src.analysis.microstructure import volume_profile_poc
+        item_sales_vp = await price_db.run_in_thread(price_db.get_trade_history, title, 30, 200)
+        poc = volume_profile_poc(item_sales_vp or [], Config.VP_NUM_BUCKETS)
+        if poc is not None and poc > 0:
+            w = Config.VP_POC_WEIGHT
+            blended = (1.0 - w) * cs_price + w * poc
+            if blended < cs_price:
+                # target_sell rounded UP to the cent, so the rounded list price stays >= target_sell
+                t_cent = float(Decimal(str(target_sell)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+                floor = max(t_cent / 0.97, t_cent + LIST_PRICE_DISCOUNT)
+                blended = max(blended, min(cs_price, floor))
+            cs_price = blended
 
     list_price = round(min(cs_price * 0.97, cs_price - LIST_PRICE_DISCOUNT), 2)
 
