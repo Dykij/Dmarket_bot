@@ -458,10 +458,10 @@ async def run_backtest(
     }
     # Algorithm flags as seen by the bot (set via env in run_one.py exploratory modes M1-ALL/M1-ALLC).
     for flag in (
-        "OFI_ENABLED", "MICRO_PRICE_ENABLED", "DOM_GAP_ENABLED", "STOIKOV_MICRO_PRICE_ENABLED",
-        "MULTI_LEVEL_OBI_ENABLED", "QUEUE_IMBALANCE_ENABLED", "AS_ENABLED", "VWAP_BANDS_ENABLED",
-        "SLIPPAGE_GATE_ENABLED", "CVD_ENABLED", "VPIN_ENABLED", "ADVERSER_SELECTION_ENABLED",
-        "VOL_REGIME_ENABLED", "ROLL_MODEL_ENABLED", "VOLUME_PROFILE_ENABLED", "SMART_REPRICE_ENABLED",
+        "MICRO_PRICE_ENABLED", "DOM_GAP_ENABLED", "STOIKOV_MICRO_PRICE_ENABLED",
+        "QUEUE_IMBALANCE_ENABLED", "AS_ENABLED", "VWAP_BANDS_ENABLED",
+        "CVD_ENABLED", "VPIN_ENABLED", "ADVERSER_SELECTION_ENABLED",
+        "VOL_REGIME_ENABLED", "ROLL_MODEL_ENABLED", "VOLUME_PROFILE_ENABLED",
     ):
         applied_config[flag] = bool(getattr(active_cfg, flag))
     applied_titles = list(active_cfg.TRACKED_TITLES)

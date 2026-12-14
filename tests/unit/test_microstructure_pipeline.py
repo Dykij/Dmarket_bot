@@ -24,7 +24,7 @@ class TestMicrostructureResult:
         assert r.vpin == 0.0
         assert r.vol_regime == "medium"
         assert r.trade_records == []
-        assert r.multi_obi == 0.0
+        assert r.adverse_pass is None
 
 
 class TestRunMicrostructurePipeline:
@@ -52,8 +52,6 @@ class TestRunMicrostructurePipeline:
         mock_config.OBI_ENABLED = True
         mock_config.OBI_MIN_RATIO = 0.5
         mock_config.QUEUE_IMBALANCE_ENABLED = False
-        mock_config.MULTI_LEVEL_OBI_ENABLED = False
-        mock_config.OFI_ENABLED = False
         mock_config.VWAP_FILTER_ENABLED = False
         mock_config.VPIN_ENABLED = False
         mock_config.CVD_ENABLED = False
@@ -62,24 +60,27 @@ class TestRunMicrostructurePipeline:
         mock_config.ROLL_MODEL_ENABLED = False
         mock_config.VOLUME_PROFILE_ENABLED = False
 
-        with patch("src.core.target_sniping.microstructure_pipeline.check_obi", return_value={"pass": True, "signal": 1.0}):
-            with patch("src.core.target_sniping.microstructure_pipeline.check_slippage_at_risk", return_value={"pass": True}):
-                with patch("src.core.target_sniping.microstructure_pipeline.check_vwap_filter", return_value={"pass": True, "signal": 0.0}):
-                    with patch("src.core.target_sniping.microstructure_pipeline.check_cvd_vpin", return_value={"pass": True, "cvd": 0.0, "vpin": 0.0, "trade_records": []}):
-                        with patch("src.core.target_sniping.microstructure_pipeline.check_adverse_selection", return_value={"pass": True}):
-                            with patch("src.core.target_sniping.microstructure_pipeline.check_vol_regime", return_value={"pass": True, "regime": "medium"}):
-                                with patch("src.core.target_sniping.microstructure_pipeline.check_roll_spread", return_value={"pass": True}):
-                                    with patch("src.core.target_sniping.microstructure_pipeline.check_volume_profile_poc", return_value=0.0):
-                                        result = run_microstructure_pipeline(
-                                            title="AK-47 | Redline (FT)",
-                                            base_price=10.0,
-                                            best_ask=10.0,
-                                            best_bid=12.0,
-                                            ask_count=5,
-                                            bid_count=5,
-                                        )
+        mod = "src.core.target_sniping.microstructure_pipeline"
+        with (
+            patch(f"{mod}.check_obi", return_value={"pass": True, "signal": 1.0}),
+            patch(f"{mod}.check_vwap_filter", return_value={"pass": True, "signal": 0.0}),
+            patch(f"{mod}.check_cvd_vpin", return_value={"pass": True, "cvd": 0.0, "vpin": 0.0, "trade_records": []}),
+            patch(f"{mod}.check_adverse_selection", return_value={"pass": True, "checked": False}),
+            patch(f"{mod}.check_vol_regime", return_value={"pass": True, "regime": "medium"}),
+            patch(f"{mod}.check_roll_spread", return_value={"pass": True}),
+        ):
+            result = run_microstructure_pipeline(
+                title="AK-47 | Redline (FT)",
+                base_price=10.0,
+                best_ask=10.0,
+                best_bid=12.0,
+                ask_count=5,
+                bid_count=5,
+            )
         assert result.passed is True
         assert result.obi_signal == 1.0
+        # adverse check did not run -> unknown, not "passed" (composite leaves it out)
+        assert result.adverse_pass is None
 
     @patch("src.core.target_sniping.microstructure_pipeline.Config")
     def test_obi_failure_blocks(self, mock_config) -> None:
@@ -106,8 +107,6 @@ class TestRunMicrostructurePipeline:
         mock_config.OBI_ENABLED = True
         mock_config.OBI_MIN_RATIO = 0.5
         mock_config.QUEUE_IMBALANCE_ENABLED = False
-        mock_config.MULTI_LEVEL_OBI_ENABLED = False
-        mock_config.OFI_ENABLED = False
         mock_config.VWAP_FILTER_ENABLED = False
         mock_config.VPIN_ENABLED = True
         mock_config.VPIN_THRESHOLD = 0.8
@@ -117,17 +116,19 @@ class TestRunMicrostructurePipeline:
         mock_config.ROLL_MODEL_ENABLED = False
         mock_config.VOLUME_PROFILE_ENABLED = False
 
-        with patch("src.core.target_sniping.microstructure_pipeline.check_obi", return_value={"pass": True, "signal": 1.0}):
-            with patch("src.core.target_sniping.microstructure_pipeline.check_slippage_at_risk", return_value={"pass": True}):
-                with patch("src.core.target_sniping.microstructure_pipeline.check_vwap_filter", return_value={"pass": True, "signal": 0.0}):
-                    with patch("src.core.target_sniping.microstructure_pipeline.check_cvd_vpin", return_value={"pass": False, "cvd": 0.0, "vpin": 0.95, "trade_records": []}):
-                        result = run_microstructure_pipeline(
-                            title="test",
-                            base_price=10.0,
-                            best_ask=10.0,
-                            best_bid=12.0,
-                            ask_count=5,
-                            bid_count=5,
-                        )
+        mod = "src.core.target_sniping.microstructure_pipeline"
+        with (
+            patch(f"{mod}.check_obi", return_value={"pass": True, "signal": 1.0}),
+            patch(f"{mod}.check_vwap_filter", return_value={"pass": True, "signal": 0.0}),
+            patch(f"{mod}.check_cvd_vpin", return_value={"pass": False, "cvd": 0.0, "vpin": 0.95, "trade_records": []}),
+        ):
+            result = run_microstructure_pipeline(
+                title="test",
+                base_price=10.0,
+                best_ask=10.0,
+                best_bid=12.0,
+                ask_count=5,
+                bid_count=5,
+            )
         assert result.passed is False
         assert "VPIN" in result.reason

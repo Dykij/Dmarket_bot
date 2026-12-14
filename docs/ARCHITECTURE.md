@@ -51,11 +51,9 @@ Key architectural properties:
 | trend_strength | 1 | **ACTIVE** |
 | regime_detector | 3 | **ACTIVE** |
 | pair_trading | 0 | UNUSED (one-asset strategy) |
-| sell_optimizer | 0 | ORPHANED (candidate for list_price optimization) |
 | spread_optimizer | 0 | ORPHANED |
-| info_theory | 0 | ORPHANED |
-| thompson_sampling | 0 | ORPHANED |
-| sliding_window | 0 | ORPHANED |
+
+**Ранее (2026-12-14):** `sell_optimizer`, `info_theory`, `thompson_sampling`, `sliding_window` (ORPHANED) удалены вместе с мёртвыми функциями и путями без данных (multi-level OBI, slippage, Slippage-at-Risk, OFI-блок конвейера, smart reprice) — список и проверки в `research/dmarket-backtest-plan-2026-12-14.md` (локальный, не в git).
 
 **Ранее:** в таблице были `vpin` (помечен ACTIVE, хотя импортёров 0), `garch`, `ou_process` (ORPHANED), `event_driven` (UNUSED) → файлы удалены в `58fc474` (2026-12-02). **Причина:** недостижимы из точек входа (ast-граф импортов, 0 импортёров). Боевой VPIN — `compute_vpin` из пакета `src/analysis/microstructure/`.
 
@@ -143,15 +141,11 @@ src/
 │   ├── algo_pack/                 # algorithm modules (see Reachability Table)
 │   │   ├── hmm_regime.py          # HMM 4-state regime detection
 │   │   ├── pair_trading.py        # Pair trading (cointegration)
-│   │   ├── info_theory.py         # Information theory (entropy, MI)
 │   │   ├── hawkes.py              # Hawkes process (frenzy detection)
-│   │   ├── ewma.py                # EWMA + DEMA/TEMA/MACD
-│   │   ├── bayesian_stats.py      # Bayesian Kelly + confidence-weighted
+│   │   ├── ewma.py                # EWMA + DEMA/MACD + adaptive Kelly
+│   │   ├── bayesian_stats.py      # Beta win-rate distribution
 │   │   ├── regime_detector.py     # Markov regime + Hurst
-│   │   ├── sell_optimizer.py      # Ternary search optimal sell
-│   │   ├── trend_strength.py      # LIS trend detection
-│   │   ├── sliding_window.py      # O(1) min/max deque
-│   │   └── thompson_sampling.py   # Thompson Sampling A/B testing
+│   │   └── trend_strength.py      # LIS trend detection
 │   ├── microstructure/            # OBI, signals, volume, volatility
 │   ├── seasonal.py                # Seasonal timing multipliers
 │   └── orderbook.py               # Orderbook gap analysis

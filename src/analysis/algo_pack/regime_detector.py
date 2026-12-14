@@ -207,58 +207,6 @@ def hurst_exponent(prices: list[float], max_lag: int = 20, min_lag: int = 8) -> 
     return round(max(0.0, min(1.0, 0.5 + slope)), 4)
 
 
-def regime_with_hurst(
-    detector: MarkovRegimeDetector,
-    prices: list[float],
-    price_change_pct: float,
-    volatility: float,
-) -> tuple[str, float | None, RegimeParams]:
-    """Combined regime detection: Markov HMM + Hurst exponent.
-
-    Provides double verification:
-    - HMM says "trending" AND Hurst > 0.6 → strong trend confirmed
-    - HMM says "ranging" AND Hurst < 0.4 → strong mean-reversion confirmed
-    - Disagreement → use HMM but reduce confidence
-
-    Args:
-        detector: MarkovRegimeDetector instance.
-        prices: Recent price history for Hurst calculation.
-        price_change_pct: Latest price change percentage.
-        volatility: Latest volatility estimate.
-
-    Returns:
-        (regime, hurst_value, params)
-    """
-    regime = detector.update(price_change_pct, volatility)
-    hurst = hurst_exponent(prices)
-    params = detector.get_params()
-
-    if hurst is not None:
-        # Adjust params based on Hurst confirmation
-        if regime == "trending" and hurst > 0.6:
-            # Strong trend confirmed — boost confidence
-            params.kelly_mult *= 1.1
-            params.take_profit_mult *= 1.1
-        elif regime == "ranging" and hurst < 0.4:
-            # Strong mean-reversion confirmed — tighten
-            params.kelly_mult *= 0.9
-            params.take_profit_mult *= 0.9
-        elif regime == "trending" and hurst < 0.4:
-            # HMM says trend but Hurst says reversion — reduce confidence
-            params.kelly_mult *= 0.7
-            logger.warning(
-                f"[Regime] Conflict: HMM={regime}, Hurst={hurst:.2f} — reducing confidence"
-            )
-        elif regime == "ranging" and hurst > 0.6:
-            # HMM says range but Hurst says trend — reduce confidence
-            params.kelly_mult *= 0.7
-            logger.warning(
-                f"[Regime] Conflict: HMM={regime}, Hurst={hurst:.2f} — reducing confidence"
-            )
-
-    return regime, hurst, params
-
-
 # ══════════════════════════════════════════════════════════════════════
 # Self-check
 # ══════════════════════════════════════════════════════════════════════

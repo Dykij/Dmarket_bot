@@ -138,33 +138,6 @@ class HawkesEstimator:
         """
         return self._state.current_intensity / max(self._state.baseline, 1e-8)
 
-    def adjust_for_spread_entropy(self, spread_pct: float) -> None:
-        """Adjust Hawkes parameters based on spread entropy.
-
-        v17.7: Hawkes + Spread Entropy integration.
-
-        When spread is narrow (< 5%), market is efficient and events
-        are more likely to be meaningful (higher alpha). When spread
-        is wide (> 15%), market is noisy and events are less reliable
-        (lower alpha, higher beta for faster decay).
-
-        Args:
-            spread_pct: Current spread as decimal (0.05 = 5%).
-        """
-        s = self._state
-        if spread_pct < 0.05:
-            # Narrow spread: increase excitation (events are more meaningful)
-            s.alpha = min(0.10, self.alpha * 1.5)
-            s.beta = max(0.05, self.beta * 0.8)
-        elif spread_pct > 0.15:
-            # Wide spread: decrease excitation (market is noisy)
-            s.alpha = max(0.01, self.alpha * 0.5)
-            s.beta = min(0.20, self.beta * 1.5)
-        else:
-            # Normal spread: use default parameters
-            s.alpha = self.alpha
-            s.beta = self.beta
-
     def get_state(self) -> HawkesState:
         """Get copy of current state for debugging."""
         return HawkesState(
@@ -185,62 +158,6 @@ class HawkesEstimator:
             beta=self.beta,
             current_intensity=self.baseline,
         )
-
-
-def hawkes_intensity_from_timestamps(
-    timestamps: Sequence[float],
-    baseline: float = 0.01,
-    alpha: float = 0.5,
-    beta: float = 0.1,
-) -> float:
-    """One-shot Hawkes intensity from a list of event timestamps.
-
-    Args:
-        timestamps: Sorted list of event timestamps (seconds).
-        baseline: Background rate μ.
-        alpha: Excitation per event.
-        beta: Decay rate.
-
-    Returns:
-        Final intensity after processing all events.
-    """
-    if not timestamps:
-        return baseline
-
-    estimator = HawkesEstimator(baseline=baseline, alpha=alpha, beta=beta)
-    for ts in timestamps:
-        estimator.update(ts)
-    return estimator.get_intensity()
-
-
-def hawkes_intensity_from_intervals(
-    intervals: Sequence[float],
-    baseline: float = 0.01,
-    alpha: float = 0.5,
-    beta: float = 0.1,
-) -> float:
-    """Hawkes intensity from inter-event times (seconds between events).
-
-    More practical when we have time deltas rather than absolute timestamps.
-
-    Args:
-        intervals: Time gaps between consecutive events (seconds).
-        baseline: Background rate μ.
-        alpha: Excitation per event.
-        beta: Decay rate.
-
-    Returns:
-        Final intensity.
-    """
-    if not intervals:
-        return baseline
-
-    estimator = HawkesEstimator(baseline=baseline, alpha=alpha, beta=beta)
-    t = 0.0
-    for dt in intervals:
-        t += dt
-        estimator.update(t)
-    return estimator.get_intensity()
 
 
 def hawkes_burst_ratio(
@@ -333,15 +250,6 @@ def _demo() -> None:
     # Test intensity_at future time (should decay)
     future_intensity = estimator.intensity_at(200.0)  # 100 seconds later
     assert future_intensity < intensities[-1], "Future intensity should decay"
-
-    # Test one-shot function
-    one_shot = hawkes_intensity_from_timestamps(timestamps)
-    assert abs(one_shot - intensities[-1]) < 0.001, "One-shot should match incremental"
-
-    # Test intervals function
-    intervals = [0.5, 0.5, 9.0, 30.0, 0.2, 0.3, 0.5, 49.0]
-    from_intervals = hawkes_intensity_from_intervals(intervals)
-    assert from_intervals > 0.01, f"From intervals too low: {from_intervals}"
 
     print("[Hawkes] Self-check PASSED")
 

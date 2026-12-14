@@ -70,7 +70,7 @@ def test_intensity_at_decays_from_last_event() -> None:
 def _strict_pipeline_with_trades(trades: list[dict]) -> MicrostructureResult:
     names = {
         "STRICT_MICROSTRUCTURE_FILTERS": True, "OBI_ENABLED": False, "QUEUE_IMBALANCE_ENABLED": False,
-        "MULTI_LEVEL_OBI_ENABLED": False, "OFI_ENABLED": False, "VWAP_FILTER_ENABLED": False,
+        "VWAP_FILTER_ENABLED": False,
         "VPIN_ENABLED": False, "CVD_ENABLED": False, "ADVERSER_SELECTION_ENABLED": False,
         "VOL_REGIME_ENABLED": False, "ROLL_MODEL_ENABLED": False, "VOLUME_PROFILE_ENABLED": False,
     }
@@ -80,7 +80,6 @@ def _strict_pipeline_with_trades(trades: list[dict]) -> MicrostructureResult:
         for k, v in names.items():
             setattr(cfg, k, v)
         st.enter_context(patch(f"{mod}.check_obi", return_value={"pass": True, "signal": 0.0}))
-        st.enter_context(patch(f"{mod}.check_slippage_at_risk", return_value={"pass": True}))
         st.enter_context(patch(f"{mod}.check_vwap_filter", return_value={"pass": True, "signal": 0.0}))
         st.enter_context(patch(
             f"{mod}.check_cvd_vpin",

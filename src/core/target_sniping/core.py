@@ -76,8 +76,6 @@ class SnipingLoop(  # type: ignore[misc]
         self.resale_cycle_limit = 1
         self.reprice_counter = 0
 
-        self._prev_agg_prices: dict[str, Any] = {}
-        self._prev_agg_prices_prior: dict[str, Any] = {}
         self._current_agg_prices: dict[str, Any] = {}  # Current cycle's agg_prices for resale
         self._sales_cache: dict[str, Any] = {}
         self._failed_offer_ids: dict[str, float] = {}  # OfferNotFound blacklist {id: ts}

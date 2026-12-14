@@ -27,7 +27,6 @@ class ResaleRunner(_ResaleMixin):
 def _clean_inventory(monkeypatch: pytest.MonkeyPatch):
     """Ensure clean virtual_inventory table before and after each test."""
     monkeypatch.setattr(Config, "DRY_RUN", False)
-    monkeypatch.setattr(Config, "SMART_REPRICE_ENABLED", False)
     monkeypatch.setattr("src.core.target_sniping.resale.REPRICE_DROP_PCT", 5.0)
     with price_db.state_conn:
         price_db.state_conn.execute("DELETE FROM virtual_inventory")

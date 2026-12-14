@@ -22,7 +22,6 @@ def _make_orchestrator() -> MagicMock:
     orch.pump_detector = None
     orch.risk = MagicMock()
     orch.self_reflection = MagicMock()
-    orch._prev_agg_prices = {}
     orch._sales_cache = {}
     orch.resale_cycle_limit = 1
     orch._sync_inventory_statuses = AsyncMock()

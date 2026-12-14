@@ -159,30 +159,6 @@ def adverse_selection_check(
     return True, "low adverse selection"
 
 
-# ══════════════════════════════════════════════════════════════════════
-# 11. REALIZED VOLATILITY (multiple estimators)
-# ══════════════════════════════════════════════════════════════════════
-
-
-def realized_vol_std(sales: list[dict[str, Any]],
-                     annualize_factor: float = 365.0) -> float | None:
-    """Standard deviation of trade prices -> annualized vol.
-    
-    v15.2: Uses numpy for vectorized computation (10-50x faster).
-    P2-8: Note: annualize_factor=365 assumes daily observations. For tick data,
-    caller should pass sqrt(trades_per_year) for correct annualization.
-    """
-    prices = [s["price"] for s in sales if s.get("price", 0) > 0]
-    if len(prices) < 3:
-        return None
-    arr = np.array(prices, dtype=np.float64)
-    mean = np.mean(arr)
-    if mean <= 0:
-        return None
-    daily_vol = np.std(arr, ddof=1) / mean
-    return round(float(daily_vol * math.sqrt(annualize_factor)), 4)
-
-
 def realized_vol_parkinson(sales: list[dict[str, Any]],
                            annualize_factor: float = 365.0) -> float | None:
     """
@@ -424,47 +400,3 @@ def volume_profile_poc(
     if not counts:
         return None
     return counts.most_common(1)[0][0]
-
-
-def volume_profile_value_area(
-    sales: list[dict[str, Any]],
-    value_area_pct: float = 0.70,
-    num_buckets: int = 10,
-) -> tuple[float, float, float] | None:
-    """
-    Value Area - the price range containing value_area_pct% of total volume.
-    Returns (VALUE_AREA_HIGH, POC, VALUE_AREA_LOW) or None.
-    """
-    poc = volume_profile_poc(sales, num_buckets)
-    if poc is None:
-        return None
-    prices = [s["price"] for s in sales if s.get("price", 0) > 0]
-    p_min, p_max = min(prices), max(prices)
-    if p_max <= p_min:
-        return (p_max, poc, p_min)
-    bucket_width = (p_max - p_min) / num_buckets
-    bucket_vols: dict[float, int] = defaultdict(int)
-    for p in prices:
-        bucket = int((p - p_min) / bucket_width)
-        bucket = min(num_buckets - 1, max(0, bucket))
-        center = round(p_min + (bucket + 0.5) * bucket_width, 2)
-        bucket_vols[center] += 1
-    total_vol = sum(bucket_vols.values())
-    target_vol = total_vol * value_area_pct
-    sorted_buckets = sorted(bucket_vols.items(), key=lambda x: x[0])
-    # Expand from POC outward
-    poc_idx = next((i for i, (c, _) in enumerate(sorted_buckets) if abs(c - poc) < bucket_width * 0.6), len(sorted_buckets) // 2)
-    cum_vol = bucket_vols.get(sorted_buckets[poc_idx][0], 0)
-    lo_idx = hi_idx = poc_idx
-    while cum_vol < target_vol and (lo_idx > 0 or hi_idx < len(sorted_buckets) - 1):
-        if lo_idx > 0:
-            lo_idx -= 1
-            cum_vol += sorted_buckets[lo_idx][1]
-            if cum_vol >= target_vol:
-                break
-        if hi_idx < len(sorted_buckets) - 1:
-            hi_idx += 1
-            cum_vol += sorted_buckets[hi_idx][1]
-    vah = sorted_buckets[hi_idx][0]
-    val = sorted_buckets[lo_idx][0]
-    return (vah, poc, val)

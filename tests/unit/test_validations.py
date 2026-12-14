@@ -283,59 +283,6 @@ class TestCheckRollSpread:
             _val_mod.Config.ROLL_MODEL_ENABLED = orig
 
 
-class TestCheckVolumeProfilePOC:
-
-    def test_disabled_returns_zero(self):
-        orig = _set_config("VOLUME_PROFILE_ENABLED", False)
-        try:
-            assert _val_mod.check_volume_profile_poc("AK-47", []) == 0.0
-        finally:
-            _val_mod.Config.VOLUME_PROFILE_ENABLED = orig
-
-    def test_empty_records_returns_zero(self):
-        orig = _set_config("VOLUME_PROFILE_ENABLED", True)
-        try:
-            assert _val_mod.check_volume_profile_poc("AK-47", []) == 0.0
-        finally:
-            _val_mod.Config.VOLUME_PROFILE_ENABLED = orig
-
-    def test_few_records_returns_zero(self):
-        orig = _set_config("VOLUME_PROFILE_ENABLED", True)
-        try:
-            assert _val_mod.check_volume_profile_poc("AK-47", [{"p": 1}] * 3) == 0.0
-        finally:
-            _val_mod.Config.VOLUME_PROFILE_ENABLED = orig
-
-    def test_returns_poc_price(self):
-        orig = _set_config("VOLUME_PROFILE_ENABLED", True)
-        try:
-            trades = [{"price": 10.0}] * 10
-            with patch("src.analysis.microstructure.volume_profile_poc", return_value=10.5):
-                result = _val_mod.check_volume_profile_poc("AK-47", trades)
-            assert result == 10.5
-        finally:
-            _val_mod.Config.VOLUME_PROFILE_ENABLED = orig
-
-
-class TestCheckSlippage:
-
-    def test_disabled_returns_zero(self):
-        orig = _set_config("SLIPPAGE_GATE_ENABLED", False)
-        try:
-            assert _val_mod.check_slippage(5, 3, 10.0, 10.0, 12.0) == 0.0
-        finally:
-            _val_mod.Config.SLIPPAGE_GATE_ENABLED = orig
-
-    def test_returns_slippage_pct(self):
-        orig = _set_config("SLIPPAGE_GATE_ENABLED", True)
-        try:
-            with patch("src.analysis.microstructure.estimate_slippage", return_value=0.02):
-                result = _val_mod.check_slippage(5, 3, 10.0, 10.0, 12.0)
-            assert result == 2.0  # 0.02 * 100
-        finally:
-            _val_mod.Config.SLIPPAGE_GATE_ENABLED = orig
-
-
 class TestCheckTodAdjustment:
 
     def test_disabled_returns_one(self):
@@ -423,7 +370,6 @@ class TestEvaluateFeeSlippageTod:
     def test_wide_spread_passes(self):
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit"),
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.0),
         ):
             result = _val_mod.evaluate_fee_slippage_tod(
@@ -435,7 +381,6 @@ class TestEvaluateFeeSlippageTod:
         from src.risk.price_validator import PriceValidationError
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit", side_effect=PriceValidationError("low margin")),
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.0),
         ):
             result = _val_mod.evaluate_fee_slippage_tod(
@@ -447,7 +392,6 @@ class TestEvaluateFeeSlippageTod:
     def test_cross_market_discount_passes(self):
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit"),
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.0),
         ):
             result = _val_mod.evaluate_fee_slippage_tod(
@@ -455,62 +399,6 @@ class TestEvaluateFeeSlippageTod:
                 cs_ask_price=20.0,
             )
         assert result["pass"] is True
-
-
-class TestCheckSlippageAtRisk:
-
-    def test_zero_prices_passes(self):
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 0.0, 12.0, 5, 3)
-        assert result["pass"] is True
-
-    def test_low_slippage_passes(self):
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 10.01, 20, 20)
-        assert result["pass"] is True
-
-    def test_high_slippage_fails(self):
-        result = _val_mod.check_slippage_at_risk(
-            "AK-47", 10.0, 10.0, 5.0, 1, 1, max_slippage_pct=0.01,
-        )
-        assert result["pass"] is False
-        assert "reason" in result
-
-    def test_single_seller_depth_factor(self):
-        # Single seller (ask_count=1) → depth_factor=2.0, spread=10% → slippage=20%
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 1, 10)
-        assert result["pass"] is False  # 20% > 5% default threshold
-        assert result["slippage"] > 0
-
-    def test_deep_book_lower_slippage(self):
-        shallow = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 2, 10)
-        deep = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 20, 10)
-        assert deep["slippage"] < shallow["slippage"]
-
-    def test_one_sided_book_concentration(self):
-        balanced = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 10, 10)
-        onesided = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 10, 1)
-        assert onesided["slippage"] > balanced["slippage"]
-
-    def test_concentration_ratio_below_03(self):
-        """Heavy one-sided book (ratio < 0.3) gives 1.5x concentration."""
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.0, 10, 1)
-        # ratio = 1/10 = 0.1 < 0.3 → concentration = 1.5
-        assert result["slippage"] > 0
-
-    def test_concentration_ratio_03_to_05(self):
-        """Moderate one-sided book (0.3 < ratio < 0.5) gives 1.2x concentration."""
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.5, 10, 4)
-        # ratio = 4/10 = 0.4 → concentration = 1.2
-        assert result["slippage"] > 0
-
-    def test_depth_factor_thin_book(self):
-        """2-3 sellers → depth_factor = 1.5."""
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.5, 2, 10)
-        assert result["slippage"] > 0
-
-    def test_depth_factor_normal_book(self):
-        """4-10 sellers → depth_factor = 1.0."""
-        result = _val_mod.check_slippage_at_risk("AK-47", 10.0, 10.0, 9.5, 5, 10)
-        assert result["slippage"] > 0
 
 
 class TestVWAPFilterExtended:
@@ -578,7 +466,6 @@ class TestEvaluateFeeSlippageTodExtended:
         """is_sandbox=True logs decisions to price_db (lines 416-423)."""
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit"),
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.0),
             patch.object(_val_mod.price_db, "log_decision") as mock_log,
         ):
@@ -593,7 +480,6 @@ class TestEvaluateFeeSlippageTodExtended:
         """Spread/fee ratio < 1.3 fails (lines 427-435)."""
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit"),
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.0),
         ):
             # spread_ratio = (10.3 - 10.0) / 10.0 = 0.03
@@ -609,7 +495,6 @@ class TestEvaluateFeeSlippageTodExtended:
         """TOD adjustment multiplies effective margin (line 440)."""
         with (
             patch("src.risk.price_validator.validate_arbitrage_profit") as mock_validate,
-            patch.object(_val_mod, "check_slippage", return_value=0.0),
             patch.object(_val_mod, "check_tod_adjustment", return_value=1.5),
         ):
             _val_mod.evaluate_fee_slippage_tod(

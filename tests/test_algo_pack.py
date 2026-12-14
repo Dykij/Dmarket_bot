@@ -7,88 +7,25 @@ Tests each algorithm independently with synthetic data.
 import random
 import pytest
 
-from src.analysis.algo_pack.sell_optimizer import (
-    find_optimal_discount,
-    find_optimal_sell_price,
-    _expected_profit,
-)
 from src.analysis.algo_pack.trend_strength import (
     lis_length,
     trend_strength,
-    should_buy_by_trend,
-    trend_direction,
 )
 from src.analysis.algo_pack.ewma import (
     ewma,
-    ewma_forecast,
     ewma_volatility,
-    ewma_volatility_regime,
     adaptive_kelly_fraction,
-)
-from src.analysis.algo_pack.sliding_window import (
-    SlidingWindowMinMax,
-    SlidingWindowEMA,
 )
 from src.analysis.algo_pack.regime_detector import (
     MarkovRegimeDetector,
 )
 from src.analysis.algo_pack.bayesian_stats import (
     BetaDistribution,
-    bayesian_kelly,
 )
 from src._archived.spread_optimizer import (
     find_optimal_min_spread,
     estimate_spread_distribution,
 )
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Sell Optimizer (Ternary Search)
-# ══════════════════════════════════════════════════════════════════════
-
-class TestSellOptimizer:
-    def test_returns_valid_discount(self):
-        history = [9.5, 10.0, 10.2, 10.5, 11.0]
-        d = find_optimal_discount(10.0, 8.0, 0.05, history)
-        assert 0.01 <= d <= 0.15
-
-    def test_profit_positive(self):
-        history = [9.5, 10.0, 10.2, 10.5, 11.0]
-        d = find_optimal_discount(10.0, 8.0, 0.05, history)
-        sell = 10.0 * (1 - d)
-        margin = sell - 8.0 - sell * 0.05
-        assert margin > 0
-
-    def test_no_history_fallback(self):
-        d = find_optimal_discount(10.0, 8.0, 0.05, [])
-        assert 0.01 <= d <= 0.15
-
-    def test_high_history_high_discount(self):
-        # All prices very high → algorithm finds max profit (may use high discount
-        # if the fill probability curve is flat). The key is profit > 0.
-        history = [11.0, 11.5, 12.0, 12.5, 13.0]
-        d = find_optimal_discount(10.0, 8.0, 0.05, history)
-        sell = 10.0 * (1 - d)
-        margin = sell - 8.0 - sell * 0.05
-        assert margin > 0, f"Discount {d} leads to negative margin"
-
-    def test_low_history_high_discount(self):
-        # All prices barely above cost → need higher discount to sell
-        history = [8.5, 8.6, 8.7, 8.8, 8.9]
-        d = find_optimal_discount(10.0, 8.0, 0.05, history)
-        # Discount exists but margin is tight
-        assert 0.01 <= d <= 0.15
-
-    def test_optimal_sell_price(self):
-        history = [9.5, 10.0, 10.2, 10.5, 11.0]
-        price = find_optimal_sell_price(10.0, 8.0, 0.05, history)
-        assert 8.0 < price < 12.0
-
-    def test_expected_profit_calculation(self):
-        # P(fill) should be 100% at low discount
-        history = [10.0, 11.0, 12.0]
-        ep = _expected_profit(10.0, 8.0, 0.01, 0.05, history)
-        assert ep > 0  # all prices > sell_price
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -119,18 +56,6 @@ class TestTrendStrength:
     def test_trend_neutral_short(self):
         assert trend_strength([1.0, 2.0]) == 0.5
 
-    def test_should_buy_uptrend(self):
-        prices = [10 + i * 0.1 for i in range(50)]
-        assert should_buy_by_trend(prices)
-
-    def test_should_not_buy_downtrend(self):
-        prices = [20 - i * 0.1 for i in range(50)]
-        assert not should_buy_by_trend(prices)
-
-    def test_direction_labels(self):
-        up = [10 + i * 0.1 for i in range(50)]
-        assert trend_direction(up) in ("STRONG_UPTREND", "WEAK_UPTREND")
-
 
 # ══════════════════════════════════════════════════════════════════════
 # EWMA
@@ -143,11 +68,6 @@ class TestEWMA:
     def test_ewma_constant(self):
         assert abs(ewma([10.0, 10.0, 10.0]) - 10.0) < 0.001
 
-    def test_ewma_uptrend(self):
-        prices = [10 + i for i in range(20)]
-        f = ewma_forecast(prices)
-        assert f > 10.0
-
     def test_volatility_non_negative(self):
         prices = [10, 11, 9, 12, 8, 13, 7]
         v = ewma_volatility(prices)
@@ -155,12 +75,6 @@ class TestEWMA:
 
     def test_volatility_single(self):
         assert ewma_volatility([10.0]) == 0.0
-
-    def test_vol_regime(self):
-        # Low vol
-        prices = [10.0 + 0.001 * i for i in range(50)]
-        r = ewma_volatility_regime(prices)
-        assert r in ("CONTRACTING", "NEUTRAL")
 
     def test_adaptive_kelly_range(self):
         prices = [10 + 0.1 * i for i in range(30)]
@@ -174,53 +88,6 @@ class TestEWMA:
         k_high = adaptive_kelly_fraction(0.6, 1.5, high_vol)
         k_low = adaptive_kelly_fraction(0.6, 1.5, low_vol)
         assert k_high <= k_low
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Sliding Window
-# ══════════════════════════════════════════════════════════════════════
-
-class TestSlidingWindow:
-    def test_min_max_basic(self):
-        sw = SlidingWindowMinMax(3)
-        sw.add(5.0)
-        sw.add(3.0)
-        sw.add(7.0)
-        assert sw.min == 3.0
-        assert sw.max == 7.0
-
-    def test_window_eviction(self):
-        sw = SlidingWindowMinMax(3)
-        sw.add(1.0)
-        sw.add(2.0)
-        sw.add(3.0)
-        sw.add(0.5)  # evicts 1.0
-        assert sw.min == 0.5
-        assert sw.max == 3.0
-
-    def test_range(self):
-        sw = SlidingWindowMinMax(5)
-        for v in [10, 20, 15, 25, 5]:
-            sw.add(v)
-        assert sw.range == 20  # 25 - 5
-
-    def test_mid(self):
-        sw = SlidingWindowMinMax(3)
-        sw.add(10.0)
-        sw.add(20.0)
-        assert sw.mid == 15.0
-
-    def test_ema(self):
-        ema = SlidingWindowEMA(alpha=0.5)
-        ema.add(10.0)
-        ema.add(20.0)
-        assert ema.current == 15.0  # 0.5*20 + 0.5*10
-
-    def test_empty_window(self):
-        sw = SlidingWindowMinMax(5)
-        assert sw.min is None
-        assert sw.max is None
-        assert sw.range is None
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -303,20 +170,6 @@ class TestBayesianStats:
         d.update_batch(15, 10)
         c = d.conservative_estimate()
         assert c <= d.mean
-
-    def test_kelly_range(self):
-        d = BetaDistribution()
-        d.update_batch(20, 10)
-        k = bayesian_kelly(d, 1.5)
-        assert 0.0 <= k <= 0.5
-
-    def test_kelly_small_sample_conservative(self):
-        # Very few trades → conservative estimate
-        d = BetaDistribution()
-        d.update_batch(3, 1)
-        k = bayesian_kelly(d, 1.5)
-        # Should be small due to uncertainty
-        assert k < 0.2
 
 
 # ══════════════════════════════════════════════════════════════════════

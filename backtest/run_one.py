@@ -54,23 +54,22 @@ SECRET_ENV_NAMES = (
 # filter.py rejects every candidate (composite < 0.2). M1-ALLC turns it on as well.
 ALGO_FLAGS_ALL: tuple[str, ...] = (
     "STRICT_MICROSTRUCTURE_FILTERS",
-    "OFI_ENABLED",
     "MICRO_PRICE_ENABLED",
     "DOM_GAP_ENABLED",
     "STOIKOV_MICRO_PRICE_ENABLED",
-    "MULTI_LEVEL_OBI_ENABLED",
     "QUEUE_IMBALANCE_ENABLED",
     "AS_ENABLED",
     "VWAP_BANDS_ENABLED",
-    "SLIPPAGE_GATE_ENABLED",
     "CVD_ENABLED",
     "VPIN_ENABLED",
     "ADVERSER_SELECTION_ENABLED",
     "VOL_REGIME_ENABLED",
     "ROLL_MODEL_ENABLED",
     "VOLUME_PROFILE_ENABLED",
-    "SMART_REPRICE_ENABLED",
 )
+# 2026-12-14: OFI_ENABLED, MULTI_LEVEL_OBI_ENABLED, SLIPPAGE_GATE_ENABLED, SMART_REPRICE_ENABLED dropped —
+# the code paths they gated were removed (research/dmarket-backtest-plan-2026-12-14.md, Q1-Q2);
+# the flags themselves remain in src/config.py until the owner removes them.
 ALGO_MODES: dict[str, tuple[str, ...]] = {
     "M1-ALL": ALGO_FLAGS_ALL,
     "M1-ALLC": (*ALGO_FLAGS_ALL, "COMPOSITE_SCORE_ENABLED"),

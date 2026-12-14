@@ -73,33 +73,6 @@ def trend_strength(
     return lis_len / (lis_len + lds_len)
 
 
-def should_buy_by_trend(
-    prices: list[float],
-    threshold: float = 0.40,
-    window: int = 50,
-) -> bool:
-    """Gate: should we buy this item based on trend?
-
-    Returns True if trend_strength >= threshold (uptrend or neutral).
-    Returns False during sustained downtrend.
-    """
-    strength = trend_strength(prices, window)
-    return strength >= threshold
-
-
-def trend_direction(prices: list[float], window: int = 50) -> str:
-    """Human-readable trend direction."""
-    s = trend_strength(prices, window)
-    if s >= 0.6:
-        return "STRONG_UPTREND"
-    elif s >= 0.5:
-        return "WEAK_UPTREND"
-    elif s >= 0.4:
-        return "RANGING"
-    else:
-        return "DOWNTREND"
-
-
 # ══════════════════════════════════════════════════════════════════════
 # Self-check
 # ══════════════════════════════════════════════════════════════════════
@@ -114,14 +87,12 @@ def _demo() -> None:
     d = trend_strength(downtrend)
     r = trend_strength(random_walk)
 
-    print(f"[TrendStrength] Uptrend:   {u:.2f} ({trend_direction(uptrend)})")
-    print(f"[TrendStrength] Downtrend: {d:.2f} ({trend_direction(downtrend)})")
-    print(f"[TrendStrength] Random:    {r:.2f} ({trend_direction(random_walk)})")
+    print(f"[TrendStrength] Uptrend:   {u:.2f}")
+    print(f"[TrendStrength] Downtrend: {d:.2f}")
+    print(f"[TrendStrength] Random:    {r:.2f}")
 
     assert u > 0.8, f"Uptrend should be high: {u}"
     assert d < 0.3, f"Downtrend should be low: {d}"
-    assert should_buy_by_trend(uptrend)
-    assert not should_buy_by_trend(downtrend)
     print("[TrendStrength] Self-check PASSED")
 
 

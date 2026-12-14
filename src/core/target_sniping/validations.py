@@ -13,8 +13,30 @@ from typing import Any
 
 from src.config import Config
 from src.db.price_history import price_db
+from src.utils import clock
 
 logger = logging.getLogger("SnipingBot")
+
+# Same window as price_db.get_trade_history(title, days=30, limit=200).
+TRADE_WINDOW_DAYS = 30
+
+
+def _cached_sales_in_window(
+    sales_cache: dict[str, list[dict[str, Any]]] | None, title: str,
+) -> list[dict[str, Any]]:
+    """Fallback trades from the last-sales cache, limited to the 30-day window, oldest first.
+
+    Audit 2026-12-14 (F3): the fallback used every cached sale regardless of age, while the
+    DB path keeps only `TRADE_WINDOW_DAYS`. A sale without a timestamp cannot be dated and is
+    kept (the cache comes from last-sales, which always carries `date`).
+    """
+    cutoff = clock.now_ts() - TRADE_WINDOW_DAYS * 86400
+    sales = [
+        s for s in (sales_cache or {}).get(title, [])
+        if s.get("timestamp") is None or float(s["timestamp"]) >= cutoff
+    ]
+    # API order is not guaranteed; CVD/VPIN are order-dependent -> oldest first
+    return sorted(sales, key=lambda s: s.get("timestamp") or 0.0)
 
 
 def check_bait_detection(title: str, base_price: float) -> dict:
@@ -80,7 +102,7 @@ def check_vwap_filter(
         return {"pass": True, "signal": vwap_signal_val}
     item_sales = price_db.get_trade_history(title, days=30, limit=200)
     if not item_sales:
-        item_sales = (sales_cache or {}).get(title, [])
+        item_sales = _cached_sales_in_window(sales_cache, title)
     if not item_sales:
         return {"pass": True, "signal": vwap_signal_val}
     from src.analysis.microstructure import compute_vwap, vwap_signal
@@ -106,10 +128,7 @@ def check_cvd_vpin(
     vpin_val = 0.0
     trade_records = price_db.get_trade_history(title, days=30, limit=200)
     if not trade_records:
-        # API order is not guaranteed; CVD/VPIN are order-dependent -> oldest first
-        trade_records = sorted(
-            (sales_cache or {}).get(title, []), key=lambda s: s.get("timestamp") or 0.0
-        )
+        trade_records = _cached_sales_in_window(sales_cache, title)
     if trade_records and len(trade_records) >= 3:
         from src.analysis.microstructure import compute_cvd, compute_vpin
 
@@ -150,8 +169,9 @@ def check_adverse_selection(
         or not trade_records
         or len(trade_records) < 3
     ):
-        return {"pass": True}
-    from src.analysis.microstructure import adverse_selection_check
+        # "checked": False — the check did not run (flag off or too few trades)
+        return {"pass": True, "checked": False}
+    from src.analysis.microstructure import adverse_selection_check, amihud_illiquidity, kyle_lambda
 
     adverse_pass, as_reason = adverse_selection_check(
         trade_records,
@@ -159,8 +179,11 @@ def check_adverse_selection(
         max_amihud=Config.AMIHUD_ILLIQUIDITY_MAX,
     )
     if not adverse_pass:
-        return {"pass": False, "reason": as_reason}
-    return {"pass": True}
+        return {"pass": False, "reason": as_reason, "checked": True}
+    # Audit 2026-12-14: a pass with neither Kyle λ nor Amihud computable means nothing was
+    # evaluated (e.g. all trades on one day) -> report "not checked", not a clean pass.
+    evaluated = kyle_lambda(trade_records) is not None or amihud_illiquidity(trade_records) is not None
+    return {"pass": True, "checked": evaluated}
 
 
 def check_vol_regime(
@@ -208,47 +231,6 @@ def check_roll_spread(
     return {"pass": True, "signal": roll_sig}
 
 
-def check_volume_profile_poc(
-    title: str,
-    trade_records: list[dict[str, Any]],
-) -> float:
-    """Volume Profile Point of Control (price magnet)."""
-    if (
-        not Config.VOLUME_PROFILE_ENABLED
-        or not trade_records
-        or len(trade_records) < 5
-    ):
-        return 0.0
-    from src.analysis.microstructure import volume_profile_poc
-
-    return volume_profile_poc(trade_records, Config.VP_NUM_BUCKETS) or 0.0
-
-
-def check_slippage(
-    ask_cnt: int,
-    bid_cnt: int,
-    base_price: float,
-    best_ask: float,
-    best_bid: float,
-) -> float:
-    """Estimate expected market-impact slippage (returns percentage points)."""
-    if not Config.SLIPPAGE_GATE_ENABLED:
-        return 0.0
-    from src.analysis.microstructure import estimate_slippage
-
-    daily_vol = (ask_cnt + bid_cnt) * (24 * 3600 // Config.SCAN_INTERVAL)
-    expected_slippage = estimate_slippage(
-        buy_price=base_price,
-        order_qty=1,
-        daily_volume=max(daily_vol, 1),
-        best_ask=best_ask,
-        best_bid=best_bid,
-        temp_impact_bps=Config.SLIPPAGE_TEMP_IMPACT_BPS,
-        perm_impact_bps=Config.SLIPPAGE_PERM_IMPACT_BPS,
-    )
-    return expected_slippage * 100.0
-
-
 def check_tod_adjustment() -> float:
     """Time-of-day / day-of-week margin multiplier."""
     if not Config.TIME_OF_DAY_ENABLED:
@@ -276,9 +258,8 @@ def compute_microstructure_scores(
     vwap_signal_val: float,
     cvd_val: float,
     vpin_val: float,
-    adverse_pass: bool,
+    adverse_pass: bool | None,
     vol_regime: str,
-    prev_agg_prices: dict[str, dict[str, Any]] | None = None,
     # v15.9: New algorithm signals
     hawkes_activity: str = "normal",
     bollinger_squeeze: str = "normal",
@@ -308,12 +289,8 @@ def compute_microstructure_scores(
     )
 
     _s_obi = simple_obi(best_bid, best_ask, bid_count, ask_count)
-    _s_ofi = 0
-    if Config.OFI_ENABLED and prev_agg_prices:
-        prev = prev_agg_prices.get(title, {})
-        if prev:
-            _s_ofi = (bid_count - (prev.get("bid_count", 0) or 0)) - \
-                     (ask_count - (prev.get("ask_count", 0) or 0))
+    # 2026-12-14: no OFI input exists (`_prev_agg_prices` was never written) -> component omitted
+    _s_ofi = None
     _s_cvd = cvd_val if cvd_val else _cvd_local(trade_records)
     _s_vwap_disc = vwap_signal_val if vwap_signal_val else 0.0
     _kyle = kyle_lambda(trade_records)
@@ -405,8 +382,8 @@ def evaluate_fee_slippage_tod(
             return {"pass": False, "reason": "Spread/fee ratio too low"}
 
     effective_margin = current_margin
-    # check_slippage returns percentage points; convert to decimal fraction
-    effective_margin += check_slippage(ask_count, bid_count, base_price, best_ask, best_bid) / 100.0
+    # 2026-12-14: slippage add-on removed — one unit bought at a listed offer price has no
+    # market impact, and DMarket gives no depth to estimate one (research plan, Q1).
     effective_margin *= check_tod_adjustment()
 
     try:
@@ -423,66 +400,3 @@ def evaluate_fee_slippage_tod(
         return {"pass": False, "reason": str(e)}
 
     return {"pass": True, "reason": None}
-
-
-def check_slippage_at_risk(
-    title: str,
-    base_price: float,
-    best_ask: float,
-    best_bid: float,
-    ask_count: int,
-    bid_count: int,
-    max_slippage_pct: float = 0.05,
-) -> dict:
-    """v15.5: Slippage-at-Risk pre-trade filter.
-
-    Source: arXiv:2603.09164 — "Forward-looking liquidity risk framework"
-    Estimates expected slippage based on order book depth and spread.
-    Rejects trades where expected slippage exceeds threshold.
-
-    Concentration penalty: if a single seller dominates the book,
-    reduce confidence (higher effective slippage).
-    """
-    if best_ask <= 0 or best_bid <= 0:
-        return {"pass": True, "slippage": 0.0}
-
-    # Spread-based slippage estimate
-    spread_pct = (best_ask - best_bid) / best_ask if best_ask > 0 else 0.0
-
-    # Depth-based adjustment: thin book = higher slippage
-    # ask_count represents number of listings at best ask
-    depth_factor = 1.0
-    if ask_count <= 1:
-        depth_factor = 2.0  # single seller = 2x slippage risk
-    elif ask_count <= 3:
-        depth_factor = 1.5  # thin book
-    elif ask_count <= 10:
-        depth_factor = 1.0  # normal
-    else:
-        depth_factor = 0.8  # deep book = lower slippage
-
-    # Concentration penalty: if bid_count / ask_count is very low,
-    # the book is one-sided (sellers dominate)
-    concentration = 1.0
-    if bid_count > 0 and ask_count > 0:
-        ratio = bid_count / ask_count
-        if ratio < 0.3:
-            concentration = 1.5  # heavily one-sided
-        elif ratio < 0.5:
-            concentration = 1.2
-
-    estimated_slippage = spread_pct * depth_factor * concentration
-
-    if estimated_slippage > max_slippage_pct:
-        return {
-            "pass": False,
-            "slippage": estimated_slippage,
-            "reason": (
-                f"Slippage-at-Risk {estimated_slippage*100:.1f}% > "
-                f"{max_slippage_pct*100:.1f}% threshold "
-                f"(spread={spread_pct*100:.1f}%, depth={depth_factor:.1f}x, "
-                f"conc={concentration:.1f}x, asks={ask_count}, bids={bid_count})"
-            ),
-        }
-
-    return {"pass": True, "slippage": estimated_slippage}

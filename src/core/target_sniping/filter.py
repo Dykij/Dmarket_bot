@@ -458,8 +458,6 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
             ask_count=ask_count,
             bid_count=bid_count,
             sales_cache=getattr(self, '_sales_cache', None),
-            prev_agg_prices=getattr(self, '_prev_agg_prices', None),
-            dom_listings=getattr(self, '_dom_cache', {}).get(title, []),
             price_history=_early_prices if _early_prices else None,
         )
         if not ms_result.passed:
@@ -713,9 +711,8 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
                 vwap_signal_val=vwap_signal_val,
                 cvd_val=cvd_val,
                 vpin_val=vpin_val,
-                adverse_pass=True,
+                adverse_pass=ms_result.adverse_pass,
                 vol_regime=ms_result.vol_regime,
-                prev_agg_prices=getattr(self, '_prev_agg_prices', None),
                 hawkes_activity=ms_result.hawkes_activity,
                 bollinger_squeeze=ms_result.bollinger_squeeze,
                 bollinger_pctb=ms_result.bollinger_pctb,

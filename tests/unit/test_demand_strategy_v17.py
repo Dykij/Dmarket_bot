@@ -177,26 +177,6 @@ class TestHMMVPIN:
         assert abs(bear_1 - bear_2) < 0.1
 
 
-class TestHawkesEntropy:
-    """Test Hawkes + Spread Entropy integration."""
-
-    def test_narrow_spread_higher_alpha(self):
-        from src.analysis.algo_pack.hawkes import HawkesEstimator
-        h = HawkesEstimator()
-        h.adjust_for_spread_entropy(0.03)
-        narrow = h._state.alpha
-        h.adjust_for_spread_entropy(0.20)
-        wide = h._state.alpha
-        assert narrow > wide
-
-    def test_normal_spread_default(self):
-        from src.analysis.algo_pack.hawkes import HawkesEstimator
-        h = HawkesEstimator()
-        default_alpha = h.alpha
-        h.adjust_for_spread_entropy(0.10)
-        assert abs(h._state.alpha - default_alpha) < 0.001
-
-
 class TestDemandScoreIntegration:
     """Integration tests for calculate_demand_score."""
 

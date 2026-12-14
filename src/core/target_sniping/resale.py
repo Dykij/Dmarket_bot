@@ -188,41 +188,10 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
                 if old_price <= 0:
                     skipped += 1
                     continue
-                # v14.3 Smart Reprice — order-book-aware price adjustment
-                new_price = old_price   # default: no change yet
-                floor = round(float(it["buy_price"] or 0) * 1.01, 2)
-                if Config.SMART_REPRICE_ENABLED and hasattr(self, '_prev_agg_prices'):
-                    from src.analysis.microstructure import smart_reprice_signal
-                    agg_now = getattr(self, '_prev_agg_prices', {}).get(it["hash_name"], {})
-                    prev_agg = getattr(self, '_prev_agg_prices_prior', {}).get(it["hash_name"], {})
-                    if agg_now:
-                        signal, suggested = smart_reprice_signal(
-                            current_bid_count=agg_now.get("bid_count", 0) or 0,
-                            current_ask_count=agg_now.get("ask_count", 0) or 0,
-                            prev_bid_count=prev_agg.get("bid_count", 0) or 0,
-                            prev_ask_count=prev_agg.get("ask_count", 0) or 0,
-                            listed_price=old_price,
-                            best_bid=agg_now.get("best_bid", 0.0) or 0.0,
-                            best_ask=agg_now.get("best_ask", 0.0) or 0.0,
-                        )
-                        if signal == "drop" and suggested:
-                            new_price = max(floor, round(suggested, 2))
-                        elif signal == "boost" and suggested:
-                            new_price = suggested  # demand rising, ask more
-                        elif signal == "cancel":
-                            # Withdraw stale listing entirely
-                            _withdraw_id = int(it["id"])
-                            price_db.update_virtual_status(_withdraw_id, "idle")
-                            logger.info(
-                                f"[SMART-REPRICE] Cancelled {it['hash_name']} "
-                                f"@ ${old_price:.2f} — market deteriorated"
-                            )
-                            skipped += 1
-                            continue
-
+                # 2026-12-14: Smart Reprice removed — its input `_prev_agg_prices` was never
+                # written, so the branch never ran (research/dmarket-backtest-plan-2026-12-14.md, Q2).
                 # Drop the price, but never below buy_price * 1.01 (avoid loss)
-                if not (Config.SMART_REPRICE_ENABLED and new_price != old_price):
-                    new_price = round(old_price * (1 - REPRICE_DROP_PCT / 100.0), 2)
+                new_price = round(old_price * (1 - REPRICE_DROP_PCT / 100.0), 2)
                 floor = round(float(it["buy_price"] or 0) * 1.01, 2)
                 if new_price < floor:
                     logger.debug(

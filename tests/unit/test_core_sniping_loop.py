@@ -40,9 +40,10 @@ class TestSnipingLoopInit:
     def test_initialization_creates_pump_detector(self, loop):
         assert loop.pump_detector is not None
 
-    def test_initialization_sets_empty_prev_prices(self, loop):
-        assert loop._prev_agg_prices == {}
+    def test_initialization_sets_empty_sales_cache(self, loop):
         assert loop._sales_cache == {}
+        # 2026-12-14: _prev_agg_prices removed (OFI / smart reprice input that was never written)
+        assert not hasattr(loop, "_prev_agg_prices")
 
 
 class TestRunCycle:

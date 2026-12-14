@@ -7,7 +7,6 @@ EWMA gives exponentially more weight to recent observations.
 Better than SMA for price forecasting and volatility estimation.
 
 Use cases:
-- Price forecasting: ewma_forecast(prices) → predicted next price
 - Volatility estimation: ewma_volatility(prices) → risk measure
 - Adaptive Kelly: ewma_adjusted_kelly(win_rate, prices) → position size
 """
@@ -39,15 +38,6 @@ def ewma(prices: list[float], alpha: float = 0.3) -> float:
         result = alpha * price + (1 - alpha) * result
 
     return result
-
-
-def ewma_forecast(prices: list[float], alpha: float = 0.3) -> float:
-    """Forecast next price using EWMA.
-
-    The EWMA itself is the best forecast for the next observation
-    under the assumption of mean-reverting prices.
-    """
-    return ewma(prices, alpha)
 
 
 def ewma_volatility(prices: list[float], alpha: float = 0.06) -> float:
@@ -82,31 +72,6 @@ def ewma_volatility(prices: list[float], alpha: float = 0.06) -> float:
         var = alpha * r ** 2 + (1 - alpha) * var
 
     return math.sqrt(var)
-
-
-def ewma_volatility_regime(
-    prices: list[float],
-    fast_alpha: float = 0.15,
-    slow_alpha: float = 0.03,
-) -> str:
-    """Detect volatility regime via dual EWMA.
-
-    Fast EWMA reacts quickly, slow EWMA is stable.
-    If fast > slow → volatility expanding (dangerous).
-    If fast < slow → volatility contracting (safe).
-
-    Returns: 'EXPANDING', 'CONTRACTING', or 'NEUTRAL'.
-    """
-    vol_fast = ewma_volatility(prices, fast_alpha)
-    vol_slow = ewma_volatility(prices, slow_alpha)
-
-    ratio = vol_fast / max(vol_slow, 1e-8)
-
-    if ratio > 1.3:
-        return "EXPANDING"
-    elif ratio < 0.7:
-        return "CONTRACTING"
-    return "NEUTRAL"
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -146,51 +111,6 @@ def dema(prices: list[float], period: int = 14) -> float | None:
 
     ema2 = ewma(ema1_values, alpha)
     return round(2.0 * ema1 - ema2, 4)
-
-
-def tema(prices: list[float], period: int = 14) -> float | None:
-    """Triple Exponential Moving Average (TEMA).
-
-    Reference: Trotman (1992), Tilmann (1993)
-
-    Formula: TEMA = 3 × EMA(N) - 3 × EMA(EMA(N)) + EMA(EMA(EMA(N)))
-
-    Reduces lag by ~70% compared to standard EMA.
-    Fastest response while maintaining smoothness.
-
-    Args:
-        prices: Price series (oldest first).
-        period: EMA period (default 14).
-
-    Returns:
-        TEMA value or None if insufficient data.
-    """
-    if len(prices) < period:
-        return None
-
-    alpha = 2.0 / (period + 1)
-
-    # EMA1
-    ema1_values: list[float] = []
-    result = prices[0]
-    for p in prices:
-        result = alpha * p + (1 - alpha) * result
-        ema1_values.append(result)
-
-    # EMA2 = EMA(EMA1)
-    ema2_values: list[float] = []
-    result = ema1_values[0]
-    for v in ema1_values:
-        result = alpha * v + (1 - alpha) * result
-        ema2_values.append(result)
-
-    # EMA3 = EMA(EMA2)
-    ema3 = ewma(ema2_values, alpha)
-
-    ema1_final = ema1_values[-1]
-    ema2_final = ema2_values[-1]
-
-    return round(3.0 * ema1_final - 3.0 * ema2_final + ema3, 4)
 
 
 def ema_crossover(
@@ -379,17 +299,12 @@ def _demo() -> None:
     # Simulated uptrend
     prices = [10.0 + i * 0.1 for i in range(20)]
 
-    f = ewma_forecast(prices)
     v = ewma_volatility(prices)
-    regime = ewma_volatility_regime(prices)
     kelly = adaptive_kelly_fraction(0.6, 1.5, prices)
 
-    print(f"[EWMA] Forecast: ${f:.2f}")
     print(f"[EWMA] Volatility: {v:.4f}")
-    print(f"[EWMA] Vol regime: {regime}")
     print(f"[EWMA] Adaptive Kelly: {kelly:.3f}")
 
-    assert 10.0 < f < 13.0, f"Forecast out of range: {f}"
     assert 0.0 <= v < 0.1, f"Volatility out of range: {v}"
     assert 0.0 <= kelly <= 1.0, f"Kelly out of range: {kelly}"
     print("[EWMA] Self-check PASSED")

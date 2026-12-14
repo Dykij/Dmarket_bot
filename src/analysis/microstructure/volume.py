@@ -57,29 +57,6 @@ def vwap_bands(sales: list[dict[str, Any]], num_std: float = 2.0
 
 
 # ══════════════════════════════════════════════════════════════════════
-# 6. SLIPPAGE ESTIMATOR (Almgren-Chriss simplified)
-# ══════════════════════════════════════════════════════════════════════
-
-
-def estimate_slippage(
-    buy_price: float,
-    order_qty: int,
-    daily_volume: int,
-    best_ask: float,
-    best_bid: float,
-    temp_impact_bps: float = 5.0,
-    perm_impact_bps: float = 2.0,
-) -> float:
-    if daily_volume <= 0 or buy_price <= 0:
-        return 0.001
-    available_depth = max(1, daily_volume // 100)
-    participation = order_qty / max(1, available_depth)
-    temp_impact = (temp_impact_bps / 10000.0) * participation
-    perm_impact = (perm_impact_bps / 10000.0) * (order_qty / max(1, daily_volume))
-    return temp_impact + perm_impact
-
-
-# ══════════════════════════════════════════════════════════════════════
 # 7. CVD (Cumulative Volume Delta)
 # ══════════════════════════════════════════════════════════════════════
 
@@ -121,14 +98,6 @@ def compute_cvd(sales: list[dict[str, Any]], prev_mid: float = 0.0) -> float:
         if price > 0:
             running_mid = running_mid * 0.9 + price * 0.1 if running_mid > 0 else price
     return round(cvd, 4)
-
-
-def cvd_divergence(cvd: float, price_change_pct: float) -> str | None:
-    if cvd > 5 and price_change_pct < -0.01:
-        return "bullish"
-    if cvd < -5 and price_change_pct > 0.01:
-        return "bearish"
-    return None
 
 
 # ══════════════════════════════════════════════════════════════════════

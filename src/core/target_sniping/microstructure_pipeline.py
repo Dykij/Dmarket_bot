@@ -21,9 +21,7 @@ from src.core.target_sniping.validations import (
     check_cvd_vpin,
     check_obi,
     check_roll_spread,
-    check_slippage_at_risk,
     check_vol_regime,
-    check_volume_profile_poc,
     check_vwap_filter,
 )
 
@@ -42,7 +40,7 @@ class MicrostructureResult:
     vpin: float = 0.0
     vol_regime: str = "medium"
     trade_records: list[dict[str, Any]] = field(default_factory=list)
-    multi_obi: float = 0.0
+    adverse_pass: bool | None = None
     # v15.9: New algorithm signals
     hawkes_intensity: float = 0.0
     hawkes_activity: str = "normal"
@@ -63,8 +61,6 @@ def run_microstructure_pipeline(
     ask_count: int,
     bid_count: int,
     sales_cache: dict[str, list[dict[str, Any]]] | None = None,
-    prev_agg_prices: dict[str, Any] | None = None,
-    dom_listings: list[dict[str, Any]] | None = None,
     price_history: list[float] | None = None,
 ) -> MicrostructureResult:
     """
@@ -86,12 +82,9 @@ def run_microstructure_pipeline(
         return result
     result.obi_signal = obi_result.get("signal", 0.0)
 
-    # 2. Slippage-at-Risk
-    sar = check_slippage_at_risk(title, base_price, best_ask, best_bid, ask_count, bid_count)
-    if not sar["pass"]:
-        result.passed = False
-        result.reason = f"Slippage-at-Risk: {sar.get('reason', '')}"
-        return result
+    # 2026-12-14: Slippage-at-Risk, Multi-Level OBI and OFI removed — DMarket gives no bid depth
+    # (aggregated-prices: best prices + total order/offer counts per title), and the OFI input
+    # `_prev_agg_prices` was never written (research/dmarket-backtest-plan-2026-12-14.md, Q1-Q2).
 
     # 3. Queue Imbalance
     if Config.QUEUE_IMBALANCE_ENABLED and ask_count > 0:
@@ -101,32 +94,6 @@ def run_microstructure_pipeline(
             result.passed = False
             result.reason = f"Queue Imbalance: {qi:.2f} < {Config.QI_SELL_THRESHOLD}"
             return result
-
-    # 4. Multi-Level OBI
-    if Config.MULTI_LEVEL_OBI_ENABLED and ask_count > 0:
-        from src.analysis.microstructure import multi_level_obi
-        result.multi_obi = multi_level_obi(
-            best_bid, best_ask, bid_count, ask_count,
-            listings=dom_listings or [], levels=Config.MULTI_LEVEL_OBI_DEPTH,
-        )
-        if result.multi_obi < -0.3:
-            result.passed = False
-            result.reason = f"Multi-Level OBI: {result.multi_obi:.2f} < -0.3"
-            return result
-
-    # 5. OFI (Order Flow Imbalance)
-    if Config.OFI_ENABLED and prev_agg_prices:
-        prev = prev_agg_prices.get(title, {})
-        if prev:
-            prev_ask_cnt = prev.get("ask_count", 0) or 0
-            prev_bid_cnt = prev.get("bid_count", 0) or 0
-            curr_ask_cnt = ask_count or 0
-            curr_bid_cnt = bid_count or 0
-            ofi = (curr_bid_cnt - prev_bid_cnt) - (curr_ask_cnt - prev_ask_cnt)
-            if ofi < Config.OFI_SELL_THRESHOLD:
-                result.passed = False
-                result.reason = f"OFI: {ofi} < {Config.OFI_SELL_THRESHOLD}"
-                return result
 
     # 6. VWAP Filter
     vwap_result = check_vwap_filter(title, best_ask, sales_cache)
@@ -152,6 +119,8 @@ def run_microstructure_pipeline(
         result.passed = False
         result.reason = "Adverse selection too high"
         return result
+    # True only when the check actually ran and passed; None = no data (composite skips it)
+    result.adverse_pass = True if adverse_result.get("checked") else None
 
     # 9. Realized Volatility Regime
     vol_result = check_vol_regime(title, result.trade_records)
@@ -167,9 +136,6 @@ def run_microstructure_pipeline(
         result.passed = False
         result.reason = "Roll spread too wide"
         return result
-
-    # 11. Volume Profile / POC
-    check_volume_profile_poc(title, result.trade_records)
 
     # ═══════════════════════════════════════════════════════════════════
     # v15.9: NEW ALGORITHMS — Hawkes, Bollinger, DEMA, MACD, Hurst

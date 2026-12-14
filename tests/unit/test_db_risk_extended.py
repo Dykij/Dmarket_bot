@@ -9,7 +9,6 @@ Covers:
 - Incident manager
 - Hawkes process (direct)
 - VPIN (direct)
-- Thompson sampling
 """
 
 from __future__ import annotations
@@ -144,42 +143,6 @@ class TestHawkesDirect:
         hp.update(1.0)
         hp.reset()
         assert hp.get_state().current_intensity == hp.get_state().baseline
-
-
-# ═══════════════════════════════════════════════════════════════════
-# Thompson Sampling Tests (Direct)
-# ═══════════════════════════════════════════════════════════════════
-
-class TestThompsonDirect:
-    """Direct tests for Thompson sampling."""
-
-    def test_thompson_init(self):
-        from src.analysis.algo_pack.thompson_sampling import ThompsonStrategySelector
-        ts = ThompsonStrategySelector(strategies=["aggressive", "conservative", "balanced"])
-        assert ts is not None
-
-    def test_thompson_select(self):
-        from src.analysis.algo_pack.thompson_sampling import ThompsonStrategySelector
-        ts = ThompsonStrategySelector(strategies=["aggressive", "conservative", "balanced"])
-        result = ts.select()
-        assert result.selected_strategy in ["aggressive", "conservative", "balanced"]
-
-    def test_thompson_update(self):
-        from src.analysis.algo_pack.thompson_sampling import ThompsonStrategySelector
-        ts = ThompsonStrategySelector(strategies=["aggressive", "conservative", "balanced"])
-        ts.select()
-        ts.update("aggressive", won=True, reward=5.0)
-        state = ts.get_state()
-        assert "arms" in state
-
-    def test_thompson_rankings(self):
-        from src.analysis.algo_pack.thompson_sampling import ThompsonStrategySelector
-        ts = ThompsonStrategySelector(strategies=["aggressive", "conservative", "balanced"])
-        for _ in range(10):
-            result = ts.select()
-            ts.update(result.selected_strategy, won=True, reward=1.0)
-        rankings = ts.get_rankings()
-        assert len(rankings) == 3
 
 
 # ═══════════════════════════════════════════════════════════════════

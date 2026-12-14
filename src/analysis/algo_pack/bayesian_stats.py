@@ -203,94 +203,6 @@ class BetaDistribution:
         return lo
 
 
-def bayesian_kelly(
-    win_dist: BetaDistribution,
-    win_loss_ratio: float,
-    fraction: float = 0.5,
-) -> float:
-    """Kelly criterion with Bayesian win rate.
-
-    Uses lower credible bound instead of point estimate.
-    Prevents over-sizing with small sample.
-
-    Args:
-        win_dist: Beta distribution tracking win rate.
-        win_loss_ratio: Average win / average loss.
-        fraction: Kelly fraction (0.5 = Half Kelly).
-
-    Returns:
-        Position size as fraction of bankroll [0, 1].
-    """
-    # Use 80% credible lower bound (conservative)
-    wr = win_dist.conservative_estimate(0.80)
-    wlr = win_loss_ratio  # Don't clamp — let kelly_f go negative if wlr < 1
-
-    kelly_f = wr - (1 - wr) / max(wlr, 0.01)  # Guard against division by zero
-    return max(0.0, kelly_f * fraction)
-
-
-def confidence_weighted_kelly(
-    win_dist: BetaDistribution,
-    win_loss_ratio: float,
-    vol_regime: str = "normal",
-    hmm_state: str = "BULL",
-    entropy_regime: str = "random",
-    fraction: float = 0.5,
-) -> float:
-    """
-    Kelly criterion with multi-source confidence weighting.
-
-    Combines Bayesian win rate with regime-based adjustments:
-    - GARCH volatility regime: reduce in high/extreme vol
-    - HMM market state: reduce in CRISIS/BEAR
-    - Information entropy: reduce in random (unpredictable) markets
-
-    Source: SSRN (2025) "Uncertainty of ML Predictions in Asset Pricing"
-            arXiv (2024) "Confidence-Calibrated Kelly Criterion"
-
-    Args:
-        win_dist: Beta distribution tracking win rate.
-        win_loss_ratio: Average win / average loss.
-        vol_regime: GARCH volatility regime ("low", "normal", "high", "extreme").
-        hmm_state: HMM market state ("CRISIS", "BEAR", "RECOVERY", "BULL").
-        entropy_regime: Information entropy regime ("trending", "random", "mean_reverting").
-        fraction: Base Kelly fraction (0.5 = Half Kelly).
-
-    Returns:
-        Adjusted position size as fraction of bankroll [0, 1].
-    """
-    # Base Kelly from Bayesian estimate
-    base_kelly = bayesian_kelly(win_dist, win_loss_ratio, fraction)
-
-    # 1. Volatility regime adjustment
-    vol_mult = {
-        "low": 1.2,
-        "normal": 1.0,
-        "high": 0.6,
-        "extreme": 0.3,
-    }.get(vol_regime, 1.0)
-
-    # 2. HMM regime adjustment
-    regime_mult = {
-        "CRISIS": 0.0,   # NO BUYS in crisis
-        "BEAR": 0.5,
-        "RECOVERY": 1.0,
-        "BULL": 1.2,
-    }.get(hmm_state, 1.0)
-
-    # 3. Entropy regime adjustment
-    entropy_mult = {
-        "trending": 1.1,      # predictable → slightly more confident
-        "random": 0.7,        # unpredictable → reduce
-        "mean_reverting": 1.0, # normal
-    }.get(entropy_regime, 1.0)
-
-    # Combined adjustment
-    combined_mult = vol_mult * regime_mult * entropy_mult
-
-    return max(0.0, min(1.0, base_kelly * combined_mult))
-
-
 # ══════════════════════════════════════════════════════════════════════
 # Self-check
 # ══════════════════════════════════════════════════════════════════════
@@ -311,12 +223,8 @@ def _demo() -> None:
     print(f"[Bayesian] 95% CI: [{lo:.3f}, {hi:.3f}]")
     print(f"[Bayesian] Conservative (80%): {dist.conservative_estimate():.3f}")
 
-    kelly = bayesian_kelly(dist, win_loss_ratio=1.5)
-    print(f"[Bayesian] Kelly fraction: {kelly:.3f}")
-
     # Sanity checks
     assert 0.5 < dist.mean < 0.8, f"Win rate out of range: {dist.mean}"
-    assert 0.0 <= kelly <= 0.5, f"Kelly out of range: {kelly}"
     assert lo < dist.mean < hi, "CI should contain mean"
     print("[Bayesian] Self-check PASSED")
 

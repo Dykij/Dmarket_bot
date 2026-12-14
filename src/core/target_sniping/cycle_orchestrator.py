@@ -63,7 +63,6 @@ class CycleOrchestrator:
     pump_detector: Any
     risk: Any
     self_reflection: Any
-    _prev_agg_prices: dict[str, Any]
     _sales_cache: dict[str, Any]
 
     @staticmethod

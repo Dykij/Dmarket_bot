@@ -24,7 +24,7 @@ def _make_ms_result(passed=True, reason=""):
         passed=passed, reason=reason, vwap_signal=0.0, cvd=0.0, vpin=0.0,
         trade_records=[], vol_regime="medium", hawkes_activity="normal",
         bollinger_squeeze="normal", bollinger_pctb=0.5, dema_crossover="neutral",
-        macd_signal="neutral", hurst_exponent=None, hmm_regime="",
+        macd_signal="neutral", hurst_exponent=None, hmm_regime="", adverse_pass=None,
     )
 
 

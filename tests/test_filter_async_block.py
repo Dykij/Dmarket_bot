@@ -8,7 +8,6 @@ from src.core.target_sniping.filter import _FilterMixin
 class DummySniper(_FilterMixin):
     def __init__(self):
         self._sales_cache = {}
-        self._prev_agg_prices = {}
         self.buy_budget = 1000.0
 
 @pytest.mark.asyncio
