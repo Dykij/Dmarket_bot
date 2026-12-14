@@ -752,7 +752,9 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
                 wr = getattr(risk_state, "win_rate", 0.55) or 0.55
                 wlr = getattr(risk_state, "win_loss_ratio", 1.5) or 1.5
                 win_rate = max(0.30, min(0.80, wr))
-                win_loss_ratio = max(1.0, wlr)
+                # 2026-12-14: no max(1.0, wlr) clamp — it overstated the payoff ratio and masked a
+                # negative edge (the same clamp was already removed in adaptive_kelly_fraction, P1-7).
+                win_loss_ratio = wlr
 
                 # v15.8: Try Bayesian Kelly with EWMA volatility adjustment
                 try:
@@ -776,17 +778,24 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
                         prices=prices,
                         base_fraction=float(Config.KELLY_FRACTION),
                     )
-                    kelly_risk_pct = max(
-                        float(Config.KELLY_FLOOR_PCT),
-                        kelly_f * 100.0,
+                    # 2026-12-14: Kelly <= 0 means no edge -> no position (0% risk -> the price
+                    # check below rejects the buy); KELLY_FLOOR_PCT applies only to a positive Kelly.
+                    kelly_risk_pct = (
+                        max(float(Config.KELLY_FLOOR_PCT), kelly_f * 100.0) if kelly_f > 0 else 0.0
                     )
                 except Exception:
                     # Fallback to standard Kelly (consistent with Bayesian path)
-                    kelly_f = win_rate - (1.0 - win_rate) / win_loss_ratio
+                    kelly_f = (
+                        win_rate - (1.0 - win_rate) / win_loss_ratio if win_loss_ratio > 0 else 0.0
+                    )
                     kelly_f = max(0.0, min(0.25, kelly_f))  # Clamp same as adaptive_kelly_fraction
-                    kelly_risk_pct = max(
-                        float(Config.KELLY_FLOOR_PCT),
-                        kelly_f * 100.0 * float(Config.KELLY_FRACTION),
+                    kelly_risk_pct = (
+                        max(
+                            float(Config.KELLY_FLOOR_PCT),
+                            kelly_f * 100.0 * float(Config.KELLY_FRACTION),
+                        )
+                        if kelly_f > 0
+                        else 0.0
                     )
 
                 # v17.7: Kelly + OFI integration — boost position size when OFI is positive
