@@ -67,6 +67,9 @@ async def calculate_list_price(
             if upper > cs_price and lower < cs_price:
                 cs_price = max(cs_price, upper * 0.98)
 
+    # target_sell rounded UP to the cent, so a price rounded to cents still keeps the margin
+    min_list_price = float(Decimal(str(target_sell)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+
     # Audit 2026-12-13 (owner: POC -> sell price): pull the reference price toward the
     # Point of Control of the last 30 days of trades with weight VP_POC_WEIGHT. A pull down
     # stops where the final list price (after the discount below) would still be >= target_sell,
@@ -79,13 +82,14 @@ async def calculate_list_price(
             w = Config.VP_POC_WEIGHT
             blended = (1.0 - w) * cs_price + w * poc
             if blended < cs_price:
-                # target_sell rounded UP to the cent, so the rounded list price stays >= target_sell
-                t_cent = float(Decimal(str(target_sell)).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
-                floor = max(t_cent / 0.97, t_cent + LIST_PRICE_DISCOUNT)
+                floor = max(min_list_price / 0.97, min_list_price + LIST_PRICE_DISCOUNT)
                 blended = max(blended, min(cs_price, floor))
             cs_price = blended
 
     list_price = round(min(cs_price * 0.97, cs_price - LIST_PRICE_DISCOUNT), 2)
+    # The caller compares target_sell with the price BEFORE the discount, so a best_bid just above
+    # target_sell was listed ~3% below it (buy 10.00 -> listed 10.52 -> 9.994 after the 5% fee).
+    list_price = max(list_price, min_list_price)
 
     if Config.DOM_GAP_ENABLED and dom_cache is not None:
         dom_listings = dom_cache.get(title, [])

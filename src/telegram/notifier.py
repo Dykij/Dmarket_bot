@@ -18,7 +18,10 @@ Design:
   lifecycle coupling).
 - All sends are throttled: at most 1 message per N seconds per
   severity (info / warning / error) to avoid Telegram rate limits
-  during a crash storm.
+  during a crash storm. A held-back message is not lost: it waits in a
+  queue and leaves together with the others when the window ends.
+- On HTTP 429 the notifier waits `parameters.retry_after` seconds
+  (https://core.telegram.org/bots/api#responseparameters) and resends.
 - The notifier is fire-and-forget: if Telegram is down, the trading
   loop continues unaffected.
 
@@ -34,8 +37,10 @@ notifier silently no-ops.
 
 from __future__ import annotations
 
+import asyncio
 import atexit
 import html
+import json
 import logging
 import os
 import time
@@ -45,6 +50,14 @@ from typing import Any
 import aiohttp
 
 logger = logging.getLogger("TelegramNotifier")
+
+
+def _retry_after_s(body: str) -> float:
+    """`parameters.retry_after` of a Telegram 429 answer, in seconds (0 if absent)."""
+    try:
+        return max(0.0, float(json.loads(body)["parameters"]["retry_after"]))
+    except (ValueError, KeyError, TypeError):
+        return 0.0
 
 
 class _TelegramNotifier:
@@ -63,14 +76,13 @@ class _TelegramNotifier:
         "critical": 1.0,      # daily loss limit — almost never throttled
     }
 
-    # v12.7: Circuit breaker thresholds. After N consecutive send
-    # failures (HTTP non-200, network error, etc.) the notifier opens
-    # the circuit for COOLDOWN_S seconds, during which it silently
-    # no-ops to avoid hammering a down Telegram API. After the cooldown
-    # a single probe is sent on the next call; if it succeeds the
-    # circuit closes, otherwise it stays open another COOLDOWN_S.
+    # After N consecutive failures new messages are dropped for COOLDOWN_S
+    # seconds; then one probe is sent, and its success closes the circuit.
     CB_FAIL_THRESHOLD: int = 5
     CB_COOLDOWN_S: float = 300.0  # 5 min
+
+    MAX_TEXT: int = 4000  # Telegram hard cap is 4096
+    MAX_PENDING: int = 200  # per severity; beyond it the oldest message is dropped and logged
 
     def __init__(self) -> None:
         self._token: str = ""
@@ -91,6 +103,12 @@ class _TelegramNotifier:
         self._cb_total_opens: int = 0
         self._cb_total_short_circuits: int = 0  # sends blocked by open CB
 
+        # Messages waiting for their window: severity -> (text, parse_mode, silent)
+        self._pending: dict[str, deque[tuple[str, str, bool]]] = {}
+        self._flush_tasks: dict[str, asyncio.Task[None]] = {}
+        self._retry_at: float = 0.0  # Telegram asked to stay silent until then (429)
+        self._total_dropped: int = 0
+
     def configure(self) -> None:
         """Re-read .env values. Idempotent; call after env changes."""
         self._token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -102,11 +120,7 @@ class _TelegramNotifier:
             }
         else:
             self._admin_ids = set()
-        # Placeholder detection: after .env rotation, tokens may be
-        # "ROTATE_ME_*" until the user fills in real values. In that
-        # case, the notifier must stay silent (don't try to call the
-        # real Telegram API with a bogus token, or we'd waste a ban
-        # on the wrong token).
+        # "ROTATE_ME_*" is a placeholder left after .env rotation: stay silent.
         bogus = self._token.startswith("ROTATE_ME") or not self._token
         self._enabled = bool(self._token) and bool(self._chat_id) and not bogus
         if not self._enabled:
@@ -124,15 +138,62 @@ class _TelegramNotifier:
         return self._session
 
     async def close(self) -> None:
+        for task in self._flush_tasks.values():
+            task.cancel()
+        self._flush_tasks.clear()
         if self._session and not self._session.closed:
             await self._session.close()
             self._session = None
 
-    def _should_throttle(self, severity: str) -> bool:
-        now = time.time()
-        last = self._last_sent_at.get(severity, 0.0)
+    def _wait_s(self, severity: str) -> float:
+        """Seconds until a message of this severity may be sent (0 = now)."""
         window = self.THROTTLE_S.get(severity, 30.0)
-        return (now - last) < window
+        ready_at = max(self._last_sent_at.get(severity, 0.0) + window, self._retry_at)
+        return max(0.0, ready_at - time.time())
+
+    def _should_throttle(self, severity: str) -> bool:
+        return self._wait_s(severity) > 0
+
+    def _hold(
+        self, severity: str, text: str, parse_mode: str, silent: bool, *, first: bool = False
+    ) -> None:
+        """Queue a message and make sure a task will send it when its window ends."""
+        queue = self._pending.setdefault(severity, deque())
+        if len(queue) >= self.MAX_PENDING:
+            queue.popleft()
+            self._total_dropped += 1
+            logger.warning(f"[notifier] queue full ({severity}): oldest message dropped")
+        message = (text[: self.MAX_TEXT], parse_mode, silent)
+        if first:
+            queue.appendleft(message)
+        else:
+            queue.append(message)
+        task = self._flush_tasks.get(severity)
+        if task is None or task.done():
+            self._flush_tasks[severity] = asyncio.create_task(self._flush(severity))
+
+    def _take_batch(self, severity: str) -> tuple[str, str, bool]:
+        """Pop waiting messages that fit into one Telegram message, oldest first."""
+        queue = self._pending[severity]
+        text, parse_mode, silent = queue.popleft()
+        while queue and queue[0][1:] == (parse_mode, silent):
+            joined = f"{text}\n\n{queue[0][0]}"
+            if len(joined) > self.MAX_TEXT:
+                break
+            text = joined
+            queue.popleft()
+        return text, parse_mode, silent
+
+    async def _flush(self, severity: str) -> None:
+        while self._pending.get(severity):
+            wait = self._wait_s(severity)
+            if self._cb_is_open():
+                wait = max(wait, self._cb_opened_at + self.CB_COOLDOWN_S - time.time())
+            if wait > 0:
+                await asyncio.sleep(wait)
+                continue
+            text, parse_mode, silent = self._take_batch(severity)
+            await self._post(text, severity, parse_mode, silent)
 
     async def _send_raw(
         self,
@@ -141,7 +202,7 @@ class _TelegramNotifier:
         parse_mode: str = "HTML",
         silent: bool = False,
     ) -> bool:
-        """Send a single message. Returns True on success, False on throttled/failed."""
+        """Send a single message. True = sent now, False = queued for later, failed or disabled."""
         if not self._enabled:
             return False
 
@@ -152,14 +213,19 @@ class _TelegramNotifier:
             self._cb_total_short_circuits += 1
             return False
 
-        if self._should_throttle(severity):
+        if self._should_throttle(severity) or self._pending.get(severity):
             self._total_throttled += 1
             logger.debug(
-                f"[notifier] throttled severity={severity} "
-                f"({self._total_throttled} total throttled)"
+                f"[notifier] held back severity={severity} "
+                f"({self._total_throttled} total held back)"
             )
+            self._hold(severity, text, parse_mode, silent)
             return False
 
+        return await self._post(text, severity, parse_mode, silent)
+
+    async def _post(self, text: str, severity: str, parse_mode: str, silent: bool) -> bool:
+        """Call sendMessage once; a 429 puts the message back into the queue."""
         session = await self._ensure_session()
         if session is None:
             return False
@@ -168,10 +234,9 @@ class _TelegramNotifier:
         # CVE-2026-27003 showed that logging bot URLs = token leak.
         # Use a redacted placeholder for any logging context instead.
         url = f"https://api.telegram.org/bot{self._token}/sendMessage"
-        _redacted_url = "https://api.telegram.org/bot<REDACTED>/sendMessage"
         payload: dict[str, Any] = {
             "chat_id": self._chat_id,
-            "text": text[:4000],  # Telegram hard cap is 4096
+            "text": text[: self.MAX_TEXT],
             "disable_notification": silent,
         }
         if parse_mode:
@@ -190,10 +255,12 @@ class _TelegramNotifier:
                 if resp.status == 429:
                     self._total_failed += 1
                     self._last_sent_at[severity] = time.time()  # force throttle
+                    self._retry_at = time.time() + _retry_after_s(body)
                     self._cb_record_failure()  # CB counts 429s too
                     logger.warning(
                         f"[notifier] Telegram 429 (rate limit): {body[:200]}"
                     )
+                    self._hold(severity, text, parse_mode, silent, first=True)
                 else:
                     self._total_failed += 1
                     self._cb_record_failure()
@@ -293,6 +360,14 @@ class _TelegramNotifier:
         )
         return await self._send_raw(text, severity="info")
 
+    async def listed(self, title: str, buy_price_usd: float, list_price_usd: float) -> bool:
+        """Alert: an item we own was put up for sale."""
+        return await self._send_raw(
+            f"🏷️ <b>LISTED</b>\n<code>{html.escape(str(title))}</code>\n"
+            f"Bought: ${buy_price_usd:.2f} → Asking: ${list_price_usd:.2f}",
+            severity="info",
+        )
+
     async def sell(
         self,
         title: str,
@@ -380,6 +455,8 @@ class _TelegramNotifier:
             "total_sent": self._total_sent,
             "total_throttled": self._total_throttled,
             "total_failed": self._total_failed,
+            "total_dropped": self._total_dropped,
+            "pending": sum(len(q) for q in self._pending.values()),
             "throttle_windows": dict(self.THROTTLE_S),
             "last_sent_per_severity": dict(self._last_sent_at),
             "recent_count": len(self._recent_messages),
@@ -395,9 +472,6 @@ class _TelegramNotifier:
         }
 
 
-# Module-level singleton. Importable as:
-#   from src.telegram.notifier import notifier
-#   await notifier.buy(...)
 notifier = _TelegramNotifier()
 notifier.configure()
 

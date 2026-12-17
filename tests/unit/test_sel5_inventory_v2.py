@@ -115,15 +115,13 @@ async def test_t4_detailed_status_and_finalization_time() -> None:
 
 
 @pytest.mark.asyncio
-async def test_t5_detailed_error_on_second_page_returns_first_page() -> None:
-    """T5: Network error on page 2 returns page 1 items without raising; get_user_inventory raises."""
+async def test_t5_detailed_error_on_second_page_returns_nothing() -> None:
+    """T5: a partial inventory is never returned (missing items would become phantoms)."""
     sample = _load_sample()
     page1 = {"items": [sample["items"][0]], "total": "2", "cursor": "c2"}
     client = _client(page1, RuntimeError("network timeout"))
 
-    out = await client.get_user_inventory_detailed("a8db", limit=1)
-    assert len(out) == 1
-    assert out[0]["itemId"] == "11111111-1111-4111-8111-111111111111"
+    assert await client.get_user_inventory_detailed("a8db", limit=1) == []
 
     client_inv = _client(RuntimeError("404"))
     with pytest.raises(RuntimeError):

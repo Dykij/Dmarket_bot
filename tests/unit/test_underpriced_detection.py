@@ -23,16 +23,12 @@ class TestUnderpricedHelpers:
         assert _percentile([], 0.5) is None
 
     @pytest.mark.asyncio
-    async def test_dmarket_underpriced_disabled(self):
+    async def test_dmarket_underpriced_disabled(self, monkeypatch):
         from src.core.target_sniping.underpriced import is_dmarket_underpriced
 
         class FakeClient:
             pass
 
-        original = Config.DMARKET_INTERNAL_UNDERPRICED_ENABLED
-        Config.DMARKET_INTERNAL_UNDERPRICED_ENABLED = False
-        try:
-            result = await is_dmarket_underpriced(FakeClient(), "a8db", "Test", 1.0)
-            assert result["underpriced"] is False
-        finally:
-            Config.DMARKET_INTERNAL_UNDERPRICED_ENABLED = original
+        monkeypatch.setattr(Config, "DMARKET_INTERNAL_UNDERPRICED_ENABLED", False)
+        result = await is_dmarket_underpriced(FakeClient(), "a8db", "Test", 1.0)
+        assert result["underpriced"] is False

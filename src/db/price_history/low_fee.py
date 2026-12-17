@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -22,6 +23,7 @@ class _LowFeeMixin:
     state_conn: Any  # sqlite3.Connection
 
     @with_db_retry(operation_name="save_low_fee_items")
+    @with_db_lock
     def save_low_fee_items(self, items: list[dict[str, Any]]) -> None:
         """Replace the entire low-fee cache with fresh items from DMarket."""
         with self.state_conn:
@@ -37,6 +39,7 @@ class _LowFeeMixin:
                 ],
             )
 
+    @with_db_lock
     def get_low_fee_rate(
         self, title: str, max_age_seconds: int = 86400
     ) -> float | None:
@@ -48,6 +51,7 @@ class _LowFeeMixin:
         ).fetchone()
         return row["fee_rate"] if row else None
 
+    @with_db_lock
     def low_fee_cache_age_seconds(self) -> float | None:
         """Returns the age (seconds) of the oldest entry, or None if cache is empty."""
         row = self.state_conn.execute(

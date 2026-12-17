@@ -151,8 +151,9 @@ class TestEventShield:
     def test_reload(self):
         shield = EventShield.__new__(EventShield)
         shield.events = []
-        with patch.object(shield, "_load_events"):
+        with patch.object(shield, "_load_events") as load:
             shield.reload()
+        load.assert_called_once()
 
     def test_load_events_file_not_found(self):
         """Missing events file logs warning (line 35)."""
@@ -179,12 +180,15 @@ class TestEventShield:
         shield = EventShield.__new__(EventShield)
         shield.events = [{"name": "Test"}]
         with patch("builtins.open", MagicMock()):
-            with patch("src.core.event_shield.json.dump"):
+            with patch("src.core.event_shield.json.dump") as dump:
                 shield.save_events()
+        assert dump.call_args.args[0] == [{"name": "Test"}]
 
     def test_save_events_exception(self):
         """save_events exception is caught (lines 125-126)."""
         shield = EventShield.__new__(EventShield)
         shield.events = [{"name": "Test"}]
-        with patch("builtins.open", side_effect=PermissionError("denied")):
-            shield.save_events()  # Should not raise
+        with patch("builtins.open", side_effect=PermissionError("denied")) as opened:
+            shield.save_events()  # must not raise
+        opened.assert_called_once()
+        assert shield.events == [{"name": "Test"}]

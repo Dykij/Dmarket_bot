@@ -11,7 +11,9 @@ import logging
 import time
 
 from src.config import Config
+from src.core.target_sniping.resale_constants import LIST_MIN_MARGIN_PCT
 from src.utils.clock_sync import clock_sync
+from src.utils.fee_utils import get_sell_fee_rate
 
 logger = logging.getLogger("TelegramControl.formatters")
 
@@ -76,14 +78,14 @@ def format_status(
         f"⚙️ *Risk:*\n"
         f"   Min spread: {Config.INTRA_MIN_SPREAD_PCT}%\n"
         f"   Max position: {Config.MAX_POSITION_RISK_PCT}%\n"
-        f"   Fee rate: {Config.FEE_RATE*100:.1f}%\n"
+        f"   Default fee: {get_sell_fee_rate()*100:.1f}%\n"
         f"   TP lock: {Config.TRADE_LOCK_HOURS}h\n\n"
         f"💳 *v14.4 Balance-Aware:*\n"
         f"   Reserve: ${Config.BALANCE_RESERVE_USD:.2f}\n"
         f"   Kelly fraction: {Config.KELLY_FRACTION:.0%} Half Kelly\n"
         f"   Dynamic max item: {Config.MAX_SNIPING_PRICE_FLOOR:.0f}—{Config.MAX_SNIPING_PRICE_BALANCE_FRACTION:.0%}×eff_balance\n"
         f"   Lock-aware cap: {Config.LOCK_AWARE_LIQUID_FRACTION:.0%} liquid\n"
-        f"   Velocity min: {Config.CAPITAL_VELOCITY_MIN}x/wk\n\n"
+        f"   Velocity min: {f'{Config.CAPITAL_VELOCITY_MIN}x/wk' if Config.CAPITAL_VELOCITY_ENABLED else 'off'}\n\n"
         f"🕐 *Clock Sync:*\n"
         f"   Offset: {cs['offset_seconds']}s\n"
         f"   Synced: {cs['sync_count']}x | Healthy: {cs['is_healthy']}"
@@ -152,11 +154,8 @@ def format_profits_summary(
 
     rollback_count = sum(1 for it in sold if it.get("rollback_refund"))
 
-    # Unrealized estimate: 5% target, 95% of spread after fees
-    unrealized = 0.0
-    for it in idle:
-        target = it['buy_price'] * 1.05
-        unrealized += (target - it['buy_price']) * 0.95
+    # Unrealized estimate: the bot never lists below buy price + this margin AFTER the sell fee
+    unrealized = sum(it['buy_price'] or 0 for it in idle) * LIST_MIN_MARGIN_PCT / 100
 
     total = realized + unrealized
     total_fees = sum(it['fee_paid'] or 0 for it in sold)
@@ -170,8 +169,8 @@ def format_profits_summary(
             f"   Total: `${realized:+.2f}`\n"
             f"   Trades: {realized_count} (win rate: {win_rate:.1f}%)\n"
             f"   Fees paid: `${total_fees:.2f}`{rollback_line}\n\n"
-            f"📊 *Unrealized (estimated):*\n"
-            f"   Items listed: {len(idle) + len(selling)}\n"
+            f"📊 *Unrealized (if sold at the minimum list price):*\n"
+            f"   Items held: {len(idle) + len(selling)}\n"
             f"   Estimated value: `${unrealized:+.2f}`\n\n"
             f"💎 *Total P&L:* `${total:+.2f}`\n"
         )

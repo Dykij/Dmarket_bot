@@ -1,4 +1,4 @@
-"""Tests for f12: FeeSchedule parser, customized-fees pagination, B9 rate limiter key, and F3 invariance."""
+"""Tests for f12: FeeSchedule parser, customized-fees pagination, B9 rate limiter key."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ import pytest
 
 from src.api.dmarket_api_client.core import DMarketAPIClient
 from src.api.dmarket_api_client.rate_limiter import EndpointRateLimiter
-from src.config import Config
-from src.utils.fee_utils import get_sell_fee_rate, get_total_fee_rate
 
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "dmarket_customized_fees_sample.json"
 
@@ -147,18 +145,3 @@ async def test_t8_rate_limiter_customized_fees_bucket():
 
     assert after["/exchange/v1/customized-fees"]["available"] < custom_before
     assert after["default"]["available"] == pytest.approx(default_before, abs=0.05)
-
-
-# --- F3: Characterization tests (must PASS on HEAD) ---
-
-
-@pytest.mark.asyncio
-async def test_char_fee_rate_unchanged():
-    assert Config.FEE_RATE == pytest.approx(0.05)
-    assert get_sell_fee_rate() == pytest.approx(0.05)
-    assert get_total_fee_rate() == pytest.approx(0.05)
-
-    client = DMarketAPIClient("0" * 64, "0" * 64)
-    assert await client.get_item_fee("a8db", "item_std", 1000, ask_count=0, bid_count=0) == pytest.approx(0.05)
-    assert await client.get_item_fee("a8db", "item_liq", 1000, ask_count=60, bid_count=0) == pytest.approx(0.02)
-    assert await client.get_item_fee_bulk("a8db", ["item_bulk"]) == {"item_bulk": 0.05}

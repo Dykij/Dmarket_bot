@@ -27,3 +27,41 @@ def get_item_title(item: dict[str, Any]) -> str:
             if isinstance(attr, dict) and attr.get("key") == "title":
                 return attr.get("value", "")
     return ""
+
+
+def get_rarity_attributes(item: dict[str, Any]) -> dict[str, Any]:
+    """Float, pattern, phase, fade and stickers of an item, from the V1 or V2 format.
+
+    V2 (spec v2.0.0, `assetCS2Attributes`) nests them under attributes.cs2; V1 is a list of
+    {"name", "value"}. The result uses one set of names: floatPartValue, paintSeed, phase
+    ("Ruby", "Phase 2"), fadePercent, stickers (names without the "Sticker | " prefix).
+    """
+    raw = item.get("attributes")
+    cs2 = raw.get("cs2") if isinstance(raw, dict) else None
+    if isinstance(cs2, dict):
+        attrs: dict[str, Any] = {
+            "floatPartValue": cs2.get("float") or "",
+            "paintSeed": cs2.get("paintSeed") or 0,
+            "phase": cs2.get("phase") or "",
+            "fadePercent": cs2.get("fadePercent") or "0",
+            "stickers": cs2.get("stickers") or [],
+        }
+    elif isinstance(raw, list):
+        attrs = {
+            str(a.get("key") or a.get("name")): a.get("value", "") for a in raw if isinstance(a, dict)
+        }
+    else:
+        attrs = dict(raw) if isinstance(raw, dict) else {}
+    attrs["phase"] = str(attrs.get("phase") or "").replace("-", " ").title()
+    attrs["stickers"] = [
+        {**s, "name": str(s.get("name") or "").removeprefix("Sticker | ")}
+        for s in (attrs.get("stickers") or item.get("stickers") or [])
+        if isinstance(s, dict)
+    ]
+    return attrs
+
+
+def get_skin_family(title: str) -> str:
+    """Skin name without weapon and wear: "★ Karambit | Doppler (Factory New)" -> "Doppler"."""
+    _weapon, _sep, skin = title.partition(" | ")
+    return skin.rsplit(" (", 1)[0].strip()

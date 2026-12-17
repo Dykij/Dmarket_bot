@@ -12,6 +12,7 @@ from aiogram import F, Router
 from aiogram.filters import Command
 
 from src.config import Config
+from src.utils.fee_utils import get_sell_fee_rate
 
 from ..keyboards import get_main_keyboard
 from ..resilience import safe_call
@@ -87,7 +88,7 @@ async def cmd_settings(message):
         f"*Strategy:*\n"
         f"   Active: {Config.ACTIVE_STRATEGY}\n"
         f"   Game: {Config.GAME_ID}\n"
-        f"   Fee rate: {Config.FEE_RATE*100:.1f}%\n\n"
+        f"   Default fee: {get_sell_fee_rate()*100:.1f}%\n\n"
         f"*v12.2 Defenses:*\n"
         f"   Wash trading: {Config.WASH_TRADING_DETECTION}\n"
         f"   Liquidity filter: {Config.USE_LIQUIDITY_FILTER}\n"

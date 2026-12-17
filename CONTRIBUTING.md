@@ -98,7 +98,6 @@ git checkout -b fix/bug-description
 - `src/workflow/` — Async pipeline orchestration
 - `src/sandbox/` — Safe shell execution
 - `src/cot_audit/` — Chain-of-thought formatting
-- `src/integration/` — Unified subsystem interface
 
 ### 3. Commit Changes
 

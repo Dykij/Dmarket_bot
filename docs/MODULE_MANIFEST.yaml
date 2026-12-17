@@ -46,7 +46,6 @@ active:
   - src/api/dmarket_parser.py
   - src/api/exceptions.py
   - src/api/health.py
-  - src/_archived/oracles/oracle_factory.py
   - src/config.py
   - src/core/app_initialization.py
   - src/core/app_lifecycle.py
@@ -97,25 +96,17 @@ active:
   - src/db/price_history/state.py
   - src/db/price_history/targets.py
   - src/db/profit_tracker.py
-  - src/integration/agent_facade.py
-  - src/integration/test_agent_facade.py
-  - src/integration/test_e2e_full_cycle.py
-  - src/integration/test_load_1000_tasks.py
-  - src/integration/test_retry.py
   - src/inventory_manager.py
   - src/models/knowledge.py
   - src/models/market.py
   - src/models/target.py
   - src/models/user.py
   - src/monitoring/prometheus_metrics.py
-  - src/risk/circuit_breaker_manager.py
-  - src/risk/concentration_risk.py
   - src/risk/dynamic_manager.py
   - src/risk/error_reporter.py
   - src/risk/fatal_errors.py
   - src/risk/incident_manager.py
   - src/risk/liquidity_manager.py
-  - src/risk/portfolio_optimizer.py
   - src/risk/price_validator.py
   - src/risk/pump_detector.py
   - src/risk/risk_manager.py
@@ -173,12 +164,6 @@ research:
   - src/analysis/algo_pack/sell_optimizer.py
   - src/analysis/algo_pack/sliding_window.py
   - src/analysis/algo_pack/thompson_sampling.py
-  - src/_archived/oracles/csfloat_oracle.py
-  - src/_archived/oracles/market_csgo_oracle.py
-  - src/_archived/oracles/multi_source_oracle.py
-  - src/_archived/oracles/rust_oracle.py
-  - src/_archived/oracles/steam_oracle.py
-  - src/_archived/oracles/waxpeer_oracle.py
   - research/cot_audit/core.py
   - research/cot_audit/test_core.py
   - research/cot_audit/test_performance.py
@@ -189,11 +174,7 @@ research:
   - research/workflow/chains.py
   - research/workflow/test_chains.py
 
-archived:
-  - src/_archived/pair_trading.py
-  - src/_archived/rare_valuation.py
-  - src/_archived/spread_optimizer.py
-  - src/_archived/value_pipelines.py
+archived: []
 
 criteria:
   active: "Imported from trading path (SnipingLoop -> execution -> filter -> cycle_orchestrator)"

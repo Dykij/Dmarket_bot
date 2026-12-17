@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.core.target_sniping.core import SnipingLoop
+from tests.fixtures import dmarket_v2 as dm
 
 
 @pytest.fixture(autouse=True)
@@ -63,9 +64,10 @@ class TestRunCycle:
             patch.object(loop, "_stage_prefetch", new_callable=AsyncMock, return_value=ctx),
             patch.object(loop, "_stage_evaluate", new_callable=AsyncMock, return_value=ctx),
             patch.object(loop, "_stage_execute", new_callable=AsyncMock, return_value=ctx),
-            patch.object(loop, "_stage_postprocess", new_callable=AsyncMock),
+            patch.object(loop, "_stage_postprocess", new_callable=AsyncMock) as postprocess,
         ):
             await loop.run_cycle("a8db")
+        postprocess.assert_awaited_once_with(ctx)
 
     @pytest.mark.asyncio
     async def test_run_cycle_with_no_items_skips(self, loop):
@@ -208,7 +210,7 @@ class TestBalanceGate:
         ctx = MagicMock()
         ctx.oracle = MagicMock()
         ctx.agg_prices = {"Expensive Skin": {"best_ask": 50.0}}
-        ctx.items = [{"itemId": "i1", "title": "Expensive Skin", "price": {"USD": "5000"}}]
+        ctx.items = [dm.market_offer("i1", "Expensive Skin", price_cents=5000)]
         ctx.instant_buys = []
         ctx.current_balance = 20.0
         ctx.effective_balance = 15.0
@@ -254,9 +256,11 @@ class TestRunCycleErrorHandling:
 
         with (
             patch.object(loop, "_stage_prepare", new_callable=AsyncMock, side_effect=ConnectionError("timeout")),
+            patch.object(loop, "_stage_scan", new_callable=AsyncMock) as scan,
             patch("src.risk.fatal_errors.classify", return_value="transient"),
         ):
             await loop.run_cycle("a8db")
+        scan.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_run_cycle_fatal_error_reraises(self, loop):

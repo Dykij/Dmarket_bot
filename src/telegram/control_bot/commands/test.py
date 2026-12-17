@@ -19,6 +19,7 @@ from aiogram.fsm.state import State, StatesGroup
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
 from src.core.target_sniping.item_utils import get_item_title
+from src.utils.fee_utils import get_total_fee_rate, sale_time_after_lock
 from src.utils.units import cents_to_usd
 
 from ..formatters import escape_md
@@ -148,12 +149,13 @@ async def _do_test(message, item_name: str) -> None:
             f"   Spread: `{spread:+.1f}%`\n\n"
         )
 
-        if best_bid > best_ask * 1.05:
-            est_profit = (best_bid - 0.01) * 0.95 - best_ask
-            text += "✅ *VIABLE:* Spread >5%, profit potential!\n"
+        fee = get_total_fee_rate(item_name, best_bid, sale_time_after_lock())
+        est_profit = (best_bid - 0.01) * (1 - fee) - best_ask
+        if best_ask > 0 and est_profit > 0:
+            text += f"✅ *VIABLE:* profit after the {fee:.0%} fee!\n"
             text += f"   Est. net profit: `${est_profit:+.2f}` per item"
         elif best_bid > best_ask:
-            text += "⚠️ *MARGINAL:* Spread exists but <5%"
+            text += f"⚠️ *MARGINAL:* the spread does not cover the {fee:.0%} fee"
         else:
             text += "❌ *NOT VIABLE:* No positive spread"
 

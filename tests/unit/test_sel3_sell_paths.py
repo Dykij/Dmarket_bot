@@ -57,10 +57,10 @@ async def test_t1_sell_inventory_items_skips_exclusive(
     await pipeline.sell_inventory_items(max_items=10)
 
     idle_names = [r["hash_name"] for r in real_db.get_virtual_inventory(status="idle")]
-    selling_names = [r["hash_name"] for r in real_db.get_virtual_inventory(status="selling")]
+    listed_names = [r["hash_name"] for r in real_db.get_virtual_inventory(status="listed")]
 
     assert idle_names == ["Item Exclusive"]
-    assert selling_names == ["Item Normal"]
+    assert listed_names == ["Item Normal"]
 
 
 @pytest.mark.asyncio

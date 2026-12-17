@@ -24,11 +24,11 @@ def _sizing_mixin(win_rate: float, wlr: float, wins: int = 0, losses: int = 0) -
 
 
 async def _sizing(mixin: MagicMock, base_price: float = 5.0) -> bool:
-    from src.core.target_sniping import filter as filter_mod
+    from src.core.target_sniping import buy_decision
 
-    cfg = filter_mod.Config
+    cfg = buy_decision.Config
     with (
-        patch("src.core.target_sniping.filter.price_db") as db,
+        patch("src.core.target_sniping.buy_decision.price_db") as db,
         # pin every Config value the sizing reads: other tests leave Config modified
         patch.object(cfg, "KELLY_ENABLED", True),
         patch.object(cfg, "KELLY_FLOOR_PCT", 3.0),

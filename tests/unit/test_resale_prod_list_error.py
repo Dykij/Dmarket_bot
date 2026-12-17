@@ -20,7 +20,7 @@ except ImportError:
     msgspec = None  # type: ignore[assignment]
 
 from src.api.dmarket_api_client.backoff import CircuitOpenError
-from src.api.dmarket_api_client.core import _loads
+from src.api.dmarket_api_client.json_codec import _loads
 from src.core.target_sniping.resale_prod import (
     _ResaleProdMixin,
     _is_unknown_outcome,
@@ -44,7 +44,7 @@ def _make_mixin() -> MagicMock:
 @pytest.fixture(autouse=True)
 def _mock_notifier():
     mock_notif = MagicMock()
-    mock_notif.buy = AsyncMock()
+    mock_notif.listed = AsyncMock()
     with patch("src.core.target_sniping.resale_prod._get_notifier", return_value=mock_notif):
         yield mock_notif
 

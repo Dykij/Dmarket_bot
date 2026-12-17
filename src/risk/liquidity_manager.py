@@ -1,4 +1,3 @@
-import asyncio
 import logging
 
 from src.utils import clock
@@ -12,14 +11,14 @@ class LiquidityManager:
     - Daily Spend: Max 15% of total balance (revolving).
     
     v14.9.1: Daily spend persisted to SQLite to survive restarts.
-    v15.11: Atomic can_spend_and_record to prevent TOCTOU race.
+    2026-12-16: the limit is checked for a whole batch before buying (``pending``);
+    money that has been spent is always recorded.
     """
     def __init__(self):
         self.daily_spend_log: dict[str, float] = {}  # date_str -> amount
         self.rust_budget_pct = 0.10
         self.daily_limit_pct = 0.15
         self._db_loaded = False
-        self._lock = asyncio.Lock()
 
     def _get_today(self) -> str:
         return clock.now_utc().strftime("%Y-%m-%d")
@@ -56,13 +55,17 @@ class LiquidityManager:
         today = self._get_today()
         return self.daily_spend_log.get(today, 0.0)
 
-    def can_spend(self, amount: float, game_id: str, total_balance: float) -> bool:
+    def can_spend(
+        self, amount: float, game_id: str, total_balance: float, pending: float = 0.0
+    ) -> bool:
         """
         Check if the spend satisfies all quantitative constraints.
+
+        ``pending`` is money already promised to other buys of the same batch.
         """
         self._load_from_db()
         today = self._get_today()
-        current_daily_spend = self.daily_spend_log.get(today, 0.0)
+        current_daily_spend = self.daily_spend_log.get(today, 0.0) + pending
 
         # 1. Check Daily Limit (15%)
         max_daily = total_balance * self.daily_limit_pct
@@ -89,15 +92,3 @@ class LiquidityManager:
         self.daily_spend_log[today] = self.daily_spend_log.get(today, 0.0) + amount
         self._save_to_db()
         logger.info(f"Recorded spend: ${amount:.2f}. Total today: ${self.daily_spend_log[today]:.2f}")
-
-    async def can_spend_and_record(self, amount: float, game_id: str, total_balance: float) -> bool:
-        """Atomically check if spend is allowed AND record it.
-
-        Uses an asyncio.Lock to prevent TOCTOU race where two concurrent
-        buys both pass the check but together exceed the limit.
-        """
-        async with self._lock:
-            if not self.can_spend(amount, game_id, total_balance):
-                return False
-            self.record_spend(amount)
-            return True

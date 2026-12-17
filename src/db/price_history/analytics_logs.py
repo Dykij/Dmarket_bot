@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -23,6 +24,7 @@ class _AnalyticsLogsMixin:
     state_conn: Any
 
     @with_db_retry(operation_name="record_missed_opportunity")
+    @with_db_lock
     def record_missed_opportunity(
         self, hash_name: str, price: float, expected_sell: float, reason: str
     ) -> None:
@@ -36,6 +38,7 @@ class _AnalyticsLogsMixin:
             )
 
     @with_db_retry(operation_name="log_decision")
+    @with_db_lock
     def log_decision(
         self, hash_name: str, decision: str, reason: str, details: str = ""
     ) -> None:
@@ -49,6 +52,7 @@ class _AnalyticsLogsMixin:
             )
 
     @with_db_retry(operation_name="record_equity_snapshot")
+    @with_db_lock
     def record_equity_snapshot(
         self,
         cash: float,
@@ -81,6 +85,7 @@ class _AnalyticsLogsMixin:
             )
             return int(cur.lastrowid)
 
+    @with_db_lock
     def get_equity_snapshots(self, days: int = 30) -> list[dict]:
         """Get last N days of equity snapshots (oldest first)."""
         cutoff = clock.now_ts() - days * 86400
@@ -102,6 +107,7 @@ class _AnalyticsLogsMixin:
         ]
 
     @with_db_retry(operation_name="record_risk_event")
+    @with_db_lock
     def record_risk_event(
         self, event_type: str, severity: str = "warning", details: str = ""
     ) -> int:
@@ -113,6 +119,7 @@ class _AnalyticsLogsMixin:
             )
             return int(cur.lastrowid)
 
+    @with_db_lock
     def get_risk_events_today(self) -> list[dict]:
         """Get today's risk events."""
         midnight = clock.now_ts() - (clock.now_ts() % 86400)

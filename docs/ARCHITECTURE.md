@@ -8,7 +8,7 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 - **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:135`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
 - **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `rate_limiter.py:90-99`: `/marketplace-api/v2/offers` (`10.0` RPS), `/marketplace-api/v1/aggregated-prices` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS.
 - **Ранее:** ключ `/marketplace-api/v1/fee` (`110.0` RPS) → удалён 2026-12-10. **Причина:** пути нет в официальной спецификации Trading API v2.0.0 (https://docs.dmarket.com/v1/swagger.html, сверка 2026-12-10), вызывающих в `src/` нет.
-- **Fees:** `FEE_RATE = 0.05`, `TARGET_FEE_RATE = 0.025`, `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:42-44`); `VERIFIED_DMARKET_FEE_RATE = 0.05` (`src/utils/fee_utils.py:28,39-74`; метка `VERIFIED` в `fee_utils` не подтверждена источником DMarket; в решениях используется 5%). Observe-only fee schedule parser: `FeeSchedule` (`src/utils/fee_schedule.py:20-45`) reading `GET /exchange/v1/customized-fees` (`src/api/dmarket_api_client/market.py:170-240`: `get_low_fee_items` — живой путь через `fetch_low_fee_titles`, `underpriced.py:106`; `get_customized_fees_all` — вызывается только тестами); живое наблюдение Ф5.1 (решение владельца) — `defaultFee` 10%, `reducedFees` 2% по списку названий, меняется ежедневно (к решениям не подключено).
+- **Fees:** решения берут `get_sell_fee_rate(title, price)` (`src/utils/fee_utils.py:77`) из `customized-fees`; вне списка и при сбое `UNKNOWN_FEE_RATE = 0.10`. `Config.FEE_RATE = 0.05` в решениях не участвует (с 2026-12-16). `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:44`).
 - **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,330-354`).
 - **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:14`.
 - **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:100`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:49-51,55,144,280`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:437,757` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
@@ -173,7 +173,7 @@ src/
 │   ├── candle_builder.py          # OHLCV candle construction
 │   └── dmarket_parser.py          # Response parsing (Python)
 │
-├── risk/                          # Risk management (14 modules)
+├── risk/                          # Risk management
 │   ├── risk_manager.py            # Central risk orchestrator
 │   ├── price_validator.py         # Arbitrage profit validation
 │   ├── pump_detector.py           # FOMO/pump detection
@@ -181,8 +181,6 @@ src/
 │   ├── fatal_errors.py            # Error classification
 │   ├── error_reporter.py          # Unified error reporting
 │   ├── security_auditor.py        # Secret leak detection
-│   ├── circuit_breaker_manager.py # Circuit breaker state
-│   ├── concentration_risk.py      # Portfolio concentration
 │   └── ...
 │
 ├── db/                            # SQLite persistence (4 databases, 19 tables)
@@ -398,7 +396,7 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 
 - `backtest/run_one.py` всегда передаёт `BacktestConfig(config_overrides=DECK_PROFILE_2026_12_06)` (`DECK_PROFILE_NAME = "DECK_2026_12_06"`, `backtest/engine.py`): `MIN_SPREAD_PCT=1.5`, `MAX_SAME_ITEM_HOLDINGS=2`, `PRICE_RANGE_SCAN_ENABLED=False` — поля `.env` Deck, влияющие на путь покупки. Значения зафиксированы в коде, `.env` при прогоне не читается. В результат пишутся `config_profile`, `config_overrides`, `applied_config`.
 - Допустимые ключи — только `ALLOWED_CONFIG_OVERRIDES` (ключ и тип проверяются до любых изменений, иначе `ValueError`). `_config_targets` дополнительно берёт объекты `Config` модулей `core`, `demand_strategy`, `resale_pricing`, `strategies.base` из `sys.modules`; оба новых поля входят в снимок и восстановление настроек.
-- Сознательные расхождения с Deck: `TRADE_LOCK_HOURS=168` (D6), 300 названий (D10). Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
+- Сознательные расхождения с Deck: 300 названий (D10); `TRADE_LOCK_HOURS=168` (D6) с 2026-12-17 совпадает с `src/config.py`. Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
 - **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
 
 ### Ворота `run_matrix` (`backtest/run_matrix.py:87-139`)

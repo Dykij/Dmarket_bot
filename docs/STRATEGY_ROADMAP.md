@@ -3,7 +3,7 @@
 Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
 
 > **Tests:** 1912 passed (`DRY_RUN=true`)
-> **Fees:** `FEE_RATE = 0.05` (`src/config.py:42`, `src/utils/fee_utils.py:28`); F5.1 live observation on `customized-fees` (`src/utils/fee_schedule.py:20`, `26f4843`): `defaultFee` 10%, `reducedFees` 2% (observe-only).
+> **Fees:** real fee per title from `customized-fees` (`src/utils/fee_utils.py:77`), 10% outside the list; live read 2026-11-28: `defaultFee` 10%, `reducedFees` 2%.
 > **OBI/OFI 6-week test:** collected 2026-10-08…11-19, stopped 2026-11-21 — no economically significant signal (owner decision).
 
 ---
@@ -209,7 +209,7 @@ best_bid > best_ask × (1 + FEE_RATE + WITHDRAWAL_FEE + MIN_MARGIN)
 1. Dynamic max price: max($5.00, (balance - $5) × 0.10)
 2. Reserve buffer: $5 unspendable (reduced from $10)
 3. Drawdown freeze: stop buying at >15% peak drop
-4. Capital velocity: min 0.5× weekly turnover
+4. Capital velocity: min 0.5× weekly turnover (выключено с 2026-12-17)
 5. Lock-aware cap: max 80% in trade-lock
 6. Half Kelly: position = capital × 0.50 × f*
 ```

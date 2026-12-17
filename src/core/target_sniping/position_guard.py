@@ -62,6 +62,7 @@ def _get_notifier():
 
 # BUG-9 FIX: Use Config fields instead of os.getenv (validated, typed, centralized)
 STOP_LOSS_PCT = Config.STOP_LOSS_PCT
+STOP_LOSS_FEE_ALLOWANCE_PCT = 5.0  # part of STOP_LOSS_PCT kept for the fee: fires at a 5% drop
 TAKE_PROFIT_PCT = Config.TAKE_PROFIT_PCT
 STOP_LOSS_ENABLED = Config.STOP_LOSS_ENABLED
 TAKE_PROFIT_ENABLED = Config.TAKE_PROFIT_ENABLED
@@ -107,9 +108,9 @@ class _PositionGuardMixin:
                 continue
 
             loss_pct = ((buy_price - current_price) / buy_price) * 100.0
-            # Include sell-side fees in loss calculation for accurate trigger
-            fee_pct = get_total_fee_rate() * 100.0
-            realized_loss_pct = loss_pct + fee_pct
+            # Not the real fee: with 10% the 10% threshold is met at zero price drop and the
+            # bot would dump every position. Changing the trigger needs a backtest.
+            realized_loss_pct = loss_pct + STOP_LOSS_FEE_ALLOWANCE_PCT
             if realized_loss_pct >= STOP_LOSS_PCT:
                 logger.warning(
                     f"[STOP-LOSS] {it['hash_name']}: "
@@ -190,7 +191,7 @@ class _PositionGuardMixin:
 
             profit_pct = ((current_price - buy_price) / buy_price) * 100.0
             # Include sell-side fees in profit calculation for accurate trigger
-            fee_pct = get_total_fee_rate() * 100.0
+            fee_pct = get_total_fee_rate(it["hash_name"], current_price) * 100.0
             realized_profit_pct = profit_pct - fee_pct
             if realized_profit_pct >= TAKE_PROFIT_PCT:
                 logger.info(
@@ -336,6 +337,19 @@ class _PositionGuardMixin:
         tasks_set.add(task)
         task.add_done_callback(tasks_set.discard)
 
+    @staticmethod
+    async def _mark_offered(db: Any, row_id: int, offer: dict[str, Any], price: float) -> None:
+        """Remember the sell offer so that _check_external_sales records its sale.
+
+        Without the offer id the row stayed `selling` forever: the sale, and the stop-loss
+        loss with it, never reached the PnL and the daily loss limit (audit 2026-12-16).
+        """
+        offer_id = str(offer.get("id") or offer.get("offerId") or "")
+        if offer_id:
+            await _run_db(db, db.mark_listed, int(row_id), offer_id, round(price, 2))
+        else:
+            await _run_db(db, db.update_virtual_status, row_id, "selling")
+
     async def _execute_liquidation(
         self,
         items: list[tuple[Any, float, str]],
@@ -370,7 +384,7 @@ class _PositionGuardMixin:
         if is_dry:
             for _it_id, (item, sell_price, reason) in id_to_plan.items():
                 buy_price = float(item["buy_price"] or 0)
-                fee = round(sell_price * get_total_fee_rate(), 4)
+                fee = round(sell_price * get_total_fee_rate(item["hash_name"], sell_price), 4)
                 profit = sell_price - buy_price - fee
                 await _run_db(db, db.update_virtual_status, item["id"], "sold")
                 await _run_db(db, db.record_virtual_sale, int(item["id"]), sell_price, fee)
@@ -396,9 +410,9 @@ class _PositionGuardMixin:
                 for _it_id, (item, sell_price, reason) in id_to_plan.items():
                     if item.get("dm_item_id") == aid or item.get("asset_id") == aid:
                         buy_price = float(item["buy_price"] or 0)
-                        fee = round(sell_price * get_total_fee_rate(), 4)
+                        fee = round(sell_price * get_total_fee_rate(item["hash_name"], sell_price), 4)
                         profit = sell_price - buy_price - fee
-                        await _run_db(db, db.update_virtual_status, item["id"], "selling")
+                        await self._mark_offered(db, item["id"], entry, sell_price)
                         logger.info(
                             f"[{tag}] {item['hash_name']}: "
                             f"${buy_price:.2f} → ${sell_price:.2f} "
@@ -427,7 +441,7 @@ class _PositionGuardMixin:
                     res = await self.client.batch_create_offers_v2(single)
                     failed_ids = self._failed_asset_ids(res, tag)
                     listed = {
-                        o.get("assetId") or o.get("asset_id") or ""
+                        o.get("assetId") or o.get("asset_id") or "": o
                         for o in (res.get("offers") or res.get("items") or [])
                     }
                     if entry["asset_id"] in listed and entry["asset_id"] not in failed_ids:
@@ -435,9 +449,9 @@ class _PositionGuardMixin:
                         for _it_id, (item, sell_price, reason) in id_to_plan.items():
                             if item.get("dm_item_id") == aid or item.get("asset_id") == aid:
                                 buy_price = float(item["buy_price"] or 0)
-                                fee = round(sell_price * get_total_fee_rate(), 4)
+                                fee = round(sell_price * get_total_fee_rate(item["hash_name"], sell_price), 4)
                                 profit = sell_price - buy_price - fee
-                                await _run_db(db, db.update_virtual_status, item["id"], "selling")
+                                await self._mark_offered(db, item["id"], listed[aid], sell_price)
                                 logger.info(
                                     f"[{tag}-FALLBACK] {item['hash_name']}: "
                                     f"${buy_price:.2f} → ${sell_price:.2f} "

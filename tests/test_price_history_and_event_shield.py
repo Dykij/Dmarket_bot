@@ -25,13 +25,15 @@ class TestPriceHistory:
     def setup_db(self, tmp_path):
         """Create a fresh in-memory-like DB for each test."""
         import sqlite3
+        import threading
         from pathlib import Path
-        
+
         db_file = str(tmp_path / "test_prices.db")
         state_file = str(tmp_path / "test_state.db")
         history_file = str(tmp_path / "test_history.db")
         
         self.db = PriceHistoryDB.__new__(PriceHistoryDB)
+        self.db._db_lock = threading.RLock()  # normally created in __init__
         self.db.db_path = Path(db_file)
         self.db.state_path = Path(state_file)
         self.db.history_path = Path(history_file)

@@ -3,18 +3,29 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import src.config as cfg_mod
 from backtest.fake_client import FakeDMarketClient, TickQuote
 from backtest.history_index import HistoryIndex
+from backtest.reason_summary import (  # noqa: F401
+    _collect_reason_summaries,
+    _collect_risk_block_reasons,
+    _SoftHaltLogCounter,
+    _VelocityLogCounter,
+)
+from backtest.sleep_tracker import (  # noqa: F401
+    SleepLoopGuardError,
+    SleepTracker,
+)
 from backtest.snapshots import is_valid_quote
-import src.config as cfg_mod
+from backtest.stub_notifier import (
+    StubNotifier,  # noqa: F401
+)
 from src.core.event_shield import event_shield
 from src.core.sandbox_scenarios import scenario_engine
 from src.core.target_sniping import cycle_orchestrator as orch_mod
@@ -28,46 +39,9 @@ from src.core.target_sniping import validations as validations_mod
 from src.core.target_sniping.core import SnipingLoop
 from src.db.price_history import price_db
 from src.utils import clock
-from src.utils.fee_utils import get_sell_fee_rate
+from src.utils.fee_utils import get_sell_fee_rate, set_fee_schedule
 
 logger = logging.getLogger("BacktestEngine")
-
-
-class StubNotifier:
-    """In-memory Telegram notifier stub that counts calls without network."""
-
-    def __init__(self) -> None:
-        self.calls: int = 0
-        self.events: list[str] = []
-
-    async def _hit(self, name: str) -> bool:
-        self.calls += 1
-        self.events.append(name)
-        return False
-
-    async def buy(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("buy")
-
-    async def sell(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("sell")
-
-    async def equity_milestone(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("equity_milestone")
-
-    async def error(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("error")
-
-    async def crash(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("crash")
-
-    async def circuit_open(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("circuit_open")
-
-    async def daily_briefing(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("daily_briefing")
-
-    async def custom(self, *args: Any, **kwargs: Any) -> bool:
-        return await self._hit("custom")
 
 
 @dataclass
@@ -260,178 +234,6 @@ def _held_positions() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-class _VelocityLogCounter(logging.Handler):
-    """Count cycle skips caused by [VELOCITY] gate."""
-
-    def __init__(self) -> None:
-        super().__init__(level=logging.INFO)
-        self.count: int = 0
-
-    def emit(self, record: logging.LogRecord) -> None:
-        msg = record.getMessage()
-        if "[VELOCITY]" in msg and "Skipping" in msg:
-            self.count += 1
-
-
-class _SoftHaltLogCounter(logging.Handler):
-    def __init__(self) -> None:
-        super().__init__(level=logging.WARNING)
-        self.count: int = 0
-
-    def emit(self, record: logging.LogRecord) -> None:
-        msg = record.getMessage()
-        if "SOFT HALT ACTIVE" in msg and "Rejecting BUY order" in msg:
-            self.count += 1
-
-
-class SleepLoopGuardError(RuntimeError):
-    """Raised when asyncio.sleep is called excessively within a single tick."""
-
-
-class SleepTracker:
-    """Count asyncio.sleep calls/sites and optionally fast-forward sleep(x) -> sleep(0)."""
-
-    def __init__(
-        self,
-        *,
-        fast_sleep: bool = True,
-        max_calls_per_tick: int = 20_000,
-        repo_root: Path | None = None,
-    ) -> None:
-        self.fast_sleep = fast_sleep
-        self.max_calls_per_tick = max_calls_per_tick
-        self.repo_root = (repo_root or Path(__file__).resolve().parent.parent).resolve()
-        self.calls_total: int = 0
-        self.requested_sec_total: float = 0.0
-        self.per_tick_calls: int = 0
-        self.sites: dict[str, dict[str, Any]] = {}
-        self._orig_sleep: Any = None
-        self._installed: bool = False
-
-    def _caller_loc(self) -> str:
-        frame = inspect.currentframe()
-        caller = frame.f_back.f_back if frame is not None and frame.f_back is not None else None
-        if caller is None:
-            return "<unknown>:0"
-        filename = caller.f_code.co_filename
-        lineno = caller.f_lineno
-        try:
-            rel = Path(filename).resolve().relative_to(self.repo_root)
-            return f"{rel}:{lineno}"
-        except (ValueError, OSError):
-            return f"{filename}:{lineno}"
-
-    def begin_tick(self) -> None:
-        self.per_tick_calls = 0
-
-    def install(self) -> None:
-        if self._installed:
-            return
-        orig_sleep = asyncio.sleep
-        self._orig_sleep = orig_sleep
-        tracker = self
-
-        async def _patched_sleep(delay: float, result: Any = None) -> Any:
-            loc = tracker._caller_loc()
-            req = float(delay)
-            tracker.calls_total += 1
-            tracker.requested_sec_total += req
-            tracker.per_tick_calls += 1
-            site = tracker.sites.get(loc)
-            if site is None:
-                tracker.sites[loc] = {"calls": 1, "requested_sec": req}
-            else:
-                site["calls"] += 1
-                site["requested_sec"] += req
-            if tracker.per_tick_calls > tracker.max_calls_per_tick:
-                top_sites = sorted(
-                    tracker.sites.items(),
-                    key=lambda kv: (-int(kv[1]["calls"]), kv[0]),
-                )[:10]
-                sites_desc = ", ".join(f"{k} ({v['calls']})" for k, v in top_sites)
-                raise SleepLoopGuardError(
-                    f"Sleep loop guard triggered: {tracker.per_tick_calls} > "
-                    f"{tracker.max_calls_per_tick} calls in a single tick; sites: {sites_desc}"
-                )
-            actual_delay = 0.0 if tracker.fast_sleep else delay
-            return await orig_sleep(actual_delay, result=result)
-
-        asyncio.sleep = _patched_sleep  # type: ignore[assignment]
-        self._installed = True
-
-    def uninstall(self) -> None:
-        if self._installed and self._orig_sleep is not None:
-            asyncio.sleep = self._orig_sleep  # type: ignore[assignment]
-            self._installed = False
-
-    def summary(self) -> dict[str, Any]:
-        return {
-            "fast_sleep": self.fast_sleep,
-            "sleep_calls_total": self.calls_total,
-            "sleep_requested_sec_total": round(self.requested_sec_total, 6),
-            "sleep_sites": {
-                loc: {
-                    "calls": int(data["calls"]),
-                    "requested_sec": round(float(data["requested_sec"]), 6),
-                }
-                for loc, data in sorted(self.sites.items())
-            },
-        }
-
-
-def _collect_reason_summaries() -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
-    """Collect deterministic reason counts from decision_logs, missed_opportunities, risk_events."""
-    dec_rows = price_db.state_conn.execute(
-        "SELECT reason, COUNT(*) AS cnt FROM decision_logs "
-        "WHERE decision = 'skip' GROUP BY reason ORDER BY cnt DESC, reason ASC"
-    ).fetchall()
-    decision_skip_reasons = {str(r["reason"]): int(r["cnt"]) for r in dec_rows}
-
-    missed_rows = price_db.state_conn.execute(
-        "SELECT reason FROM missed_opportunities"
-    ).fetchall()
-    missed_counts: dict[str, int] = {}
-    for r in missed_rows:
-        norm = re.sub(r"\s*\([^)]*\)$", "", str(r["reason"])).strip()
-        missed_counts[norm] = missed_counts.get(norm, 0) + 1
-    missed_opportunity_reasons = dict(
-        sorted(missed_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    )
-
-    risk_rows = price_db.state_conn.execute(
-        "SELECT event_type, COUNT(*) AS cnt FROM risk_events "
-        "GROUP BY event_type ORDER BY cnt DESC, event_type ASC"
-    ).fetchall()
-    risk_event_types = {str(r["event_type"]): int(r["cnt"]) for r in risk_rows}
-
-    return decision_skip_reasons, missed_opportunity_reasons, risk_event_types
-
-
-_BLOCK_PREFIX_RE = re.compile(r" @ \$-?\d+(?:\.\d+)?: ")
-
-
-def _collect_risk_block_reasons() -> dict[str, int]:
-    """Count pre_trade_block risk_events by reason, numbers normalised to N.
-
-    details look like "<title> @ $0.60: Soft-halt active (drawdown 11.6%); ..."
-    (execution.py writes f"{title} @ ${price:.2f}: {reason}"); the reason is the text
-    after the first " @ $<price>: ", so a ": " inside the title does not cut it, and
-    all blocks of one kind collapse into one key (bt-v2 M0_43 had 12315 of them and
-    no reason in the report).
-    """
-    rows = price_db.state_conn.execute(
-        "SELECT details FROM risk_events WHERE event_type = 'pre_trade_block'"
-    ).fetchall()
-    counts: dict[str, int] = {}
-    for r in rows:
-        details = str(r["details"])
-        m = _BLOCK_PREFIX_RE.search(details)
-        reason = details[m.end():] if m else details
-        norm = re.sub(r"\$?-?\d+(?:\.\d+)?", "N", reason).strip()
-        counts[norm] = counts.get(norm, 0) + 1
-    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
-
-
 async def run_backtest(
     timeline: list[tuple[int, dict[str, TickQuote]]],
     bt_cfg: BacktestConfig,
@@ -466,6 +268,7 @@ async def run_backtest(
         applied_config[flag] = bool(getattr(active_cfg, flag))
     applied_titles = list(active_cfg.TRACKED_TITLES)
 
+    set_fee_schedule(None)  # process-wide state: do not inherit the fees of the previous run
     stub_notifier = StubNotifier()
     client = FakeDMarketClient(
         balance_provider=lambda: _compute_cash_balance(bt_cfg.start_balance_usd),
@@ -521,7 +324,7 @@ async def run_backtest(
 
                 sell_price = q.best_bid
                 ask_at_exit = q.best_ask
-                fee = sell_price * get_sell_fee_rate()
+                fee = sell_price * get_sell_fee_rate(title, sell_price)
                 pnl = sell_price - buy_price - fee
                 acquired_at = float(item["acquired_at"])  # type: ignore[arg-type]
                 price_db.record_virtual_sale(row_id, sell_price=sell_price, fee_paid=fee)
@@ -579,7 +382,7 @@ async def run_backtest(
                     if str(it["hash_name"]) in last_valid_quote
                     else float(it["buy_price"])  # type: ignore[arg-type]
                 )
-                * 0.95
+                * (1 - get_sell_fee_rate())
                 for it in open_items
             )
             cash = _compute_cash_balance(bt_cfg.start_balance_usd)

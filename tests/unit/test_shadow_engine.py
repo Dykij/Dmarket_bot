@@ -289,7 +289,8 @@ class TestShadowEngine:
         """_flush_to_db with no connection returns early (line 351-352)."""
         engine = ShadowEngine(initial_balance=100.0)
         engine._conn = None
-        engine._flush_to_db()  # Should not raise
+        engine._flush_to_db()  # must not raise
+        assert engine._conn is None
 
 
     def test_get_strategy_comparison_with_wins(self):

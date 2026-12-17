@@ -25,6 +25,8 @@ class TickQuote:
 class FakeDMarketClient(_FeesMixin):
     """Strict offline DMarket client implementing only spec §3 + real _FeesMixin."""
 
+    default_fee = "0.1"  # `defaultFee` of the live read on 2026-11-28
+
     def __init__(
         self,
         balance_provider: Callable[[], float],
@@ -35,8 +37,6 @@ class FakeDMarketClient(_FeesMixin):
         self._buy_inverted = buy_inverted
         self._balance_provider = balance_provider
         self._warmup_end_ts = warmup_end_ts
-        self._fee_cache: dict[str, dict[str, Any]] = {}
-        self._fee_cache_ttl: int = 12 * 3600
 
         self._tick_ts: int = 0
         self._quotes: dict[str, TickQuote] = {}
@@ -166,33 +166,10 @@ class FakeDMarketClient(_FeesMixin):
         self._record_call("get_low_fee_items")
         return []
 
-    async def get_item_fee(
-        self,
-        game_id: str,
-        item_id: str,
-        price_cents: int,
-        ask_count: int = 0,
-        bid_count: int = 0,
-    ) -> float:
-        self._record_call("get_item_fee")
-        return await super().get_item_fee(
-            game_id, item_id, price_cents, ask_count=ask_count, bid_count=bid_count
-        )
-
-    async def get_item_fee_bulk(
-        self,
-        game_id: str,
-        item_ids: list[str],
-        title_volume: dict[str, int] | None = None,
-        item_id_to_title: dict[str, str] | None = None,
-    ) -> dict[str, float]:
-        self._record_call("get_item_fee_bulk")
-        return await super().get_item_fee_bulk(
-            game_id,
-            item_ids,
-            title_volume=title_volume,
-            item_id_to_title=item_id_to_title,
-        )
+    async def get_customized_fees_all(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """No fee history was collected, so every title pays the default fee."""
+        self._record_call("get_customized_fees_all")
+        return {"defaultFee": {"minAmount": 1, "fraction": self.default_fee}, "reducedFees": []}
 
     def __getattr__(self, name: str) -> Any:
         self.unknown_calls.append(name)

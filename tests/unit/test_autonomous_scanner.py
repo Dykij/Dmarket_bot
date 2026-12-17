@@ -78,8 +78,8 @@ class TestSendStartupNotification:
         ):
             mock_config.DRY_RUN = True
             mock_notifier.custom = AsyncMock(side_effect=Exception("Telegram down"))
-            # Should not raise
-            await _send_startup_notification(["a8db"])
+            await _send_startup_notification(["a8db"])  # must not raise
+            mock_notifier.custom.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_includes_game_ids(self):
@@ -133,8 +133,8 @@ class TestRunAutonomousScanner:
                 mock_bot.target_games = ["a8db"]
                 mock_bot.start = AsyncMock(side_effect=asyncio.CancelledError())
                 mock_loop.return_value = mock_bot
-                # Should return cleanly
-                await run_autonomous_scanner()
+                await run_autonomous_scanner()  # must return, not raise
+                mock_bot.start.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_keyboard_interrupt_exits(self):

@@ -1,8 +1,8 @@
 """
-fees.py — Dynamic fee lookups (single + bulk, with 12h cache).
+fees.py — DMarket sell fees (GET /exchange/v1/customized-fees).
 
-Mixin with fee-lookup endpoints. Mixed into `DMarketAPIClient`
-(see `core.py`).
+Mixin with the fee endpoint. Mixed into `DMarketAPIClient` (see `core.py`).
+Decisions read the fee through `src/utils/fee_utils.py`, not from here.
 """
 
 from __future__ import annotations
@@ -11,108 +11,69 @@ from typing import Any
 
 import structlog
 
-from src.utils import clock
-
 logger = structlog.get_logger("DMarketAPI")
-
-# CS2 fee tiers based on DMarket's dynamic fee policy (March 2026):
-# Liquid items (high volume) -> 2%, less liquid -> up to 10%.
-_LIQUID_FEE = 0.02
-_STANDARD_FEE = 0.05
-_HIGH_FEE = 0.07
-_MAX_FEE = 0.10
-
-_VOLUME_HIGH = 50
-_VOLUME_MEDIUM = 10
-_VOLUME_MIN = 5
 
 
 class _FeesMixin:
-    """Fee-lookup endpoints with a 12-hour cache (v7.7)."""
-
-    _fee_cache: dict[str, dict[str, Any]]
-    _fee_cache_ttl: int
+    """Read-only fee endpoint (no writes)."""
 
     async def make_request(
         self, method: str, path: str,
         params: Any = None, body: Any = None,
     ) -> Any: ...
 
-    @staticmethod
-    def _estimate_fee_from_volume(ask_count: int = 0, bid_count: int = 0) -> float:
-        volume = (ask_count or 0) + (bid_count or 0)
-        if volume >= _VOLUME_HIGH:
-            return _LIQUID_FEE
-        elif volume >= _VOLUME_MEDIUM:
-            return _STANDARD_FEE
-        elif volume >= _VOLUME_MIN:
-            return _HIGH_FEE
-        elif volume > 0:
-            return _MAX_FEE
-        return _STANDARD_FEE
-
-    async def get_item_fee(
-        self,
-        game_id: str,
-        item_id: str,
-        price_cents: int,
-        ask_count: int = 0,
-        bid_count: int = 0,
-    ) -> float:
-        """
-        Fee for a single item. Uses volume-based estimation
-        when DMarket's per-item fee endpoint is unavailable.
-        """
-        now = clock.now_ts()
-        if item_id in self._fee_cache:
-            cached = self._fee_cache[item_id]
-            if now - cached["timestamp"] < self._fee_cache_ttl:
-                return cached["fee"]
-
-        fee = self._estimate_fee_from_volume(ask_count, bid_count)
-        self._fee_cache[item_id] = {"fee": fee, "timestamp": now}
-        return fee
-
-    _DMARKET_CS2_FEE_RATE = 0.05
-    _bulk_fee_endpoint_unavailable = True
-
-    async def get_item_fee_bulk(
-        self,
-        game_id: str,
-        item_ids: list[str],
-        title_volume: dict[str, int] | None = None,
-        item_id_to_title: dict[str, str] | None = None,
-    ) -> dict[str, float]:
-        """
-        Returns {item_id: fee_rate} for all given item_ids.
-        Uses volume-based estimation when title_volume is provided.
-        title_volume: {title: ask_count + bid_count} from aggregated prices.
-        item_id_to_title: {item_id: title} mapping to resolve volume per item.
-        """
-        if not item_ids:
-            return {}
-
-        results: dict[str, float] = {}
-        now = clock.now_ts()
-
-        for fid in item_ids:
-            if fid in self._fee_cache:
-                cached = self._fee_cache[fid]
-                if now - cached["timestamp"] < self._fee_cache_ttl:
-                    results[fid] = cached["fee"]
+    async def get_low_fee_items(
+        self, game_id: str, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """First page of the daily reduced-fee list: titles for the low-fee scan."""
+        try:
+            res = await self.make_request(
+                "GET",
+                "/exchange/v1/customized-fees",
+                params={"gameId": game_id, "limit": limit},
+            )
+            normalized = []
+            for it in res.get("reducedFees") or []:
+                try:
+                    fee = float(it["fraction"])  # decimal string, e.g. "0.02"
+                except (KeyError, TypeError, ValueError):
                     continue
+                normalized.append({"title": it.get("title", ""), "fee_rate": fee})
+            return normalized
+        except Exception as e:
+            logger.debug(f"Low-fee items fetch failed: {e}")
+            return []
 
-            if title_volume and item_id_to_title:
-                title = item_id_to_title.get(fid, "")
-                if title:
-                    volume = title_volume.get(title, 0)
-                    fee = self._estimate_fee_from_volume(ask_count=volume)
-                else:
-                    fee = self._DMARKET_CS2_FEE_RATE
-            else:
-                fee = self._DMARKET_CS2_FEE_RATE
+    async def get_customized_fees_all(
+        self,
+        game_id: str,
+        page_limit: int = 20,
+        max_pages: int = 100,
+    ) -> dict[str, Any]:
+        """Fetch all pages of GET /exchange/v1/customized-fees using offset pagination."""
+        if page_limit <= 0 or max_pages <= 0:
+            return {"defaultFee": {}, "reducedFees": []}
 
-            results[fid] = fee
-            self._fee_cache[fid] = {"fee": fee, "timestamp": now}
+        default_fee: dict[str, Any] = {}
+        all_reduced: list[dict[str, Any]] = []
+        offset = 0
 
-        return results
+        for _ in range(max_pages):
+            res = await self.make_request(
+                "GET",
+                "/exchange/v1/customized-fees",
+                params={"gameId": game_id, "limit": page_limit, "offset": offset},
+            )
+            if not isinstance(res, dict):
+                break
+            if not default_fee and isinstance(res.get("defaultFee"), dict):
+                default_fee = res["defaultFee"]
+            page_items = res.get("reducedFees") or []
+            if not page_items:
+                break
+            all_reduced.extend(page_items)
+            if len(page_items) < page_limit:
+                break
+            offset += page_limit  # f12:page-offset
+
+        return {"defaultFee": default_fee, "reducedFees": all_reduced}

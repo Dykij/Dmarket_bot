@@ -16,6 +16,7 @@ from typing import Any
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
 from src.db.price_history import price_db
+from src.utils.fee_utils import get_sell_fee_rate
 
 logger = logging.getLogger("InventoryManager")
 
@@ -166,7 +167,7 @@ class InventoryManager:
             buy_price = entry.get("buy_price", 0.0)
             if market_price > 0 and buy_price > 0:
                 entry["profit_pct"] = (
-                    (market_price * 0.95 - buy_price) / buy_price
+                    (market_price * (1 - get_sell_fee_rate(title, market_price)) - buy_price) / buy_price
                 ) * 100
 
         return {
@@ -256,7 +257,8 @@ class InventoryManager:
             market_price = float(price_data.get("best_bid", 0) or 0)
             unrealized_pnl = 0.0
             if market_price > 0 and buy_price > 0:
-                unrealized_pnl = ((market_price * 0.95 - buy_price) / buy_price) * 100
+                net_price = market_price * (1 - get_sell_fee_rate(title, market_price))
+                unrealized_pnl = ((net_price - buy_price) / buy_price) * 100
 
             results.append({
                 "title": title,

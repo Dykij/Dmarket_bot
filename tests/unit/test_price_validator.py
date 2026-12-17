@@ -119,10 +119,10 @@ class TestValidateArbitrageProfit:
 class TestValidateSlippage:
 
     def test_no_slippage(self):
-        validate_slippage(10.0, 10.0)  # Should not raise
+        assert validate_slippage(10.0, 10.0) is None  # passes = does not raise
 
     def test_within_tolerance(self):
-        validate_slippage(10.0, 10.01, max_slippage_pct=0.02)
+        assert validate_slippage(10.0, 10.01, max_slippage_pct=0.02) is None
 
     def test_exceeds_tolerance_raises(self):
         with pytest.raises(PriceValidationError, match="Slippage Exceeded"):
@@ -140,17 +140,17 @@ class TestValidateSlippage:
 class TestValidateVolatility:
 
     def test_stable_prices_pass(self):
-        validate_volatility([10.0, 10.1, 10.0, 10.1, 10.0])
+        assert validate_volatility([10.0, 10.1, 10.0, 10.1, 10.0]) is None
 
     def test_volatile_prices_raises(self):
         with pytest.raises(PriceValidationError, match="High Volatility"):
             validate_volatility([10.0, 15.0, 5.0, 20.0, 3.0])
 
     def test_too_few_prices_passes(self):
-        validate_volatility([10.0, 10.1])  # < 3 prices, no check
+        assert validate_volatility([10.0, 99.0]) is None  # < 3 prices: not checked
 
     def test_empty_list_passes(self):
-        validate_volatility([])
+        assert validate_volatility([]) is None
 
     def test_two_prices_passes(self):
         validate_volatility([10.0, 10.1])

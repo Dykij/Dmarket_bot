@@ -158,7 +158,7 @@ class TestTradeRecovery:
         recovery = TradeRecovery(mock_app)
 
         # Should not raise
-        await recovery.recover_pending_trades()
+        assert await recovery.recover_pending_trades() is None
 
     @pytest.mark.asyncio
     async def test_recovery_testing_mode(self, mock_app):
@@ -169,7 +169,7 @@ class TestTradeRecovery:
         recovery = TradeRecovery(mock_app)
 
         # Should not raise
-        await recovery.recover_pending_trades()
+        assert await recovery.recover_pending_trades() is None
 
     @pytest.mark.asyncio
     async def test_recovery_no_persistence(self, mock_app):
@@ -181,7 +181,7 @@ class TestTradeRecovery:
         del mock_app.bot.trading_persistence
 
         recovery = TradeRecovery(mock_app)
-        await recovery.recover_pending_trades()
+        assert await recovery.recover_pending_trades() is None
 
 
 class TestNotificationManager:
@@ -235,8 +235,10 @@ class TestNotificationManager:
         mock_app.bot = None
         manager = NotificationManager(mock_app)
 
-        # Should not raise
-        await manager.handle_critical_shutdown("test reason")
+        with patch("src.telegram.notifier.notifier") as notifier:
+            notifier.custom = AsyncMock(side_effect=OSError("Telegram down"))
+            await manager.handle_critical_shutdown("test reason")  # must not raise
+        assert "test reason" in notifier.custom.call_args.args[0]
 
 
 class TestComponentInitializer:

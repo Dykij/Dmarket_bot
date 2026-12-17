@@ -119,9 +119,11 @@ class TestPrometheusMetrics:
     @pytest.mark.asyncio
     async def test_start_invalid_port(self):
         m = PrometheusMetrics(port=-1)
-        await m.start()  # Should not raise, just log warning
+        await m.start()  # must not raise, only log a warning
+        assert m._server is None
 
     @pytest.mark.asyncio
     async def test_stop_without_start(self):
         m = PrometheusMetrics()
-        await m.stop()  # Should not raise
+        await m.stop()  # must not raise
+        assert m._server is None

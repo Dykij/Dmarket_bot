@@ -135,7 +135,7 @@ class Config(BaseSettings):
     LOCK_AWARE_LIQUID_FRACTION: float = Field(default=0.80, ge=0.0, le=1.0)
 
     # --- Capital Velocity Constraint ---
-    CAPITAL_VELOCITY_ENABLED: bool = True
+    CAPITAL_VELOCITY_ENABLED: bool = False
     CAPITAL_VELOCITY_MIN: float = Field(default=0.50, ge=0.0)
 
     # --- Drawdown-Aware Spending Freeze ---
@@ -247,7 +247,7 @@ class Config(BaseSettings):
         return self.DRY_RUN
 
     # --- Trade lock ---
-    TRADE_LOCK_HOURS: int = Field(default=0, ge=0)
+    TRADE_LOCK_HOURS: int = Field(default=168, ge=0)
 
     # --- Multi-Strategy Engine ---
     ACTIVE_STRATEGY: str = "ValueScanner"

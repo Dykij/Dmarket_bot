@@ -29,7 +29,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from src.db.price_history import price_db
 # P1-1: Lazy import
@@ -136,7 +136,7 @@ class DailyBriefingScheduler:
                 )
                 if target <= now:
                     # Already past today's HH:MM; schedule tomorrow
-                    target = target.replace(day=target.day + 1)
+                    target += timedelta(days=1)  # day + 1 raised on the last day of a month
                 sleep_s = (target - now).total_seconds()
                 logger.debug(
                     f"[Briefing] Next briefing in {sleep_s:.0f}s "

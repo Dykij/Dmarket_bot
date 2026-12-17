@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 
 
@@ -25,6 +26,7 @@ class _StateMixin:
     state_conn: Any  # sqlite3.Connection (set by PriceHistoryDB.__init__)
 
     @with_db_retry(operation_name="save_state")
+    @with_db_lock
     def save_state(self, key: str, value: str) -> None:
         with self.state_conn:
             self.state_conn.execute(
@@ -33,6 +35,7 @@ class _StateMixin:
                 (key, value, time.time()),
             )
 
+    @with_db_lock
     def get_state(self, key: str) -> str | None:
         row = self.state_conn.execute(
             "SELECT value FROM scanning_state WHERE key = ?", (key,)

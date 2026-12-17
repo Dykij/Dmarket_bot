@@ -172,6 +172,7 @@ def test_hold_stats_and_inversion_metrics_hand_calculated() -> None:
     assert inv["buy_unreliable_bid_share"] == pytest.approx(0.5)
 
 
+@pytest.mark.usefixtures("fee_5pct")
 @pytest.mark.asyncio
 async def test_open_positions_at_end_valued_by_last_valid_tick_and_missing_flag() -> None:
     """Open position at window end is valued by last valid tick; if none, no_valid_tick=True."""

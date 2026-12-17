@@ -143,6 +143,7 @@ class TestOBIOFILoggingBeforeVelocityGate:
             f"Item_A logged {logged_titles.count('Item_A')} times (expected 1)"
 
 
+@pytest.mark.usefixtures("fee_5pct")
 class TestNetMarginGateAfterReorder:
     """Verify net margin gate still works after pipeline reorder."""
 

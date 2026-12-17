@@ -28,7 +28,7 @@ from pathlib import Path  # noqa: E402
 from typing import TYPE_CHECKING, Any  # noqa: E402
 os.environ.setdefault("MIN_SPREAD_PCT", "1.5")
 os.environ.setdefault("MAX_SAME_ITEM_HOLDINGS", "2")
-from unittest.mock import AsyncMock, MagicMock  # noqa: E402
+from unittest.mock import MagicMock  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from _pytest.config import Config
-    from _pytest.logging import LogCaptureFixture
 
 # =============================================================================
 # НАСТРОЙКА ПУТЕЙ
@@ -230,173 +229,41 @@ def pytest_runtest_teardown(item: pytest.Item) -> None:
     logging.getLogger().setLevel(logging.WARNING)
 
 
-# =============================================================================
-# ФИКСТУРЫ ДЛЯ УПРАВЛЕНИЯ ЛОГАМИ
-# =============================================================================
+@pytest.fixture(autouse=True)
+def _no_external_network(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Tests never reach DMarket, Telegram or any other host; a test that tries to fails."""
+    import socket
 
+    real = socket.getaddrinfo
+    attempts: list[str] = []
 
-@pytest.fixture()
-def suppress_logs() -> Generator[None, None, None]:
-    """Фикстура для полного подавления логов в конкретном тесте.
+    def local_only(host: Any, *args: Any, **kwargs: Any) -> Any:
+        name = host.decode() if isinstance(host, bytes) else host
+        if name in (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0"):  # noqa: S104
+            return real(host, *args, **kwargs)
+        attempts.append(str(name))
+        raise socket.gaierror(f"network is disabled in tests: {name}")
 
-    Usage:
-        def test_something(suppress_logs):
-            # Логи не будут выводиться
-            noisy_function()
-    """
-    original_level = logging.getLogger().level
-    logging.getLogger().setLevel(logging.CRITICAL)
-    try:
-        yield
-    finally:
-        logging.getLogger().setLevel(original_level)
-
-
-@pytest.fixture()
-def enable_debug_logs() -> Generator[None, None, None]:
-    """Фикстура для включения DEBUG логов в конкретном тесте.
-
-    Usage:
-        def test_debug_something(enable_debug_logs):
-            # Все DEBUG логи будут видны
-            function_with_detailed_logging()
-    """
-    original_level = logging.getLogger().level
-    logging.getLogger().setLevel(logging.DEBUG)
-    try:
-        yield
-    finally:
-        logging.getLogger().setLevel(original_level)
-
-
-@pytest.fixture()
-def capture_structlog() -> Generator[list[dict[str, Any]], None, None]:
-    """Фикстура для захвата structlog событий для assertions.
-
-    Usage:
-        def test_logging(capture_structlog):
-            my_function_that_logs()
-            assert any("expected message" in str(e) for e in capture_structlog)
-    """
-    captured: list[dict[str, Any]] = []
-
-    def capture_processor(
-        logger: Any, method_name: str, event_dict: dict[str, Any]
-    ) -> dict[str, Any]:
-        captured.append(event_dict.copy())
-        return event_dict
-
-    try:
-        import structlog
-
-        # Сохраняем оригинальную конфигурацию
-        original_config = structlog.get_config()
-
-        # Добавляем наш processor
-        processors = list(original_config.get("processors", []))
-        processors.insert(0, capture_processor)
-
-        structlog.configure(
-            processors=processors,
-            wrapper_class=original_config.get("wrapper_class"),
-            logger_factory=original_config.get("logger_factory"),
-            cache_logger_on_first_use=False,
-        )
-
-        yield captured
-
-        # Восстанавливаем конфигурацию
-        structlog.configure(**original_config)
-
-    except ImportError:
-        # structlog не установлен
-        yield captured
-
-
-@pytest.fixture()
-def log_capture(caplog: LogCaptureFixture) -> LogCaptureFixture:
-    """Фикстура для захвата стандартных Python логов с предустановленным уровнем DEBUG.
-
-    Usage:
-        def test_logging(log_capture):
-            my_function()
-            assert "expected" in log_capture.text
-            assert any(r.levelname == "ERROR" for r in log_capture.records)
-    """
-    caplog.set_level(logging.DEBUG)
-    return caplog
-
-
-# =============================================================================
-# ОБЩИЕ ФИКСТУРЫ
-# =============================================================================
-
-
-@pytest.fixture()
-def mock_logger() -> MagicMock:
-    """Создает мок объекта логгера для тестирования функций логирования."""
-    logger = MagicMock(spec=logging.Logger)
-    logger.info = MagicMock()
-    logger.debug = MagicMock()
-    logger.warning = MagicMock()
-    logger.error = MagicMock()
-    logger.critical = MagicMock()
-    logger.exception = MagicMock()
-    logger.log = MagicMock()
-    return logger
-
-
-@pytest.fixture()
-def mock_http_response() -> MagicMock:
-    """Создает мок HTTP ответа для тестирования функций обработки API ошибок."""
-    response = MagicMock()
-    response.status_code = 200
-    response.json = MagicMock(return_value={"success": True, "data": {}})
-    response.text = '{"success": true, "data": {}}'
-    response.headers = {"Content-Type": "application/json"}
-    return response
-
-
-@pytest.fixture()
-def mock_http_error_response() -> MagicMock:
-    """Создает мок HTTP ответа с ошибкой для тестирования обработки ошибок API."""
-    response = MagicMock()
-    response.status_code = 429
-    response.json = MagicMock(return_value={"error": "Rate limit exceeded"})
-    response.text = '{"error": "Rate limit exceeded"}'
-    response.headers = {"Content-Type": "application/json", "Retry-After": "5"}
-    return response
-
-
-@pytest.fixture()
-def mock_async_client() -> AsyncMock:
-    """Создает мок для асинхронного HTTP клиента."""
-    client = AsyncMock()
-    client.get = AsyncMock()
-    client.post = AsyncMock()
-    client.put = AsyncMock()
-    client.delete = AsyncMock()
-    client.patch = AsyncMock()
-    client.request = AsyncMock()
-    return client
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+    yield
+    assert attempts == [], f"test tried to reach {sorted(set(attempts))}"
 
 
 @pytest.fixture(autouse=True)
 def _reset_config_singleton() -> Generator[None, None, None]:
-    """Reset the global Config singleton before each test."""
-    try:
-        from src.config import reset_config
-        reset_config()
-    except Exception:
-        import logging
-        logging.getLogger("conftest").warning("Config reset (setup) failed", exc_info=True)
+    """Undo every change a test makes to Config.
+
+    Modules keep the object they got from `from src.config import Config`, so it must stay the
+    same object: replacing it (reset_config) left half of the modules with another Config.
+    """
+    import src.config as config_module
+
+    original = config_module.Config
+    saved = dict(original.__dict__)
     yield
-    try:
-        from src.config import reset_config
-        reset_config()
-    except Exception:
-        import logging
-        logging.getLogger("conftest").warning("Config reset (teardown) failed", exc_info=True)
+    original.__dict__.clear()
+    original.__dict__.update(saved)
+    config_module.Config = original
 
 
 @pytest.fixture()
@@ -429,146 +296,6 @@ def mock_sentry() -> Generator[MagicMock, None, None]:
         mock_sentry_obj.push_scope = mock_push_scope
 
         yield mock_sentry_obj
-
-
-# =============================================================================
-# УТИЛИТЫ ДЛЯ ТЕСТОВ
-# =============================================================================
-
-
-def generate_test_user_data() -> dict[str, Any]:
-    """Генерирует тестовые данные пользователя для тестов БД."""
-    return {
-        "telegram_id": 123456789,
-        "username": "test_user",
-        "first_name": "Test",
-        "last_name": "User",
-        "language_code": "en",
-    }
-
-
-def generate_test_item_data(
-    title: str = "Test Item",
-    price_usd: float = 10.0,
-    game: str = "csgo",
-) -> dict[str, Any]:
-    """Генерирует тестовые данные предмета для тестов.
-
-    Args:
-        title: Название предмета
-        price_usd: Цена в USD
-        game: Идентификатор игры
-
-    Returns:
-        Словарь с данными предмета
-    """
-    return {
-        "itemId": "test_item_123",
-        "title": title,
-        "price": {"USD": int(price_usd * 100)},  # В центах
-        "suggestedPrice": {"USD": int(price_usd * 110)},
-        "gameId": game,
-        "image": "https://example.com/image.png",
-        "extra": {
-            "exterior": "Factory New",
-            "rarity": "Covert",
-        },
-    }
-
-
-class LogAssertions:
-    """Утилиты для проверки содержимого логов в тестах.
-
-    Usage:
-        def test_logging(caplog):
-            my_function()
-            LogAssertions.assert_logged(caplog, "expected message", level="INFO")
-            LogAssertions.assert_not_logged(caplog, "unexpected")
-    """
-
-    @staticmethod
-    def assert_logged(
-        caplog: LogCaptureFixture,
-        message: str,
-        level: str | None = None,
-        logger_name: str | None = None,
-    ) -> None:
-        """Проверяет что сообщение было залогировано.
-
-        Args:
-            caplog: pytest caplog fixture
-            message: Подстрока для поиска в сообщении
-            level: Опциональный уровень лога (INFO, ERROR, etc.)
-            logger_name: Опциональное имя логгера
-        """
-        for record in caplog.records:
-            msg_match = message in record.message
-            level_match = level is None or record.levelname == level.upper()
-            name_match = logger_name is None or record.name == logger_name
-
-            if msg_match and level_match and name_match:
-                return
-
-        # Формируем сообщение об ошибке
-        filters = []
-        if level:
-            filters.append(f"level={level}")
-        if logger_name:
-            filters.append(f"logger={logger_name}")
-        filter_str = f" (filters: {', '.join(filters)})" if filters else ""
-
-        all_messages = "\n".join(
-            f"  [{r.levelname}] {r.name}: {r.message}" for r in caplog.records
-        )
-        pytest.fail(
-            f"Expected log message containing '{message}'{filter_str} not found.\n"
-            f"Captured logs:\n{all_messages or '  (no logs captured)'}"
-        )
-
-    @staticmethod
-    def assert_not_logged(
-        caplog: LogCaptureFixture,
-        message: str,
-        level: str | None = None,
-    ) -> None:
-        """Проверяет что сообщение НЕ было залогировано.
-
-        Args:
-            caplog: pytest caplog fixture
-            message: Подстрока которая НЕ должна присутствовать
-            level: Опциональный уровень лога
-        """
-        for record in caplog.records:
-            if message in record.message:
-                if level is None or record.levelname == level.upper():
-                    pytest.fail(
-                        f"Unexpected log message found: [{record.levelname}] {record.message}"
-                    )
-
-    @staticmethod
-    def assert_error_logged(caplog: LogCaptureFixture, error_substr: str) -> None:
-        """Shortcut для проверки что ошибка была залогирована."""
-        LogAssertions.assert_logged(caplog, error_substr, level="ERROR")
-
-    @staticmethod
-    def get_log_messages(
-        caplog: LogCaptureFixture,
-        level: str | None = None,
-    ) -> list[str]:
-        """Возвращает список сообщений из логов.
-
-        Args:
-            caplog: pytest caplog fixture
-            level: Опциональный фильтр по уровню
-
-        Returns:
-            Список сообщений
-        """
-        messages = []
-        for record in caplog.records:
-            if level is None or record.levelname == level.upper():
-                messages.append(record.message)
-        return messages
 
 
 # =============================================================================
@@ -651,6 +378,34 @@ def mock_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _reset_fee_schedule() -> Generator[None, None, None]:
+    """No fee list between tests: every title costs the unknown fee."""
+    from src.utils.fee_utils import set_fee_schedule
+
+    set_fee_schedule(None)
+    yield
+    set_fee_schedule(None)
+
+
+@pytest.fixture()
+def fee_5pct(_reset_fee_schedule: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Flat 5% fee for scenarios whose prices were chosen for it and that test something else."""
+    from backtest.fake_client import FakeDMarketClient
+    from src.utils import fee_utils
+
+    monkeypatch.setattr(fee_utils, "UNKNOWN_FEE_RATE", 0.05)
+    monkeypatch.setattr(FakeDMarketClient, "default_fee", "0.05")
+
+
+@pytest.fixture()
+def no_trade_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bought items can be sold at once, so the margin is not reduced for the days of the lock."""
+    from src.config import Config as BotConfig
+
+    monkeypatch.setattr(BotConfig, "TRADE_LOCK_HOURS", 0)
+
+
+@pytest.fixture(autouse=True)
 def reset_ranking_regime() -> Any:
     """Audit 2026-12-13: ranking keeps a market regime across calls (module state);
     start every test from a clean state so test order does not change rankings.
@@ -667,84 +422,22 @@ def reset_ranking_regime() -> Any:
     _reset()
 
 
-@pytest.fixture()
-def mock_balance_response() -> dict[str, Any]:
-    """Стандартный mock ответ баланса DMarket.
-
-    Returns:
-        Dict в формате DMarket API с балансом $1000 USD
-    """
-    return {
-        "usd": {
-            "amount": "100000",  # $1000.00 в центах
-            "currency": "USD",
-        },
-        "dmc": {
-            "amount": "50000",  # $500.00 DMC
-            "currency": "DMC",
-        },
-    }
-
-
-@pytest.fixture()
-def mock_item_response() -> dict[str, Any]:
-    """Стандартный mock предмет DMarket.
-
-    Returns:
-        Dict в формате DMarket API
-    """
-    return {
-        "itemId": "test_item_123",
-        "title": "AK-47 | Redline (Field-Tested)",
-        "price": {"USD": "1500"},  # $15.00
-        "suggestedPrice": {"USD": "1800"},  # $18.00
-        "gameId": "a8db",
-        "image": "https://example.com/item.png",
-        "tradable": True,
-        "extra": {
-            "exterior": "Field-Tested",
-            "rarity": "Classified",
-        },
-    }
-
-
-@pytest.fixture()
-def mock_items_list_response() -> dict[str, Any]:
-    """Стандартный mock списка предметов DMarket.
-
-    Returns:
-        Dict с 5 предметами
-    """
-    items = []
-    for i in range(5):
-        price = 1000 + i * 200  # $10, $12, $14, $16, $18
-        items.append({
-            "itemId": f"item_{i}",
-            "title": f"Test Item {i + 1}",
-            "price": {"USD": str(price)},
-            "suggestedPrice": {"USD": str(int(price * 1.2))},
-            "gameId": "a8db",
-            "tradable": True,
-        })
-
-    return {
-        "objects": items,
-        "total": {"items": 5},
-    }
-
-
-@pytest.fixture()
-def mock_target_response() -> dict[str, Any]:
-    """Стандартный mock таргета DMarket.
-
-    Returns:
-        Dict в формате DMarket API
-    """
-    return {
-        "targetId": "target_123",
-        "title": "AK-47 | Redline (Field-Tested)",
-        "price": {"USD": "1400"},  # $14.00
-        "gameId": "a8db",
-        "status": "active",
-        "createdAt": "2026-01-01T00:00:00Z",
-    }
+from tests.fixtures.log_tools import (  # noqa: E402, F401
+    LogAssertions,
+    capture_structlog,
+    enable_debug_logs,
+    log_capture,
+    mock_logger,
+    suppress_logs,
+)
+from tests.fixtures.sample_data import (  # noqa: E402, F401
+    generate_test_item_data,
+    generate_test_user_data,
+    mock_async_client,
+    mock_balance_response,
+    mock_http_error_response,
+    mock_http_response,
+    mock_item_response,
+    mock_items_list_response,
+    mock_target_response,
+)

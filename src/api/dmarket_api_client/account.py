@@ -7,14 +7,15 @@ Mixin with read-only account endpoints. Mixed into `DMarketAPIClient`
 
 from __future__ import annotations
 
-from src.config import Config  # P1-20: centralized DRY_RUN
-from src.utils import clock
-from src.utils.units import cents_to_usd
-from datetime import datetime
 import os
+from datetime import datetime
 from typing import Any
 
 import structlog
+
+from src.config import Config  # P1-20: centralized DRY_RUN
+from src.utils import clock
+from src.utils.units import cents_to_usd
 
 logger = structlog.get_logger("DMarketAPI")
 
@@ -42,6 +43,12 @@ def _parse_iso_ts(val: Any) -> float:
     return 0.0
 
 
+def _dry_run_balance() -> float | None:
+    """Paper balance for DRY_RUN, only if the owner set DRY_RUN_BALANCE_FALLBACK; None otherwise."""
+    raw = os.getenv("DRY_RUN_BALANCE_FALLBACK")
+    return float(raw) if Config.DRY_RUN and raw else None
+
+
 class _AccountMixin:
     """Read-only account endpoints (balance, inventory, transactions)."""
 
@@ -59,8 +66,10 @@ class _AccountMixin:
     async def get_real_balance(self) -> float:
         """Fetches the current USD & DMC balance. Supports Real Balance in Dry Run.
 
-        v16.3: Caches last known real balance. On API failure, uses cached
-        value instead of hardcoded $1000 fallback. Cache TTL = 5 minutes.
+        v16.3: Caches last known real balance. On API failure, uses the cached
+        value. Cache TTL = 5 minutes. 401/403 always raises: a rejected key must not
+        look like a working account. Without a cache the error is raised too, unless
+        DRY_RUN_BALANCE_FALLBACK is set explicitly (2026-12-16: the silent $1000 is gone).
         """
         try:
             res = await self.make_request("GET", "/account/v1/balance")
@@ -87,7 +96,9 @@ class _AccountMixin:
                 ratio_str = f"{withdrawable / usd_balance}" if withdrawable is not None and usd_balance else "N/A"
                 logger.info(
                     f"OBSERVED (not used): usdAvailableToWithdraw={raw_val} ({withdrawable_str}), "
-                    f"usd=${usd_balance:.2f}, ratio={ratio_str}"
+                    f"usd=${usd_balance:.2f}, ratio={ratio_str}, "
+                    # Absent from the spec; shows whether `usd` already excludes held sale money
+                    f"usdTradeProtected={res.get('usdTradeProtected', 'absent')}"
                 )
             # Update cache on success
             type(self)._cached_balance = usd_balance
@@ -101,21 +112,23 @@ class _AccountMixin:
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
                 logger.error(f"SCHEMA_ERROR: balance fetch parsing failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
                 return cached
-            if Config.DRY_RUN:
-                fallback = float(os.getenv("DRY_RUN_BALANCE_FALLBACK", "1000.0"))
+            fallback = _dry_run_balance()
+            if fallback is not None:
                 logger.error(f"SCHEMA_ERROR: balance fetch parsing failed (no cache), using fallback ${fallback:.2f}: {e}")
                 return fallback
             raise e
             
         except Exception as e:
             # Network error or other issues
+            if getattr(e, "status", None) in (401, 403):
+                raise
             cached = type(self)._cached_balance
             cache_age = clock.monotonic_ts() - type(self)._cached_balance_ts
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
                 logger.warning(f"Balance fetch network failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
                 return cached
-            if Config.DRY_RUN:
-                fallback = float(os.getenv("DRY_RUN_BALANCE_FALLBACK", "1000.0"))
+            fallback = _dry_run_balance()
+            if fallback is not None:
                 logger.warning(f"Balance fetch network failed (no cache), using fallback ${fallback:.2f}: {e}")
                 return fallback
             raise e
@@ -172,6 +185,9 @@ class _AccountMixin:
 
         Endpoint: GET /marketplace-api/v2/user/inventory (spec v2.0.0: gameId + limit 1..100, cursor).
         `basic` is kept in the signature for call compatibility and is not sent to v2.
+
+        Returns the WHOLE inventory or []: the caller marks every item missing from the answer
+        as phantom, so a partial list (a failed page, more than 10 pages) would lose real items.
         """
         del basic  # unused in v2
         all_items: list[dict[str, Any]] = []
@@ -186,7 +202,7 @@ class _AccountMixin:
                 res = await self.make_request("GET", "/marketplace-api/v2/user/inventory", params=params)  # sel5:v2-path
             except Exception as e:
                 logger.warning(f"Detailed inventory fetch failed: {e}", exc_info=True)
-                return all_items
+                return []
 
             now = clock.now_ts()
             items = (res or {}).get("items", (res or {}).get("objects", [])) or []
@@ -224,8 +240,8 @@ class _AccountMixin:
                 seen_cursors.add(current_cursor)
             current_cursor = (res or {}).get("cursor") or ""  # sel5:cursor-next
             if not current_cursor or current_cursor in seen_cursors:
-                break
+                return all_items
 
-        return all_items
-
+        logger.warning(f"Detailed inventory is longer than {len(all_items)} items, status sync skipped")
+        return []
 

@@ -5,14 +5,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from src.core.target_sniping.ranking import (
-    
-    rank_candidates_by_spread,
-)
+from src.core.target_sniping.ranking import rank_candidates_by_spread
+from tests.fixtures import dmarket_v2 as dm
 
 
 def _make_item(title: str = "AK-47 | Redline", price_cents: int = 1000):
-    return {"title": title, "price": {"USD": str(price_cents)}}
+    return dm.market_offer("offer_001", title, price_cents)
 
 
 def _make_agg(best_bid: float = 12.0, best_ask: float = 10.0, ask_count: int = 5, bid_count: int = 3):
@@ -76,25 +74,6 @@ class TestRankCandidatesBySpread:
         agg = {"A": {"best_bid": 10.1, "best_ask": 10.0, "ask_count": 5, "bid_count": 3}}
         ranked = rank_candidates_by_spread(items, agg)
         assert ranked == []
-
-    def test_low_fee_boost(self):
-        """Low-fee items get a score boost."""
-        items = [_make_item("A"), _make_item("B")]
-        agg = {"A": _make_agg(), "B": _make_agg()}
-        with patch("src.core.target_sniping.ranking.Config") as mock_config:
-            mock_config.INTRA_MIN_SPREAD_PCT = 0.1
-            mock_config.FEE_RATE = 0.05
-            mock_config.WITHDRAWAL_FEE_RATE = 0.005
-            mock_config.SEASONAL_TIMING_ENABLED = False
-            mock_config.COMMISSION_OPTIMIZER_ENABLED = True
-            mock_config.FILLER_TRACKING_ENABLED = False
-            ranked_no_fee = rank_candidates_by_spread(items, agg, low_fee_titles=set())
-            ranked_with_fee = rank_candidates_by_spread(items, agg, low_fee_titles={"A"})
-
-        # With low fee, A should score higher relative to B
-        score_a_no = next(s for t, s in ranked_no_fee if t == "A")
-        score_a_with = next(s for t, s in ranked_with_fee if t == "A")
-        assert score_a_with > score_a_no
 
     def test_volume_affects_score(self):
         """Higher volume = higher score."""

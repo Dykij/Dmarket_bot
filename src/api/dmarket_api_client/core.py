@@ -9,9 +9,7 @@ modules and are composed here.
 
 from __future__ import annotations
 
-from src.config import Config  # P1-20: centralized DRY_RUN
 import asyncio
-import json
 import time
 import urllib.parse
 from typing import Any
@@ -19,32 +17,6 @@ from typing import Any
 import aiohttp
 import structlog
 import yarl
-
-# v15.7: msgspec is 5-10x faster than orjson for serialization + validation
-try:
-    import msgspec
-    def _dumps(obj: Any) -> str:
-        return msgspec.json.encode(obj).decode("utf-8")
-    def _loads(data: bytes | str) -> Any:
-        if isinstance(data, str):
-            data = data.encode("utf-8")
-        return msgspec.json.decode(data)
-except ImportError:
-    try:
-        import orjson
-        def _dumps(obj: Any) -> str:
-            return orjson.dumps(obj).decode("utf-8")
-        def _loads(data: bytes | str) -> Any:
-            if isinstance(data, str):
-                data = data.encode("utf-8")
-            return orjson.loads(data)
-    except ImportError:
-        def _dumps(obj: Any) -> str:
-            return json.dumps(obj)
-        def _loads(data: bytes | str) -> Any:
-            if isinstance(data, bytes):
-                data = data.decode("utf-8")
-            return json.loads(data)
 from nacl.signing import SigningKey
 from tenacity import (
     AsyncRetrying,
@@ -53,12 +25,23 @@ from tenacity import (
     wait_exponential,
 )
 
+from src.api.dmarket_api_client.response_handler import (
+    _ResponseMixin,
+)
+from src.api.dmarket_api_client.retry_policy import (  # noqa: F401
+    _is_mutation,
+    _parse_error_body,
+    _retry_if_not_processed,
+    _retry_on_transient,
+)
+from src.config import Config  # P1-20: centralized DRY_RUN
 from src.utils.vault import vault  # noqa: F401  # backward compat re-export
 
 from .account import _AccountMixin
-from .backoff import CircuitBreaker, CircuitOpenError, should_trip
+from .backoff import CircuitBreaker, CircuitOpenError
 from .exceptions import DMarketResponseError, SecurityViolation  # noqa: F401  (re-exported)
 from .fees import _FeesMixin
+from .json_codec import _dumps
 from .market import _MarketMixin
 from .offers import _OffersMixin
 from .rate_limiter import rate_limiter
@@ -66,74 +49,10 @@ from .targets import _TargetsMixin
 
 logger = structlog.get_logger("DMarketAPI")
 
-
-def _parse_error_body(text: str) -> tuple[str | None, str | None, dict[str, Any]]:
-    """Parse DMarket JSON error body into (dm_code, dm_message, dm_body)."""
-    try:
-        parsed = _loads(text)
-    except Exception:
-        return None, None, {}
-    if not isinstance(parsed, dict):
-        return None, None, {}
-    # Spec marketplaceErrorDetails (and real 401 bodies) use capitalised Code/Message;
-    # lowercase keys win when both are present.
-    raw_code = parsed["code"] if "code" in parsed else parsed.get("Code")
-    if isinstance(raw_code, str):
-        dm_code: str | None = raw_code
-    elif isinstance(raw_code, int) and not isinstance(raw_code, bool):
-        dm_code = str(raw_code)
-    else:
-        dm_code = None
-    raw_msg = parsed["message"] if "message" in parsed else parsed.get("Message")
-    dm_message = raw_msg if isinstance(raw_msg, str) else None
-    return dm_code, dm_message, parsed
-
-
-def _retry_on_transient(exc: BaseException) -> bool:
-    """Retry only on transient errors: timeouts, connection errors, and 5xx.
-    
-    Non-retryable: 400, 401, 403, 404, 422 (client errors — won't succeed on retry).
-    """
-    if isinstance(exc, (asyncio.TimeoutError, aiohttp.ClientConnectionError)):
-        return True
-    if isinstance(exc, aiohttp.ClientResponseError):
-        # Retry on 5xx server errors and 429 Too Many Requests
-        return exc.status >= 500 or exc.status == 429
-    return False
-
-
-# POST endpoints that only READ (safe to retry like a GET).
-_READ_ONLY_POST_PATHS = ("/marketplace-api/v1/aggregated-prices",)
-_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
-
-
-def _is_mutation(method: str, path: str) -> bool:
-    """True for requests that change state (buy, list, reprice, cancel, targets)."""
-    return method.upper() in _MUTATING_METHODS and not any(
-        path.startswith(p) for p in _READ_ONLY_POST_PATHS
-    )
-
-
-def _retry_if_not_processed(exc: BaseException) -> bool:
-    """Retry predicate for MUTATIONS: only when the server certainly did NOT
-    process the request. A timeout, a dropped connection or a 5xx may hide a
-    request that went through (the API documents no idempotency key), so those
-    are surfaced to the caller, who must reconcile by reading state.
-
-    - HTTP 429: rejected by the rate limiter before processing.
-    - ClientConnectorError: the connection was never established.
-    """
-    if isinstance(exc, aiohttp.ClientConnectorError):
-        return True
-    if isinstance(exc, aiohttp.ClientResponseError):
-        return exc.status == 429
-    return False
-
 # Preserve the original module-level vault import for backward compat
 
 
-class DMarketAPIClient(  # type: ignore[misc]
-    _MarketMixin,
+class DMarketAPIClient(_ResponseMixin, _MarketMixin,
     _AccountMixin,
     _OffersMixin,
     _TargetsMixin,
@@ -211,17 +130,13 @@ class DMarketAPIClient(  # type: ignore[misc]
             if not self._signing_key and not is_sandbox:
                 logger.error("DMarket Secret Key is invalid or missing in Production!")
             elif not self._signing_key:
-                self._signing_key = SigningKey(bytes.fromhex("0" * 64))
+                # No placeholder key: DMarket would answer 401 to every request signed with it
+                logger.warning("DMarket secret key is missing or invalid: requests will not be signed")
         except Exception as e:
             if not is_sandbox:
                 logger.error(f"Failed to initialize Ed25519 key: {e}", exc_info=True)
             else:
-                logger.debug(f"Skipping key initialization in Sandbox: {e}")
-                self._signing_key = SigningKey(bytes.fromhex("0" * 64))
-
-        # Fee Cache (v7.7)
-        self._fee_cache: dict[str, dict[str, Any]] = {}
-        self._fee_cache_ttl = 43200  # 12 hours
+                logger.warning(f"Failed to initialize Ed25519 key (DRY_RUN): {e}")
 
         # v12.4 P1: Circuit breaker for DMarket endpoints
         # Opens after 3 consecutive 429/5xx failures, exponentially backs
@@ -229,7 +144,7 @@ class DMarketAPIClient(  # type: ignore[misc]
         # herd. Protects against OfferNotFound races and rate-limit storms.
         self._breaker = CircuitBreaker(
             name="dmarket",
-            fail_threshold=5,  # F8: aligned with circuit_breaker_manager and docs
+            fail_threshold=5,
             base_cooldown=30.0,
             max_cooldown=300.0,
             jitter_pct=0.2,
@@ -393,93 +308,6 @@ class DMarketAPIClient(  # type: ignore[misc]
             "Content-Type": "application/json",
         }
         return url, body_str, headers
-    
-    async def _handle_response_error(self, response, text: str, path: str):
-        if response.status in (401, 403):
-            logger.error(
-                f"[AUTH] {response.status} from {path} — "
-                f"token may be expired or key revoked. "
-                f"HALTING all trading. Response: {text[:300]}"
-            )
-            self._breaker.record_failure(
-                aiohttp.ClientResponseError(
-                    request_info=response.request_info,
-                    history=response.history,
-                    status=response.status,
-                    message=f"Auth failure: {text}",
-                    headers=response.headers,
-                )
-            )
-            dm_code, dm_message, dm_body = _parse_error_body(text)
-            raise DMarketResponseError(
-                request_info=response.request_info,
-                history=response.history,
-                status=response.status,
-                message=f"Authentication failed ({response.status}): {text}",
-                headers=response.headers,
-                dm_code=dm_code,
-                dm_message=dm_message,
-                dm_body=dm_body,
-            )
-        if response.status == 429:
-            self._429_count += 1
-            await rate_limiter.record_429(path)
-            reset_in = response.headers.get("RateLimit-Reset", "1")
-            try:
-                parsed_reset = float(reset_in) if reset_in else 0.0
-            except (ValueError, TypeError):
-                parsed_reset = 0.0
-            self._backoff_delay = min(
-                self._backoff_max,
-                max(self._backoff_delay * self._backoff_up, parsed_reset),
-            )
-            logger.warning(
-                f"[RateLimit] 429 from {self.BASE_URL} "
-                f"(reset={reset_in}s, total_429={self._429_count}, "
-                f"backoff_delay={self._backoff_delay:.1f}s)"
-            )
-            logger.debug(
-                f"[Backoff] delay={self._backoff_delay:.1f}s "
-                f"(min={self._backoff_min}, max={self._backoff_max})"
-            )
-            await asyncio.sleep(self._backoff_delay)
-
-        if should_trip(response.status):
-            self._breaker.record_failure(
-                aiohttp.ClientResponseError(
-                    request_info=response.request_info,
-                    history=response.history,
-                    status=response.status,
-                    message=f"DMarket API Error: {text}",
-                    headers=response.headers,
-                )
-            )
-        dm_code, dm_message, dm_body = _parse_error_body(text)
-        raise DMarketResponseError(
-            request_info=response.request_info,
-            history=response.history,
-            status=response.status,
-            message=f"DMarket API Error: {text}",
-            headers=response.headers,
-            dm_code=dm_code,
-            dm_message=dm_message,
-            dm_body=dm_body,
-        )
-    
-    async def _handle_response_success(self, response_bytes: bytes) -> dict:
-        self._breaker.record_success()
-        if self._backoff_delay > self._backoff_min:
-            self._backoff_delay = max(
-                self._backoff_min,
-                self._backoff_delay * self._backoff_down,
-            )
-            logger.debug(
-                f"[Backoff] success → delay reduced to {self._backoff_delay:.1f}s"
-            )
-        if self._429_count > 0:
-            self._429_count = max(0, self._429_count - 1)
-        await rate_limiter.record_success()
-        return _loads(response_bytes)
 
     # Backoff between attempts; tests replace it with tenacity.wait_none().
     RETRY_WAIT = wait_exponential(multiplier=1, min=2, max=10)

@@ -1,7 +1,9 @@
 """Tests for SnipingLoop initialization."""
 
-from src.core.target_sniping.core import SnipingLoop
 from unittest.mock import Mock
+
+from src.core.target_sniping.core import SnipingLoop
+
 
 def test_sniping_loop_init_attributes():
     client = Mock()

@@ -8,9 +8,10 @@ Mixed into `DMarketAPIClient` (see `core.py`).
 from __future__ import annotations
 
 from typing import Any
-from src.utils.units import cents_to_usd
 
 import structlog
+
+from src.utils.units import cents_to_usd
 
 logger = structlog.get_logger("DMarketAPI")
 
@@ -183,76 +184,3 @@ class _MarketMixin:
         except Exception as e:
             logger.debug(f"Last sales fetch failed for {title}: {e}")
             return []
-
-    # --- v12.0: Low Fee Items (Strategy C) ---
-    async def get_low_fee_items(
-        self, game_id: str, limit: int = 100
-    ) -> list[dict[str, Any]]:
-        """
-        Daily list of items with reduced DMarket fees (2-3% vs 5-10%).
-
-        Endpoint: GET /exchange/v1/customized-fees
-        """
-        try:
-            res = await self.make_request(
-                "GET",
-                "/exchange/v1/customized-fees",
-                params={"gameId": game_id, "limit": limit},
-            )
-            items = (
-                res.get("reducedFees", [])
-                or res.get("items", [])
-                or res.get("customizedFees", [])
-            )
-            normalized = []
-            for it in items:
-                title = it.get("title", "")
-                fraction = it.get("fraction", "")
-                fee = 0.05
-                if isinstance(fraction, str):
-                    try:
-                        # API returns fraction as decimal string, e.g. "0.02".
-                        fee = float(fraction)
-                    except ValueError:
-                        fee = 0.05
-                elif isinstance(fraction, (int, float)):
-                    fee = float(fraction)
-                normalized.append({"title": title, "fee_rate": fee})
-            return normalized
-        except Exception as e:
-            logger.debug(f"Low-fee items fetch failed: {e}")
-            return []
-
-    async def get_customized_fees_all(
-        self,
-        game_id: str,
-        page_limit: int = 20,
-        max_pages: int = 100,
-    ) -> dict[str, Any]:
-        """Fetch all pages of GET /exchange/v1/customized-fees using offset pagination."""
-        if page_limit <= 0 or max_pages <= 0:
-            return {"defaultFee": {}, "reducedFees": []}
-
-        default_fee: dict[str, Any] = {}
-        all_reduced: list[dict[str, Any]] = []
-        offset = 0
-
-        for _ in range(max_pages):
-            res = await self.make_request(
-                "GET",
-                "/exchange/v1/customized-fees",
-                params={"gameId": game_id, "limit": page_limit, "offset": offset},
-            )
-            if not isinstance(res, dict):
-                break
-            if not default_fee and isinstance(res.get("defaultFee"), dict):
-                default_fee = res["defaultFee"]
-            page_items = res.get("reducedFees") or []
-            if not page_items:
-                break
-            all_reduced.extend(page_items)
-            if len(page_items) < page_limit:
-                break
-            offset += page_limit  # f12:page-offset
-
-        return {"defaultFee": default_fee, "reducedFees": all_reduced}

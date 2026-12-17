@@ -210,10 +210,7 @@ class TestSellRiskGate:
             from src.telegram.control_bot.commands.views import cmd_sell_top
             # The function will proceed past risk gate, then fail on dmarket_client
             # (which is OK — we just verify it didn't hit the freeze path)
-            try:
-                await cmd_sell_top(mock_message)
-            except Exception:
-                pass  # Expected — no real DMarket client
+            await cmd_sell_top(mock_message)
 
         calls_text = str(mock_message.answer.call_args_list)
         assert "Drawdown Freeze" not in calls_text
@@ -262,7 +259,7 @@ class TestLiquidateConfirmation:
         assert "2" in call_text  # 2 items
         assert "$47.50" in call_text  # total value
         # reply_markup should be present (inline keyboard)
-        assert mock_message.answer.call_kwargs.get("reply_markup") is not None
+        assert mock_message.answer.call_args.kwargs.get("reply_markup") is not None
 
     @pytest.mark.asyncio
     async def test_liquidate_no_items_skips(self):

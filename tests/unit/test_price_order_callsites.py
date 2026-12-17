@@ -11,8 +11,7 @@ import pytest
 
 from src.analysis.algo_pack.ewma import ewma_volatility
 from src.core.target_sniping.filter import _FilterMixin
-
-from tests.unit.test_filter import _make_item, _make_mixin, _patch_filter
+from tests.unit._filter_helpers import _make_item, _make_mixin, _patch_filter
 from tests.unit.test_position_guard import FakePositionGuard
 
 CHRONO = [10.0, 10.1, 10.0, 10.2, 10.1, 10.3, 10.2, 10.4, 10.3, 10.5, 10.4, 10.6]
@@ -86,7 +85,7 @@ async def test_filter_passes_oldest_first_to_pipeline_and_kelly() -> None:
          patch("src.core.target_sniping.filter.price_db.run_in_thread", side_effect=_run_in_thread), \
          patch("src.analysis.algo_pack.ewma.adaptive_kelly_fraction", side_effect=_kelly), \
          patch("src.core.target_sniping.filter.run_microstructure_pipeline") as pipeline:
-        from tests.unit.test_filter import _make_ms_result
+        from tests.unit._filter_helpers import _make_ms_result
 
         pipeline.return_value = _make_ms_result()
         mock_db.get_recent_prices.return_value = _desc_rows(CHRONO)
@@ -95,7 +94,7 @@ async def test_filter_passes_oldest_first_to_pipeline_and_kelly() -> None:
         await _FilterMixin._evaluate_candidate(
             mixin, item=_make_item(), game_id="a8db",
             # balance large enough that the Kelly cap (5%) does not reject the $10 item before the pipeline
-            agg_prices=agg, bulk_fees={}, current_balance=10_000.0, current_margin=0.05,
+            agg_prices=agg, current_balance=10_000.0, current_margin=0.05,
         )
 
     assert pipeline.call_args.kwargs["price_history"] == CHRONO

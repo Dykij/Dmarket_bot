@@ -40,6 +40,26 @@ def _retention_days(name: str, default: int, minimum: int = 7) -> int:
         return default
 
 
+_PRUNE_BATCH_ROWS = 1000
+
+
+async def _prune_in_batches(db: Any, cleanup: Any, *, days: int) -> int:
+    """Delete old rows in short batches, releasing the DB lock between them.
+
+    One big DELETE holds ``_db_lock`` until it ends, and every DB call of the trading cycle waits.
+    """
+    total = 0
+    while True:
+        deleted = await db.run_in_thread(cleanup, days=days, max_rows=_PRUNE_BATCH_ROWS)
+        total += deleted
+        if deleted < _PRUNE_BATCH_ROWS:
+            break
+        await asyncio.sleep(0.01)
+    if total:
+        logger.info(f"[DB] {cleanup.__name__}: removed {total} rows older than {days}d")
+    return total
+
+
 def _state_backup_git_enabled() -> bool:
     """Бэкап состояния через git (force-push в dryrun-state) выключен, пока явно не включён."""
     return os.getenv("STATE_BACKUP_GIT_ENABLED", "false").strip().lower() in ("1", "true", "yes")
@@ -292,8 +312,8 @@ class _SchedulerMixin:
             try:
                 await price_db.run_in_thread(price_db.wal_checkpoint)
                 await price_db.run_in_thread(price_db.optimize)
-                await price_db.run_in_thread(price_db.cleanup_old_prices, days=_retention_days("PRICE_RETENTION_DAYS", 30))
-                await price_db.run_in_thread(price_db.cleanup_old_trades, days=_retention_days("TRADE_RETENTION_DAYS", 90))
+                await _prune_in_batches(price_db, price_db.cleanup_old_prices, days=_retention_days("PRICE_RETENTION_DAYS", 30))
+                await _prune_in_batches(price_db, price_db.cleanup_old_trades, days=_retention_days("TRADE_RETENTION_DAYS", 90))
                 logger.info("[DB] Background WAL checkpoint + optimize + cleanup complete")
             except Exception as e:
                 logger.warning(f"[DB] Background maintenance failed: {e}")

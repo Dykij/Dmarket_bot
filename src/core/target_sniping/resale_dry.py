@@ -12,9 +12,12 @@ import random
 from typing import Any
 
 from src.config import Config  # noqa: F401
+from src.core.target_sniping.resale_constants import LIST_MIN_MARGIN_PCT
+from src.core.target_sniping.resale_pricing import calculate_list_price
+from src.core.target_sniping.resale_prod import _min_list_price
 from src.db.price_history import price_db
 from src.utils import clock
-from src.utils.fee_utils import get_sell_fee_rate
+from src.utils.fee_utils import get_sell_fee_rate, get_total_fee_rate
 # P1-1: Lazy import to break core→telegram layer coupling
 
 logger = logging.getLogger("SnipingBot")
@@ -38,9 +41,9 @@ class _ResaleDryMixin:
             return
         for it in listed:
             if random.random() < 0.40:
-                # Simulate the sale at the listed price minus 5% fee
+                # Simulate the sale at the listed price minus the sell fee
                 sell_price = round((it["sell_price"] or it["buy_price"] * 1.05), 2)
-                fee = round(sell_price * get_sell_fee_rate(), 4)
+                fee = round(sell_price * get_sell_fee_rate(it["hash_name"], sell_price), 4)
                 await price_db.run_in_thread(price_db.record_virtual_sale, int(it["id"]), sell_price, fee)
                 # v13.1: Simulate TP funds hold (7 days)
                 hold_until = clock.now_ts() + 7 * 24 * 3600
@@ -75,17 +78,29 @@ class _ResaleDryMixin:
                         logger.debug(f"risk.record_trade_outcome (sim sell) failed: {e}")
 
     async def _dry_list_unlocked(self, items: list[Any], game_id: str) -> None:
-        """DRY: Simulate listing unlocked items at buy_price * 1.05."""
+        """DRY: simulate listing with the same market price and minimum margin as PROD.
+
+        2026-12-16: the price used to be buy_price * 1.05 * 0.97, which never looked at the
+        market and lost ~3.2% after the 5% fee on every single item.
+        """
+        agg = getattr(self, "_current_agg_prices", {})
         for item in items:
-            current_price = item["buy_price"] * 1.05
-            buy_price = item["buy_price"]
-            target_sell = round(buy_price * 1.05, 2)
-            if current_price < target_sell:
-                # Market no longer supports our markup — hold off
-                continue
-            list_price = round(min(current_price * 0.97, current_price - 0.01), 2)
+            title = item["hash_name"]
+            buy_price = float(item["buy_price"] or 0)
+            best_bid = float((agg.get(title) or {}).get("best_bid") or 0)
+            target_sell = _min_list_price(
+                buy_price, LIST_MIN_MARGIN_PCT, get_total_fee_rate(title, best_bid)
+            )
+            if buy_price <= 0 or best_bid < target_sell:
+                continue  # no market price, or it does not cover cost + margin + fee: hold
+            list_price = await calculate_list_price(
+                title, buy_price, best_bid, target_sell, dom_cache=getattr(self, "_dom_cache", None)
+            )
+            fee_rate = get_total_fee_rate(title, list_price)
+            if list_price + 0.01 < _min_list_price(buy_price, LIST_MIN_MARGIN_PCT, fee_rate):
+                continue  # the list price left the price range of the reduced fee
             await price_db.run_in_thread(price_db.mark_listed, int(item["id"]), f"sim-{int(clock.now_ts())}-{item['id']}", list_price)  # P2-17: async
-            est_profit = round(list_price - buy_price - list_price * 0.05, 2)
+            est_profit = round(list_price * (1 - fee_rate) - buy_price, 2)
             logger.info(
                 f"[SIM] LISTED: {item['hash_name']} | "
                 f"Buy: ${buy_price:.2f} → Listed: ${list_price:.2f} "

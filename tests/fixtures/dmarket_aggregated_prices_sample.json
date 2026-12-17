@@ -1,0 +1,70 @@
+{
+  "aggregatedPrices": [
+    {
+      "title": "Dual Berettas | Cobalt Quartz (Factory New)",
+      "orderBestPrice": {
+        "Currency": "USD",
+        "Amount": "76"
+      },
+      "orderCount": "300",
+      "offerBestPrice": {
+        "Currency": "USD",
+        "Amount": "120"
+      },
+      "offerCount": "292"
+    },
+    {
+      "title": "MAC-10 | Candy Apple (Factory New)",
+      "orderBestPrice": {
+        "Currency": "USD",
+        "Amount": "46"
+      },
+      "orderCount": "342",
+      "offerBestPrice": {
+        "Currency": "USD",
+        "Amount": "89"
+      },
+      "offerCount": "1277"
+    },
+    {
+      "title": "MP9 | Buff Blue (Minimal Wear)",
+      "orderBestPrice": {
+        "Currency": "USD",
+        "Amount": "182"
+      },
+      "orderCount": "304",
+      "offerBestPrice": {
+        "Currency": "USD",
+        "Amount": "282"
+      },
+      "offerCount": "7"
+    },
+    {
+      "title": "SSG 08 | Acid Fade (Factory New)",
+      "orderBestPrice": {
+        "Currency": "USD",
+        "Amount": "238"
+      },
+      "orderCount": "230",
+      "offerBestPrice": {
+        "Currency": "USD",
+        "Amount": "298"
+      },
+      "offerCount": "1454"
+    },
+    {
+      "title": "USP-S | Alpine Camo (Minimal Wear)",
+      "orderBestPrice": {
+        "Currency": "USD",
+        "Amount": "91"
+      },
+      "orderCount": "169",
+      "offerBestPrice": {
+        "Currency": "USD",
+        "Amount": "143"
+      },
+      "offerCount": "304"
+    }
+  ],
+  "nextCursor": ""
+}

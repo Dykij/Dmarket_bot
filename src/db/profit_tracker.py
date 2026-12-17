@@ -168,15 +168,15 @@ class ProfitTrackerDB:
             "hold_days": hold_days,
         }
 
-    def get_recent_trades(self, item_name: str, days: int = 30) -> list[dict]:
-        """Get recent trades for a title (for reporting, not blocking)."""
+    def get_recent_trades(self, item_name: str | None = None, days: int = 30) -> list[dict]:
+        """Get recent trades, newest first: for one title, or for all titles when it is None."""
         cutoff = datetime.now().date().isoformat()
         rows = self.conn.execute('''
             SELECT item_name, buy_price, sell_price, net_profit, trade_date
             FROM trades
-            WHERE item_name = ? AND trade_date >= datetime(?, '-' || ? || ' days')
+            WHERE (? IS NULL OR item_name = ?) AND trade_date >= datetime(?, '-' || ? || ' days')
             ORDER BY trade_date DESC
-        ''', (item_name, cutoff, days)).fetchall()
+        ''', (item_name, item_name, cutoff, days)).fetchall()
         return [dict(r) for r in rows]
 
     def close(self):

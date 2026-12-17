@@ -99,25 +99,25 @@ class ResalePipeline:
     def _build_ready_to_list(
         self, candidates: list[dict[str, Any]], cs_prices: dict[str, float]
     ) -> list[tuple[Any, float, float]]:
-        target_margin = (
-            Config.MIN_SPREAD_PCT / 100.0
-            + get_sell_fee_rate()
-            + Config.WITHDRAWAL_FEE_RATE
-        )
         ready_to_list: list[tuple[Any, float, float]] = []
         for item in candidates:
             title = item["hash_name"]
             buy_price = item["buy_price"]
             reference_price = cs_prices.get(title, 0.0)
             if reference_price <= 0:
+                target_margin = (
+                    Config.MIN_SPREAD_PCT / 100.0
+                    + get_sell_fee_rate(title, buy_price)
+                    + Config.WITHDRAWAL_FEE_RATE
+                )
                 reference_price = buy_price * (1 + target_margin)
 
             sell_price = self._calculate_sell_price(
                 buy_price=buy_price,
                 reference_price=reference_price,
-                fee_rate=get_sell_fee_rate(),
+                fee_rate=get_sell_fee_rate(title, reference_price),
             )
-            net_after_sell = sell_price * (1 - get_sell_fee_rate())
+            net_after_sell = sell_price * (1 - get_sell_fee_rate(title, sell_price))
             profit_pct = ((net_after_sell - buy_price) / buy_price) * 100
             if profit_pct < Config.MIN_SPREAD_PCT:
                 logger.debug(
@@ -134,8 +134,9 @@ class ResalePipeline:
         for item, sell_price, profit_pct in ready_to_list:
             title = item["hash_name"]
             buy_price = item["buy_price"]
+            # `listed`, like auto-listing: the simulation only ever sells `listed` rows
             await price_db.run_in_thread(
-                price_db.update_virtual_status, item["id"], "selling"
+                price_db.mark_listed, item["id"], f"sim-{int(time.time())}-{item['id']}", sell_price
             )
             logger.info(
                 f"[SIM] LISTED: {title} @ ${sell_price:.2f} | "
@@ -186,18 +187,21 @@ class ResalePipeline:
         asset_by_title: dict[str, str],
     ) -> list[dict[str, Any]]:
         batch_payload: list[dict[str, Any]] = []
-        plan: list[tuple[Any, float, float]] = []
+        plan: list[tuple[Any, float, float, str]] = []
+        used_assets: set[str] = set()
         for item, sell_price, profit_pct in ready_to_list:
             title = item["hash_name"]
-            asset_id = asset_by_title.get(title)
-            if not asset_id:
+            # Two copies share a title, so the row's own asset id comes first
+            asset_id = dict(item).get("dm_item_id") or asset_by_title.get(title)
+            if not asset_id or asset_id in used_assets:
                 logger.warning(
                     f"No asset_id for {title} in user_offers — "
                     f"skipping batch listing (item may not be on DMarket yet)"
                 )
                 continue
             batch_payload.append({"asset_id": asset_id, "price_usd": sell_price})
-            plan.append((item, sell_price, profit_pct))
+            plan.append((item, sell_price, profit_pct, asset_id))
+            used_assets.add(asset_id)
 
         if not batch_payload:
             return []
@@ -216,14 +220,14 @@ class ResalePipeline:
                 offer_id_by_asset[aid] = oid
 
         listed: list[dict[str, Any]] = []
-        for item, sell_price, profit_pct in plan:
+        for item, sell_price, profit_pct, asset_id in plan:
             title = item["hash_name"]
             buy_price = item["buy_price"]
-            asset_id = asset_by_title.get(title, "")
-            await price_db.run_in_thread(
-                price_db.update_virtual_status, item["id"], "selling"
-            )
             offer_id = offer_id_by_asset.get(asset_id, "")
+            if not offer_id:
+                logger.warning(f"NOT LISTED: {title} ({asset_id}) — no offer in the DMarket answer")
+                continue
+            await price_db.run_in_thread(price_db.mark_listed, item["id"], offer_id, sell_price)
             logger.info(
                 f"LISTED: {title} @ ${sell_price:.2f} | "
                 f"Bought: ${buy_price:.2f} | Profit: {profit_pct:.1f}%"

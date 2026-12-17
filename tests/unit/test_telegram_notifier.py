@@ -257,7 +257,7 @@ class TestRateLimitHandling:
             TELEGRAM_BOT_TOKEN="1234567890:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi",
             TELEGRAM_CHAT_ID="-1001234567890",
         )
-        mock_session = _mock_session_post(429, '{"retry_after":5}')
+        mock_session = _mock_session_post(429, '{"ok":false,"error_code":429,"parameters":{"retry_after":5}}')
         n._session = mock_session
 
         result = await n._send_raw("Test", severity="info")
@@ -271,7 +271,7 @@ class TestRateLimitHandling:
             TELEGRAM_BOT_TOKEN="1234567890:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi",
             TELEGRAM_CHAT_ID="-1001234567890",
         )
-        mock_session = _mock_session_post(429, '{"retry_after":5}')
+        mock_session = _mock_session_post(429, '{"ok":false,"error_code":429,"parameters":{"retry_after":5}}')
         n._session = mock_session
 
         await n._send_raw("Test", severity="info")

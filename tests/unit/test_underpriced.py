@@ -39,6 +39,11 @@ class TestPercentile:
         assert _percentile([5.0, 1.0, 3.0], 0.5) == 3.0
 
 
+async def _call(fn, *args, **kwargs):
+    """Stand-in for price_db.run_in_thread."""
+    return fn(*args, **kwargs)
+
+
 class TestIsDmarketUnderpriced:
 
     @pytest.mark.asyncio
@@ -72,6 +77,7 @@ class TestIsDmarketUnderpriced:
             patch("src.core.target_sniping.underpriced.Config") as mock_config,
             patch("src.db.price_history.price_db") as mock_db,
         ):
+            mock_db.run_in_thread = _call
             mock_config.DMARKET_INTERNAL_UNDERPRICED_ENABLED = True
             mock_config.DM_UNDERPRICED_SALES_DAYS = 7
             mock_db.get_recent_prices.return_value = [(10.0, 1000)]  # only 1 price
@@ -86,6 +92,7 @@ class TestIsDmarketUnderpriced:
             patch("src.core.target_sniping.underpriced.Config") as mock_config,
             patch("src.db.price_history.price_db") as mock_db,
         ):
+            mock_db.run_in_thread = _call
             mock_config.DMARKET_INTERNAL_UNDERPRICED_ENABLED = True
             mock_config.DM_UNDERPRICED_SALES_DAYS = 7
             mock_config.DM_UNDERPRICED_PERCENTILE = 0.5
@@ -107,6 +114,7 @@ class TestIsDmarketUnderpriced:
             patch("src.core.target_sniping.underpriced.Config") as mock_config,
             patch("src.db.price_history.price_db") as mock_db,
         ):
+            mock_db.run_in_thread = _call
             mock_config.DMARKET_INTERNAL_UNDERPRICED_ENABLED = True
             mock_config.DM_UNDERPRICED_SALES_DAYS = 7
             mock_config.DM_UNDERPRICED_PERCENTILE = 0.5

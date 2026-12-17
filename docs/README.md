@@ -22,13 +22,13 @@
 
 Бот работает исключительно внутри DMarket (`src/core/target_sniping/`):
 - **Ранее:** `oracle` (`oracle_ask`, внешние площадки) → заменено на DMarket-only логику (`agg_prices` в `src/core/target_sniping/filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; дочистка в `cb70b75`–`36de495`, 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket без внешних оракулов.
-- Комиссия в торговых решениях: `FEE_RATE = 0.05` (`src/config.py:42`, `src/utils/fee_utils.py:28`); observe-only парсер `/exchange/v1/customized-fees` реализован в `src/utils/fee_schedule.py:20` (`26f4843`, живое наблюдение Ф5.1 — `defaultFee` 10%, `reducedFees` 2%, к решениям не подключён).
+- Комиссия в торговых решениях: реальная по названию из `/exchange/v1/customized-fees` (`src/utils/fee_utils.py:77`), вне списка и при сбое 10% (`:28`). `Config.FEE_RATE` = 5% в решениях не участвует (с 2026-12-16).
 - 6-недельный `DRY_RUN` тест OBI/OFI (`src/collector/obi_collector.py`, сбор 2026-10-08…11-19, остановлен 2026-11-21) значимого сигнала не выявил (решение владельца).
 
 ## Состояние экспериментальных модулей
 
 - **Ранее:** `src/reflexion`, `src/workflow`, `src/sandbox`, `src/cot_audit` → удалены из `src/` без замены в боевом контуре в `ae6edd7` (2026-08-03, перенесены в `research/`).
-- **Integration Facade (`src/integration/agent_facade.py:46`):** изолирован, в продакшен-коде `src/` не импортируется (`0` импортов).
+- **Ранее:** `src/integration` (фасад к удалённым модулям, `0` импортов) → удалён без замены 2026-12-16.
 
 ---
 

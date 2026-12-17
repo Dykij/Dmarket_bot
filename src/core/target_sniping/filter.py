@@ -10,16 +10,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-
 from src.config import Config
 from src.core.sandbox_scenarios import scenario_engine
+from src.core.target_sniping.buy_decision import (
+    _BuyDecisionMixin,
+)
 from src.core.target_sniping.item_utils import get_item_title
+
 # P1-17: filter_evaluator.py removed (dead code, missing 15+ production filters)
 from src.core.target_sniping.microstructure_pipeline import run_microstructure_pipeline
 from src.core.target_sniping.validations import (
     check_bait_detection,
-    compute_microstructure_scores,
-    evaluate_fee_slippage_tod,
+)
+from src.core.target_sniping.value_layers import (
+    _ValueLayersMixin,
 )
 from src.db.price_history import price_db
 from src.risk.price_validator import (
@@ -31,7 +35,7 @@ from src.utils.units import cents_to_usd, usd_to_cents
 logger = logging.getLogger("SnipingBot")
 
 
-class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead code)
+class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _FilterEvaluatorMixin inheritance (dead code)
     """Per-item candidate evaluation (filter loop)."""
 
     # These attributes are set on the instance by SnipingLoop.__init__
@@ -131,138 +135,6 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
                 return False
 
         return True
-    def _extract_item_attributes(self, attrs_list) -> dict:
-        if isinstance(attrs_list, list):
-            attrs = {}
-            for a in attrs_list:
-                if isinstance(a, dict):
-                    k = a.get("key") or a.get("name", "")
-                    v = a.get("value", "")
-                    if k:
-                        attrs[k] = v
-            return attrs
-        elif isinstance(attrs_list, dict):
-            return attrs_list
-        return {}
-    
-    def _apply_float_and_dirty_premiums(self, title: str, list_price: float, attrs: dict, is_sandbox: bool) -> tuple[float, bool]:
-        is_rare = False
-        float_premium = 1.0
-        if getattr(Config, "FLOAT_PREMIUM_ENABLED", False):
-            float_premium = self._calculate_float_premium(attrs) if hasattr(self, "_calculate_float_premium") else 1.0
-            if float_premium > 1.0:
-                list_price = round(list_price * float_premium, 2)
-                if is_sandbox:
-                    logger.debug(f"[FLOAT] {title}: premium {float_premium:.2f}x → list=${list_price:.2f}")
-                is_rare = float_premium >= 1.20
-
-        if getattr(Config, "DIRTY_BS_ENABLED", False) and not is_rare:
-            try:
-                if hasattr(self, "is_dirty_bs") and self.is_dirty_bs(attrs):
-                    list_price = round(list_price * 1.10, 2)
-                    if is_sandbox:
-                        logger.info(f"[DIRTY-BS] {title}: dirty BS premium 1.10x → list=${list_price:.2f}")
-            except (ValueError, TypeError, AttributeError) as e:
-                logger.debug(f"[DIRTY-BS] {title}: detection failed: {e}")
-                
-        return list_price, is_rare
-    
-    def _apply_demand_and_pattern_premiums(self, title: str, list_price: float, attrs: dict, is_sandbox: bool, is_rare: bool) -> tuple[float, bool]:
-        if getattr(Config, "FILLER_TRACKING_ENABLED", False):
-            try:
-                from src.analytics.filler_tracker import get_filler_multiplier
-                filler_mult = get_filler_multiplier(title)
-                if filler_mult > 1.0:
-                    list_price = round(list_price * filler_mult, 2)
-                    if is_sandbox:
-                        logger.debug(f"[FILLER] {title}: demand multiplier {filler_mult:.2f}x → list=${list_price:.2f}")
-            except (ImportError, KeyError, TypeError) as e:
-                logger.debug(f"[FILLER] {title}: lookup failed: {e}")
-
-        pattern_premium = 1.0
-        if getattr(Config, "PATTERN_PREMIUM_ENABLED", False):
-            try:
-                if hasattr(self, "_calculate_pattern_premium"):
-                    pattern_premium = self._calculate_pattern_premium(attrs)
-                    if pattern_premium > 1.0:
-                        list_price = round(list_price * pattern_premium, 2)
-                        if is_sandbox:
-                            logger.info(
-                                f"[PATTERN] {title}: premium {pattern_premium:.2f}x "
-                                f"(phase={attrs.get('phase', '?')} seed={attrs.get('paintSeed', '?')}) "
-                                f"→ list=${list_price:.2f}"
-                            )
-                        is_rare = True
-            except (ValueError, TypeError, AttributeError) as e:
-                logger.debug(f"[PATTERN] {title}: premium calc failed: {e}")
-                
-        return list_price, is_rare
-    
-    def _apply_sticker_modifiers(self, title: str, list_price: float, item_stickers: list, is_sandbox: bool, is_rare: bool) -> tuple[float, bool, bool]:
-        should_reject = False
-        if item_stickers and getattr(Config, "STICKER_COMBO_ENABLED", False):
-            from src.core.target_sniping.sticker_cache import StickerPremiumCache
-            _sticker_cache = StickerPremiumCache()
-            if _sticker_cache.should_reject_by_stickers(item_stickers):
-                if is_sandbox:
-                    luxury_names = [s.get("name", "") for s in item_stickers if _sticker_cache._is_luxury_sticker(s.get("name", ""))]
-                    logger.info(f"[STICKER-REJECT] {title}: luxury sticker detected: {luxury_names}")
-                should_reject = True
-                return list_price, is_rare, should_reject
-                
-        if item_stickers and hasattr(self, "stickers"):
-            try:
-                sticker_value = self.stickers.calculate_added_value(item_stickers)
-                if sticker_value > 1.0:
-                    list_price = round(list_price + sticker_value * 0.5, 2)
-                    if is_sandbox:
-                        logger.info(
-                            f"[STICKER] {title}: value ${sticker_value:.2f} "
-                            f"(applied 50% = ${sticker_value*0.5:.2f}) → list=${list_price:.2f}"
-                        )
-                if sticker_value > 2.0:
-                    is_rare = True
-                    if is_sandbox:
-                        logger.info(f"[RARE] {title}: sticker value ${sticker_value:.2f} → exclusive keep")
-            except (ValueError, TypeError, AttributeError) as e:
-                logger.debug(f"[STICKER] {title}: value calc failed: {e}")
-                
-        return list_price, is_rare, should_reject
-    
-    def _apply_float_date_premium(self, title: str, list_price: float, attrs: dict, is_sandbox: bool, is_rare: bool) -> float:
-        if getattr(Config, "FLOAT_DATE_ENABLED", False) and not is_rare:
-            try:
-                from src.core.target_sniping.pricing import _is_float_date
-                float_str = attrs.get("floatPartValue", "")
-                if float_str and _is_float_date(float(float_str)):
-                    list_price = round(list_price * 1.08, 2)
-                    if is_sandbox:
-                        logger.info(f"[FLOAT-DATE] {title}: date float → 1.08x → list=${list_price:.2f}")
-            except (ValueError, TypeError, ImportError) as e:
-                logger.debug(f"[FLOAT-DATE] {title}: detection failed: {e}")
-        return list_price
-    
-    def _apply_value_detection_layers(
-        self,
-        item: dict,
-        title: str,
-        list_price: float,
-        is_sandbox: bool,
-    ) -> tuple[float, bool] | None:
-        """Apply value detection layers to list price and determine if rare."""
-        attrs = self._extract_item_attributes(item.get("attributes", []))
-        
-        list_price, is_rare = self._apply_float_and_dirty_premiums(title, list_price, attrs, is_sandbox)
-        list_price, is_rare = self._apply_demand_and_pattern_premiums(title, list_price, attrs, is_sandbox, is_rare)
-        
-        item_stickers = item.get("stickers", [])
-        list_price, is_rare, should_reject = self._apply_sticker_modifiers(title, list_price, item_stickers, is_sandbox, is_rare)
-        if should_reject:
-            return None
-            
-        list_price = self._apply_float_date_premium(title, list_price, attrs, is_sandbox, is_rare)
-        
-        return list_price, is_rare
     def _check_advanced_market_risks(
             self, title: str, _early_history: list, early_prices: list
         ) -> bool:
@@ -318,8 +190,6 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
             game_id: str,
             title: str,
             base_price: float,
-            bulk_fees: dict,
-            item_id: str,
             is_sandbox: bool,
             agg_prices: dict,
             best_bid: float,
@@ -333,11 +203,8 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         dm_underpriced_ref = 0.0
         if not has_intra_spread:
             try:
-                from src.utils.fee_utils import get_sell_fee_rate
                 from src.core.target_sniping.underpriced import is_dmarket_underpriced
-                up = await is_dmarket_underpriced(
-                    self.client, game_id, title, base_price, fee_rate=bulk_fees.get(item_id, get_sell_fee_rate())
-                )
+                up = await is_dmarket_underpriced(self.client, game_id, title, base_price)
                 if up.get("underpriced"):
                     has_dmarket_underpriced = True
                     dm_underpriced_ref = up.get("reference_price", 0.0)
@@ -377,7 +244,6 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         item: dict[str, Any],
         game_id: str,
         agg_prices: dict[str, dict[str, Any]],
-        bulk_fees: dict[str, float],
         current_balance: float,
         current_margin: float,
         saturation_counts: dict[str, int] | None = None,
@@ -472,9 +338,12 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         if not self.liquidity.can_spend(base_price, game_id, current_balance):
             return None
 
-        if price_db.is_crashing(title):
+        # Off the event loop: these reads wait for _db_lock while DB maintenance runs
+        if await price_db.run_in_thread(price_db.is_crashing, title):
             return None
-        if self._check_advanced_market_risks(title, _early_history, _early_prices):
+        if await price_db.run_in_thread(
+            self._check_advanced_market_risks, title, _early_history, _early_prices
+        ):
             return None
 
         # P1-16: Cheap guards moved before microstructure pipeline (see line 249)
@@ -501,10 +370,12 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
         # cheaper than the aggregated best_ask, so we can buy on DMarket and
         # resell at the DMarket reference price.
         has_intra_spread = best_bid > best_ask * (1 + effective_min_spread / 100.0)
-        from src.utils.fee_utils import get_total_fee_rate
-        required_margin = get_total_fee_rate() + (Config.MIN_SPREAD_PCT / 100.0)
+        from src.utils.fee_utils import get_total_fee_rate, sale_time_after_lock
+        required_margin = get_total_fee_rate(title, best_bid, sale_time_after_lock()) + (
+            Config.MIN_SPREAD_PCT / 100.0
+        )
         has_dmarket_underpriced, dm_underpriced_ref, has_demand_opportunity = await self._evaluate_edge_strategies(
-                    has_intra_spread, game_id, title, base_price, bulk_fees, item_id, is_sandbox, agg_prices, best_bid
+                    has_intra_spread, game_id, title, base_price, is_sandbox, agg_prices, best_bid
                 )
 
         if not (has_intra_spread or has_dmarket_underpriced or has_demand_opportunity):
@@ -532,28 +403,25 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
                 )
             return None
 
-        # Calculate list price from DMarket best_bid
-        list_price = round(best_bid - Config.INTRA_LIST_DISCOUNT, 2)
-        min_profitable = base_price * (1 + required_margin)
-        list_price = max(list_price, min_profitable)
-        value_result = self._apply_value_detection_layers(item, title, list_price, is_sandbox)
+        # Calculate list price from DMarket best_bid. Premiums multiply the market price of an
+        # ordinary item, never our own cost: the seller has already priced the rarity into it.
+        market_price = round(best_bid - Config.INTRA_LIST_DISCOUNT, 2)
+        value_result = self._apply_value_detection_layers(item, title, market_price, is_sandbox)
         if value_result is None:
             return None
+        # 2026-12-16: list_price is what the market pays. It used to be raised to
+        # base_price * (1 + margin), so the profit checks below compared our cost with itself
+        # and passed a $14.00 buy of an item whose best bid was $11.20.
         list_price, is_rare = value_result
 
         if not await self._calculate_financial_viability(
-            item=item,
             title=title,
-            item_id=item_id,
             base_price=base_price,
-            base_price_cents=base_price_cents,
             list_price=list_price,
             best_bid=best_bid,
             best_ask=best_ask,
             ask_count=ask_count,
             bid_count=bid_count,
-            game_id=game_id,
-            bulk_fees=bulk_fees,
             current_margin=current_margin,
             saturation_counts=saturation_counts,
             effective_balance=effective_balance,
@@ -591,236 +459,3 @@ class _FilterMixin:  # P1-17: removed _FilterEvaluatorMixin inheritance (dead co
             "dm_underpriced_ref": dm_underpriced_ref,
             "is_rare": is_rare,
         }
-
-    async def _calculate_financial_viability(
-        self,
-        *,
-        item: dict[str, Any],
-        title: str,
-        item_id: str,
-        base_price: float,
-        base_price_cents: int,
-        list_price: float,
-        best_bid: float,
-        best_ask: float,
-        ask_count: int,
-        bid_count: int,
-        game_id: str,
-        bulk_fees: dict[str, float],
-        current_margin: float,
-        saturation_counts: dict[str, int] | None,
-        effective_balance: float | None,
-        current_balance: float,
-        is_sandbox: bool,
-        trade_records: list[dict],
-        vwap_signal_val: float,
-        cvd_val: float,
-        vpin_val: float,
-        ms_result: Any,
-    ) -> bool:
-        if list_price < base_price * 1.02:
-            return False
-
-        bulk_fee = bulk_fees.get(item_id)  # None = fee unknown -> per-item lookup below
-        fee_rate = bulk_fee if bulk_fee is not None else 0.05
-        if (low_fee_override := item.get("_low_fee_rate")) is not None and low_fee_override < fee_rate:
-            fee_rate = low_fee_override
-        if bulk_fee is None and fee_rate == 0.05:  # not overridden lower
-            fee_rate = await self.client.get_item_fee(game_id, item_id, base_price_cents)
-        cached_low_fee = price_db.get_low_fee_rate(title)
-        if cached_low_fee is not None and cached_low_fee < fee_rate:
-            fee_rate = min(fee_rate, cached_low_fee)
-
-        total_fee_rate = fee_rate + Config.WITHDRAWAL_FEE_RATE
-        net_margin_pct = ((list_price - base_price) / base_price - total_fee_rate) * 100
-        if net_margin_pct <= 0:
-            logger.warning(
-                f"[NET-MARGIN-GATE] {title}: list=${list_price:.2f} buy=${base_price:.2f} "
-                f"fee={fee_rate:.3f} net={net_margin_pct:.2f}% <= 0 — REJECTED"
-            )
-            return False
-
-        fee_result = evaluate_fee_slippage_tod(
-            title=title,
-            base_price=base_price,
-            best_ask=best_ask,
-            best_bid=best_bid,
-            ask_count=ask_count,
-            bid_count=bid_count,
-            fee_rate=fee_rate,
-            current_margin=current_margin,
-            list_price=list_price,
-            is_sandbox=is_sandbox,
-        )
-        if not fee_result["pass"]:
-            return False
-
-        if saturation_counts is not None:
-            held_count = saturation_counts.get(title, 0)
-        else:
-            held_count = len(
-                [
-                    x
-                    for x in price_db.get_virtual_inventory(status="idle", only_unlocked=False)
-                    if x["hash_name"] == title
-                ]
-            )
-        if held_count >= Config.MAX_SAME_ITEM_HOLDINGS:
-            if is_sandbox:
-                price_db.record_missed_opportunity(
-                    title, base_price, list_price, f"Saturation Limit ({held_count})"
-                )
-            else:
-                logger.debug(
-                    f"[SATURATION] {title}: already holding {held_count} units, "
-                    f"max={Config.MAX_SAME_ITEM_HOLDINGS}. Skipping."
-                )
-            return False
-
-        if Config.LOCK_AWARE_CAP_ENABLED:
-            _eff_bal = effective_balance or current_balance
-            total_locked = price_db.get_virtual_inventory_locked_value()
-            liquid_remaining = _eff_bal * Config.LOCK_AWARE_LIQUID_FRACTION
-            if total_locked + base_price > liquid_remaining:
-                if is_sandbox:
-                    price_db.record_missed_opportunity(
-                        title, base_price, list_price,
-                        f"Lock-Aware Cap (locked=${total_locked:.2f} + "
-                        f"${base_price:.2f} > ${liquid_remaining:.2f} liquid)"
-                    )
-                else:
-                    logger.debug(
-                        f"[LOCK-CAP] {title}: ${total_locked:.2f} locked + "
-                        f"${base_price:.2f} exceeds ${liquid_remaining:.2f} liquid buffer. Skipping."
-                    )
-                return False
-
-        if is_sandbox and base_price > current_balance:
-            price_db.record_missed_opportunity(
-                title, base_price, list_price, "Insufficient Balance"
-            )
-
-        if Config.STRICT_MICROSTRUCTURE_FILTERS:
-            micro = compute_microstructure_scores(
-                title=title,
-                best_ask=best_ask,
-                best_bid=best_bid,
-                ask_count=ask_count,
-                bid_count=bid_count,
-                trade_records=trade_records,
-                vwap_signal_val=vwap_signal_val,
-                cvd_val=cvd_val,
-                vpin_val=vpin_val,
-                adverse_pass=ms_result.adverse_pass,
-                vol_regime=ms_result.vol_regime,
-                hawkes_activity=ms_result.hawkes_activity,
-                bollinger_squeeze=ms_result.bollinger_squeeze,
-                bollinger_pctb=ms_result.bollinger_pctb,
-                dema_crossover=ms_result.dema_crossover,
-                macd_signal_val=ms_result.macd_signal,
-                hurst_exponent=ms_result.hurst_exponent,
-                hmm_regime=ms_result.hmm_regime,
-            )
-            composite_score = micro["composite_score"]
-            if composite_score < 0.2:
-                if is_sandbox:
-                    price_db.log_decision(
-                        title, "skip", "Microstructure score too low",
-                        f"composite={composite_score:.2f} < 0.2",
-                    )
-                return False
-
-        return True
-
-    async def _calculate_position_sizing(
-        self,
-        *,
-        title: str,
-        base_price: float,
-        effective_balance: float | None,
-        current_balance: float,
-        dynamic_max_price: float | None,
-    ) -> bool:
-        # v14.4: Fractional Kelly position sizing
-        # Kelly formula: f* = win_rate - (1 - win_rate) / win_loss_ratio
-        # Half Kelly = 0.5 * f* (reduced drawdown, same growth direction)
-        # v15.8: Bayesian win rate + EWMA volatility adjustment
-        kelly_risk_pct = float(Config.MAX_POSITION_RISK_PCT)
-        if Config.KELLY_ENABLED and hasattr(self, "risk") and self.risk is not None:
-            try:
-                risk_state = self.risk.get_state()
-                wr = getattr(risk_state, "win_rate", 0.55) or 0.55
-                wlr = getattr(risk_state, "win_loss_ratio", 1.5) or 1.5
-                win_rate = max(0.30, min(0.80, wr))
-                # 2026-12-14: no max(1.0, wlr) clamp — it overstated the payoff ratio and masked a
-                # negative edge (the same clamp was already removed in adaptive_kelly_fraction, P1-7).
-                win_loss_ratio = wlr
-
-                # v15.8: Try Bayesian Kelly with EWMA volatility adjustment
-                try:
-                    from src.analysis.algo_pack.bayesian_stats import BetaDistribution
-                    from src.analysis.algo_pack.ewma import adaptive_kelly_fraction
-
-                    # Build Beta distribution from risk state
-                    total_wins = getattr(risk_state, "total_wins", 0) or 0
-                    total_losses = getattr(risk_state, "total_losses", 0) or 0
-                    beta_dist = BetaDistribution(alpha=2.0 + total_wins, beta=2.0 + total_losses)
-
-                    # Get price history for volatility estimation
-                    price_hist = await price_db.run_in_thread(price_db.get_recent_prices, title, 7)
-                    # get_recent_prices returns NEWEST FIRST (ORDER BY recorded_at DESC); adaptive_kelly_fraction (EWMA vol) expects oldest first (audit 2026-12-13)
-                    prices = [p for p, _ in reversed(price_hist)] if price_hist else []
-
-                    # Adaptive Kelly: Bayesian win rate + EWMA volatility
-                    kelly_f = adaptive_kelly_fraction(
-                        win_rate=beta_dist.mean,
-                        win_loss_ratio=win_loss_ratio,
-                        prices=prices,
-                        base_fraction=float(Config.KELLY_FRACTION),
-                    )
-                    # 2026-12-14: Kelly <= 0 means no edge -> no position (0% risk -> the price
-                    # check below rejects the buy); KELLY_FLOOR_PCT applies only to a positive Kelly.
-                    kelly_risk_pct = (
-                        max(float(Config.KELLY_FLOOR_PCT), kelly_f * 100.0) if kelly_f > 0 else 0.0
-                    )
-                except Exception:
-                    # Fallback to standard Kelly (consistent with Bayesian path)
-                    kelly_f = (
-                        win_rate - (1.0 - win_rate) / win_loss_ratio if win_loss_ratio > 0 else 0.0
-                    )
-                    kelly_f = max(0.0, min(0.25, kelly_f))  # Clamp same as adaptive_kelly_fraction
-                    kelly_risk_pct = (
-                        max(
-                            float(Config.KELLY_FLOOR_PCT),
-                            kelly_f * 100.0 * float(Config.KELLY_FRACTION),
-                        )
-                        if kelly_f > 0
-                        else 0.0
-                    )
-
-                # v17.7: Kelly + OFI integration — boost position size when OFI is positive
-                # Higher OFI = stronger buyer momentum = higher confidence in trade
-                if Config.OFI_KELLY_BOOST > 0:
-                    ofi_val = 0.0
-                    try:
-                        from src.core.target_sniping.demand_strategy import _obi_ewma
-                        ofi_val = _obi_ewma.get(title, 0.0)
-                    except Exception:
-                        pass
-                    if ofi_val > 0:
-                        ofi_boost = 1.0 + Config.OFI_KELLY_BOOST * min(ofi_val, 1.0)
-                        kelly_risk_pct *= ofi_boost
-                        logger.debug(f"[KELLY+OFI] {title}: OFI={ofi_val:+.2f} boost={ofi_boost:.2f}x")
-
-                # Cap by the hard position limit and the dynamic item price cap
-                kelly_risk_pct = min(kelly_risk_pct, float(Config.MAX_POSITION_RISK_PCT))
-            except Exception as e:
-                # Kelly sizing failed — use CONSERVATIVE fallback (half-cap)
-                # to avoid over-sizing when risk state is unavailable.
-                logger.warning(f"[KELLY] Risk state unavailable, using half-cap fallback: {e}")
-                kelly_risk_pct = float(Config.MAX_POSITION_RISK_PCT) * 0.5
-        max_risk_price = (effective_balance or current_balance) * (kelly_risk_pct / 100.0)
-        max_risk_price = min(max_risk_price, dynamic_max_price or Config.MAX_SNIPING_PRICE_USD)
-        if base_price > max_risk_price:
-            return False
-        return True

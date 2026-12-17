@@ -59,7 +59,7 @@ class CircuitBreaker:
     """
 
     name: str
-    fail_threshold: int = 5           # P1-26: aligned with spec and circuit_breaker_manager
+    fail_threshold: int = 5
     base_cooldown: float = 30.0       # first OPEN duration (seconds)
     max_cooldown: float = 300.0       # cap for exponential backoff
     jitter_pct: float = 0.2           # ±20% jitter on wait times

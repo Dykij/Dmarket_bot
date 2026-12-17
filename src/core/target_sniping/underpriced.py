@@ -10,6 +10,7 @@ from src.core.target_sniping.item_utils import get_item_title
 from typing import Any
 
 from src.config import Config
+from src.utils.fee_utils import get_sell_fee_rate, sale_time_after_lock
 
 
 def _percentile(values: list[float], p: float) -> float | None:
@@ -32,7 +33,6 @@ async def is_dmarket_underpriced(
     game_id: str,
     title: str,
     current_price: float,
-    fee_rate: float | None = None,
 ) -> dict[str, Any]:
     """
     Check if a DMarket listing is underpriced vs recent market reference.
@@ -54,7 +54,9 @@ async def is_dmarket_underpriced(
     # 1. Local price history (oracle / DMarket prices recorded by the bot).
     try:
         from src.db.price_history import price_db
-        history = price_db.get_recent_prices(title, days=Config.DM_UNDERPRICED_SALES_DAYS)
+        history = await price_db.run_in_thread(
+            price_db.get_recent_prices, title, days=Config.DM_UNDERPRICED_SALES_DAYS
+        )
         prices = [p for p, _ in history if p > 0]
     except Exception:
         prices = []
@@ -78,7 +80,7 @@ async def is_dmarket_underpriced(
         return result
 
     # Net reference after selling fees (we'll sell at reference price)
-    sell_fee = fee_rate if fee_rate is not None else Config.FEE_RATE
+    sell_fee = get_sell_fee_rate(title, ref, sale_time_after_lock())
     net_reference = ref * (1 - sell_fee - Config.WITHDRAWAL_FEE_RATE)
 
     if net_reference <= current_price:

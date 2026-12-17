@@ -10,6 +10,7 @@ Tests:
 
 from __future__ import annotations
 
+import pytest
 
 from src.core.target_sniping.demand_strategy import (
     calculate_demand_score,
@@ -51,6 +52,7 @@ class TestGetAdaptiveThresholds:
         assert t2["min_demand_ratio"] == 2.5
 
 
+@pytest.mark.usefixtures("fee_5pct")
 class TestCalculateDemandScore:
     """Test demand score calculation."""
 

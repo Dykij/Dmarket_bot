@@ -25,6 +25,7 @@ from src.config import Config
 from src.core.limit_orders import _LimitOrderMixin
 from src.core.target_sniping.filter import _FilterMixin
 from src.risk.liquidity_manager import LiquidityManager
+from src.utils.fee_utils import refresh_fee_schedule
 from src.utils.vault import vault
 
 
@@ -171,18 +172,7 @@ async def main() -> int:
 
         print("\n[3/3] Running filter pipeline (no real buys)...")
 
-        # Bulk fees
-        candidate_ids = [
-            it.get("itemId") for it in items if it.get("itemId") and int(it.get("price", {}).get("USD", 0)) > 0
-        ]
-        item_id_to_title = {it["itemId"]: it["title"] for it in items if it.get("itemId") and it.get("title")}
-        title_volume = {
-            t: agg.get("ask_count", 0) + agg.get("bid_count", 0)
-            for t, agg in agg_prices.items()
-        }
-        bulk_fees = await client.get_item_fee_bulk(
-            Config.GAME_ID, candidate_ids, title_volume=title_volume, item_id_to_title=item_id_to_title
-        )
+        await refresh_fee_schedule(client, Config.GAME_ID)
 
         # Oracle snapshots for all aggregated-price titles so cross-market
         # targets and filter validation have reference prices.
@@ -213,7 +203,6 @@ async def main() -> int:
                     game_id=Config.GAME_ID,
                     oracle=oracle,
                     agg_prices=agg_prices,
-                    bulk_fees=bulk_fees,
                     current_balance=balance,
                     current_margin=current_margin,
                     cs_snapshots=cs_snapshots,

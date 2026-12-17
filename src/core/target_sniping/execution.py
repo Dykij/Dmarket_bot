@@ -13,11 +13,17 @@ import logging
 from typing import Any
 
 from src.config import Config
+from src.core.target_sniping.execution_prepare import (
+    _BatchPrepareMixin,
+)
+from src.core.target_sniping.execution_response import (
+    _BuyResponseMixin,
+)
 from src.db.price_history import price_db
 from src.risk.dynamic_manager import DynamicRiskManager
 from src.strategies.twap import TWAPExecutor
 from src.utils import clock
-from src.utils.units import cents_to_usd
+
 # P1-1: Lazy import
 
 logger = logging.getLogger("SnipingBot")
@@ -29,7 +35,7 @@ def _get_notifier():
 
 
 
-class _ExecutionMixin:
+class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
     """Instant-buy execution pipeline."""
 
     # These attributes are set on the instance by SnipingLoop.__init__
@@ -46,122 +52,6 @@ class _ExecutionMixin:
     async def _simulate_network_latency(self, client_type: str = "dmarket") -> None: ...  # type: ignore[empty-body]
     def _maybe_inject_error(self, method_name: str) -> None: ...  # type: ignore[empty-body]
     def _simulate_competition(self, margin: float) -> bool: ...  # type: ignore[empty-body]
-
-    def _parse_buy_response(
-        self,
-        buy_response: Any,
-        verified_buys: list[dict[str, Any]],
-    ) -> tuple[set[str], list[dict[str, Any]]]:
-        """Parse the buy response to extract successful offers and acquired items."""
-        successful_offer_ids = set()
-        bought_items: list[dict[str, Any]] = []
-        if isinstance(buy_response, dict):
-            status = buy_response.get("status", "")
-            # Spec v2.0.0 OfferBuyResponse: status TxPending|TxSuccess|TxFailed,
-            # orderId, txId; no item ids. Reporting only: the success/failure
-            # rule below is unchanged.
-            order_id = buy_response.get("orderId", "")
-            tx_id = buy_response.get("txId", "")
-            if status and status not in ("TxPending", "TxSuccess", "TxFailed"):
-                logger.warning(
-                    f"Buy response with unrecognized status {status!r} "
-                    f"(orderId={order_id!r} txId={tx_id!r}); legacy rule applied"
-                )
-            elif status == "TxPending":
-                logger.info(
-                    f"Buy TxPending (not final yet): orderId={order_id!r} "
-                    f"txId={tx_id!r}; recorded locally, inventory sync confirms"
-                )
-            for key in ("Items", "items", "AcquiredItems"):
-                raw = buy_response.get(key)
-                if isinstance(raw, list):
-                    for it in raw:
-                        if isinstance(it, dict) and (it.get("offerId") or it.get("itemId")):
-                            bought_items.append({
-                                "itemId": str(it.get("offerId", "") or it.get("itemId", "")),
-                                "title": it.get("title", ""),
-                                "offerId": it.get("offerId", ""),
-                            })
-                    if bought_items:
-                        break
-            if status and status != "TxFailed":
-                dm_offers_status = buy_response.get("dmOffersStatus", {}) or {}
-                if dm_offers_status:
-                    for offer_id, info in dm_offers_status.items():
-                        if info.get("started") or info.get("success"):
-                            for item_data in verified_buys:
-                                if item_data["buy_offer"].get("offerId") == offer_id:
-                                    successful_offer_ids.add(offer_id)
-                                    break
-                else:
-                    if status != "TxFailed":
-                        logger.warning(
-                            f"Buy response without dmOffersStatus (status={status!r} "
-                            f"orderId={order_id!r}); assuming all {len(verified_buys)} "
-                            f"offer(s) of the request started"
-                        )
-                        successful_offer_ids = {
-                            item_data["buy_offer"]["offerId"] for item_data in verified_buys
-                        }
-            else:
-                fail_reason = buy_response.get("dmOffersFailReason", {}) or {}
-                if fail_reason:
-                    failed_code = fail_reason.get("code", "unknown")
-                    # Spec v2.0.0 .dmOffersFailReason has only `code`; per-offer outcome is
-                    # dmOffersStatus[offerId].started (docs.dmarket.com/v1/swagger.html,
-                    # fetched 2026-12-10). Legacy `offerId` in the fail reason is kept first.
-                    legacy_offer_id = fail_reason.get("offerId", "")
-                    if legacy_offer_id:
-                        failed_offer_ids = [legacy_offer_id]
-                    else:
-                        _statuses = buy_response.get("dmOffersStatus", {}) or {}
-                        failed_offer_ids = [
-                            oid for oid, info in _statuses.items()
-                            if isinstance(info, dict) and info.get("started") is False
-                        ]
-                        # The spec does not say whether TxFailed is atomic: if every offer of a
-                        # multi-offer request is started:false, the missing one is unknown —
-                        # blacklist nothing rather than every offer of the batch.
-                        if len(_statuses) > 1 and len(failed_offer_ids) == len(_statuses):
-                            failed_offer_ids = []
-                        if not failed_offer_ids and not _statuses and len(verified_buys) == 1:
-                            _only = verified_buys[0].get("buy_offer", {}).get("offerId", "")
-                            failed_offer_ids = [_only] if _only else []
-                    if not failed_offer_ids:
-                        failed_offer_ids = [""]
-                else:
-                    failed_code = ""
-                    failed_offer_ids = []
-                    if status == "TxFailed":
-                        logger.warning(f"Buy TxFailed: {buy_response}")
-                for failed_offer_id in failed_offer_ids:
-                    logger.warning(
-                        f"Buy failed: {failed_code} "
-                        f"for {failed_offer_id[:12]}..."
-                    )
-                    if failed_code == "OfferNotFound" and failed_offer_id and hasattr(self, "_failed_offer_ids"):
-                        self._failed_offer_ids[failed_offer_id] = clock.monotonic_ts()
-                        counts: dict[str, int] = self._failure_counts
-                        counts[failed_offer_id] = counts.get(failed_offer_id, 0) + 1
-                        if counts[failed_offer_id] >= 3:
-                            if hasattr(self, "_permanent_failures"):
-                                self._permanent_failures.add(failed_offer_id)
-                            self._failed_offer_ids.pop(failed_offer_id, None)
-                            logger.warning(
-                                f"[STALE] Permanently blacklisted offer "
-                                f"{failed_offer_id[:12]}... (3 failures)"
-                            )
-                        else:
-                            logger.info(
-                                f"[STALE] Blacklisted offer {failed_offer_id[:12]}... "
-                                f"(total blacklisted: {len(self._failed_offer_ids)})"
-                            )
-            logger.info(
-                f"Buy response: status={status} orderId={order_id!r} txId={tx_id!r} "
-                f"successful={len(successful_offer_ids)}/{len(verified_buys)} "
-                f"bought_items={len(bought_items)}"
-            )
-        return successful_offer_ids, bought_items
 
     async def _execute_instant_buys(
         self,
@@ -242,245 +132,6 @@ class _ExecutionMixin:
                 is_dry, item_data, successful_offer_ids, item_id, title,
                 base_price, new_dm_item_id, is_rare, game_id, available_balance, list_price
             )
-
-    async def _prepare_execution_batch(
-        self,
-        *,
-        instant_buys: list[dict[str, Any]],
-        current_balance: float,
-        game_id: str,
-        total_cash_usd: float | None = None,
-    ) -> tuple[list[dict[str, Any]], float]:
-        # v13.1: Calculate available balance (excludes frozen TP-held funds)
-        available_balance = current_balance
-        _cached_equity = None  # BUG-15 FIX: Cache equity to avoid redundant DB calls
-        # Total equity for drawdown checks: full cash (incl. BALANCE_RESERVE_USD) +
-        # open inventory. None -> legacy: pre_trade_check gets available_balance.
-        self._batch_equity_usd: float | None = None
-        _equity_cash = current_balance if total_cash_usd is None else total_cash_usd
-        if hasattr(self, "risk"):
-            try:
-                await price_db.run_in_thread(price_db.release_expired_funds)
-                equity_now = await price_db.run_in_thread(price_db.get_total_equity, _equity_cash)
-                if isinstance(equity_now, dict):
-                    _cached_equity = equity_now  # Cache for pre-buy cap check below
-                    self.risk._update_equity(equity_now["total"])
-                    available_balance = max(0.0, current_balance - equity_now["frozen"])
-                    if total_cash_usd is not None:
-                        self._batch_equity_usd = float(equity_now["total"])
-                    if equity_now["frozen"] > 0:
-                        logger.info(
-                            f"[FUNDS] ${available_balance:.2f} available / "
-                            f"${current_balance:.2f} total (${equity_now['frozen']:.2f} frozen in TP holds)"
-                        )
-            except Exception as e:
-                logger.warning(f"Risk equity update failed (using raw balance): {e}")
-
-        # v15.11: Pre-filter offers already blacklisted as stale (OfferNotFound).
-        # Prevents retrying offers that failed in a previous cycle within the
-        # same execution batch — avoids wasted API calls and 30s retry loops.
-        _STALE_TTL = 300.0  # 5 minutes
-        _now = clock.monotonic_ts()
-        failed_map: dict[str, float] = self._failed_offer_ids
-        perm_failures: set[str] = self._permanent_failures
-        # Prune expired entries
-        if failed_map:
-            expired = [k for k, ts in failed_map.items() if _now - ts > _STALE_TTL]
-            for k in expired:
-                del failed_map[k]
-        failed_ids = failed_map.keys()
-        all_blocked = failed_ids | perm_failures
-        if all_blocked:
-            _before = len(instant_buys)
-            instant_buys = [
-                d for d in instant_buys
-                if d.get("item_id") not in all_blocked
-            ]
-            skipped = _before - len(instant_buys)
-            if skipped:
-                logger.info(f"[STALE] Pre-filtered {skipped} blacklisted offers before buy")
-
-        logger.info(
-            f"Executing INSTANT BUY for {len(instant_buys)} items (Strategy A)..."
-        )
-
-        # v12.9: Parallel slippage protection.
-        # Re-verify listing prices haven't increased >5% since scan.
-        # Uses asyncio.gather for all items instead of sequential loop.
-        _MAX_SLIPPAGE_PCT = 5.0
-
-        async def _check_slippage(item_data: dict[str, Any]) -> dict[str, Any] | None:
-            try:
-                title = item_data["title"]
-                expected_price = item_data["base_price"]
-                resp = await self.client.get_market_items_v2(
-                    game_id, limit=5, title=title
-                )
-                # Spec v2.0.0 marketplacev2GetMarketplaceOffersResponse: {items, total, cursor}
-                # (docs.dmarket.com/v1/swagger.html, fetched 2026-12-10). "objects" was the
-                # pre-v2 key and is never sent by /marketplace-api/v2/offers.
-                current_listings = resp.get("items") or resp.get("objects") or []
-                if not current_listings:
-                    # Listing disappeared — item was already sold or removed.
-                    # Don't proceed with a stale price.
-                    logger.warning(
-                        f"[SLIPPAGE] {title}: listing no longer available. Skipping."
-                    )
-                    return None
-                matching = [
-                    lst for lst in current_listings
-                    if (lst.get("offerId", "") or lst.get("itemId", "")) == item_data["item_id"]
-                ]
-                if matching:
-                    cheapest_cents = min(
-                        int(lst.get("priceCents", 0) or lst.get("price", {}).get("USD", 0))
-                        for lst in matching
-                    )
-                else:
-                    logger.warning(
-                        f"[SLIPPAGE] {title}: exact offer not found. Skipping."
-                    )
-                    return None
-                current_price = cents_to_usd(cheapest_cents)
-                if current_price <= 0:
-                    logger.warning(f"[SLIPPAGE] {title}: price is 0. Skipping.")
-                    return None
-                slippage_pct = (
-                    ((current_price - expected_price) / expected_price) * 100
-                    if expected_price > 0 else 0
-                )
-                if slippage_pct > _MAX_SLIPPAGE_PCT:
-                    logger.warning(
-                        f"[SLIPPAGE] {title}: expected ${expected_price:.2f}, "
-                        f"now ${current_price:.2f} (+{slippage_pct:.1f}% > {_MAX_SLIPPAGE_PCT}%). Skipping."
-                    )
-                    return None
-
-                return item_data
-            except Exception as e:
-                logger.warning(f"Slippage check failed for {item_data.get('title', '?')}: {e}")
-                return None  # fail-closed: block buy when verification fails
-
-        results = await asyncio.gather(
-            *[_check_slippage(d) for d in instant_buys], return_exceptions=True
-        )
-        verified_buys: list[dict[str, Any]] = [
-            r for r in results
-            if r is not None and isinstance(r, dict)
-        ]
-
-        if not verified_buys:
-            logger.info("[SLIPPAGE] All buys filtered by slippage protection.")
-            return [], available_balance
-
-        # v14.9: Pre-trade risk check (PROD path, runs before purchase)
-        is_dry = Config.DRY_RUN
-        _existing_held_all = await price_db.run_in_thread(price_db.get_virtual_inventory, "idle")
-        if not is_dry:
-            pre_checked = []
-            for item_data in verified_buys:
-                if hasattr(self, "risk"):
-                    _has_equity = self._batch_equity_usd is not None
-                    risk_check = self.risk.pre_trade_check(
-                        proposed_size_usd=item_data["base_price"],
-                        current_equity_usd=(
-                            self._batch_equity_usd if self._batch_equity_usd is not None
-                            else available_balance
-                        ),
-                        game_id=game_id,
-                        item_title=item_data["title"],
-                        available_cash_usd=available_balance if _has_equity else None,
-                    )
-                    if not risk_check.allowed:
-                        logger.warning(
-                            f"[RISK] BLOCKED {item_data['title']} @ ${item_data['base_price']:.2f}: "
-                            f"{risk_check.reason}"
-                        )
-                        with contextlib.suppress(Exception):
-                            await price_db.run_in_thread(
-                                price_db.record_risk_event,
-                                "pre_trade_block", "warning",
-                                f"{item_data['title']} @ ${item_data['base_price']:.2f}: {risk_check.reason}",
-                            )
-                        continue
-                pre_checked.append(item_data)
-            verified_buys = pre_checked
-            if not verified_buys:
-                logger.info("[RISK] All buys blocked by pre-trade check.")
-                return [], available_balance
-
-        # FIX: Inventory cap checks BEFORE buy API call with cumulative tracking
-        # Query equity ONCE, then track cumulative spend to prevent TOCTOU
-        _pre_buy_filtered = []
-        # BUG-15 FIX: Use cached equity from risk update above (avoid redundant DB call)
-        if isinstance(_cached_equity, dict):
-            _total_equity = _cached_equity
-        else:
-            _total_equity = await price_db.run_in_thread(price_db.get_total_equity, 0.0)
-            if not isinstance(_total_equity, dict):
-                _total_equity = {"count": 0, "assets": 0.0}
-        _cumulative_count = _total_equity["count"]
-        _cumulative_value = _total_equity["assets"]
-        # FIX: Fetch existing inventory ONCE before loop (eliminates N+1 DB query)
-        _existing_held_all = await price_db.run_in_thread(price_db.get_virtual_inventory, "idle")
-        for item_data in verified_buys:
-            if _cumulative_count >= Config.MAX_TOTAL_INVENTORY_ITEMS:
-                logger.warning(
-                    f"[INV-CAP] Already holding {_cumulative_count}/{Config.MAX_TOTAL_INVENTORY_ITEMS} items. "
-                    f"Skipping {item_data['title']}."
-                )
-                continue
-            if _cumulative_value + item_data["base_price"] > Config.MAX_TOTAL_INVENTORY_VALUE:
-                logger.warning(
-                    f"[INV-CAP] Inventory value ${_cumulative_value:.2f} + "
-                    f"${item_data['base_price']:.2f} > ${Config.MAX_TOTAL_INVENTORY_VALUE:.2f} cap. "
-                    f"Skipping {item_data['title']}."
-                )
-                continue
-            # Saturation check: limit same-item holdings
-            _held_count = len([x for x in _pre_buy_filtered if x["title"] == item_data["title"]])
-            # Also count existing holdings from DB (uses pre-fetched inventory)
-            _existing_count = len([x for x in _existing_held_all if x["hash_name"] == item_data["title"]])
-            if _held_count + _existing_count >= Config.MAX_SAME_ITEM_HOLDINGS:
-                logger.warning(
-                    f"[SATURATION] Already holding {_existing_count}x {item_data['title']} "
-                    f"(cap: {Config.MAX_SAME_ITEM_HOLDINGS}). Skipping."
-                )
-                continue
-            _cumulative_count += 1
-            _cumulative_value += item_data["base_price"]
-            _pre_buy_filtered.append(item_data)
-        verified_buys = _pre_buy_filtered
-        if not verified_buys:
-            logger.info("[INV-CAP] All buys filtered by inventory cap.")
-            return [], available_balance
-        
-        return verified_buys, available_balance
-    async def _check_post_buy_advisory(self, title: str, base_price: float, existing_held_all: list) -> None:
-        try:
-            total_equity = await price_db.run_in_thread(price_db.get_total_equity, 0.0)
-            if isinstance(total_equity, dict):
-                current_held_value = total_equity.get("assets", 0.0)
-                current_held_count = total_equity.get("count", 0)
-                if current_held_count >= Config.MAX_TOTAL_INVENTORY_ITEMS:
-                    logger.warning(
-                        f"[INV-CAP] Post-buy: holding {current_held_count}/{Config.MAX_TOTAL_INVENTORY_ITEMS} items. "
-                        f"Item {title} already bought — recording anyway."
-                    )
-                if current_held_value + base_price > Config.MAX_TOTAL_INVENTORY_VALUE:
-                    logger.warning(
-                        f"[INV-CAP] Post-buy: inventory value ${current_held_value:.2f} + ${base_price:.2f} > "
-                        f"${Config.MAX_TOTAL_INVENTORY_VALUE:.2f} cap. Item {title} already bought — recording anyway."
-                    )
-        except Exception as e:
-            logger.debug(f"[EXEC] Post-buy advisory check failed: {e}")
-
-        # Reuse pre-fetched inventory (already loaded at line 182)
-        held_count = len([x for x in existing_held_all if x["hash_name"] == title])
-        if held_count >= Config.MAX_SAME_ITEM_HOLDINGS:
-            logger.warning(
-                f"[SATURATION] Post-buy: already holding {held_count}x {title}. Already bought — recording anyway."
-            )
     
     async def _simulate_dry_run_execution(
         self,
@@ -544,7 +195,7 @@ class _ExecutionMixin:
                         f"wl_ratio={self._dynamic_risk.win_loss_ratio:.2f}"
                     )
             except Exception as e:
-                logger.debug(f"[KELLY-WARMUP] Failed to load history: {e}")
+                logger.warning(f"[KELLY-WARMUP] Failed to load history: {e}")
                 
         drawdown_pct = 0.0
         if hasattr(self, 'risk'):
@@ -553,9 +204,12 @@ class _ExecutionMixin:
             if peak > 0:
                 drawdown_pct = max(0.0, (peak - equity) / peak)
                 
+        # Kelly is a share of the account. Applied to the item price it rejected every buy as
+        # soon as the history turned profitable (10.00 * 0.23 < 10.00) and allowed losing ones.
+        batch_equity = getattr(self, "_batch_equity_usd", None)
         trade_size_result = self._dynamic_risk.evaluate_trade_size(
             direction="BUY",
-            original_amount=float(base_price),
+            original_amount=float(batch_equity if batch_equity is not None else available_balance),
             current_regime=0,
             hawkes_intensity=0.0,
             current_drawdown=drawdown_pct,
@@ -624,12 +278,6 @@ class _ExecutionMixin:
                 item_title=title,
             )
             
-        try:
-            from src.db.profit_tracker import db as profit_db
-            await asyncio.to_thread(profit_db.record_buy, title, float(base_price), offer_id=item_id)
-        except Exception as e:
-            logger.debug(f"profit_tracker.record_buy failed: {e}")
-            
         task = asyncio.create_task(
             _get_notifier().buy(
                 title=title,
@@ -658,15 +306,19 @@ class _ExecutionMixin:
     ) -> float:
         if is_dry or item_data["buy_offer"].get("offerId") in successful_offer_ids:
             await price_db.run_in_thread(price_db.record_placed_target, item_id, title, base_price)
-            if not is_dry and not new_dm_item_id:
+            if not is_dry:
                 await price_db.run_in_thread(price_db.add_virtual_item, title, base_price, Config.TRADE_LOCK_HOURS, is_rare)
+            # The money is already spent: always count it. The limit itself is checked before
+            # the buy, in _prepare_execution_batch.
+            self.liquidity.record_spend(base_price)
+
+            # Both modes: without the buy, PROD sales had "no matching buy" and no trade history
             try:
-                if not await self.liquidity.can_spend_and_record(base_price, game_id, available_balance):
-                    logger.warning(f"[LIQUIDITY] Spend rejected at execution for {title} ${base_price:.2f}")
-                    return available_balance
-            except (TypeError, AttributeError):
-                self.liquidity.record_spend(base_price)
-                
+                from src.db.profit_tracker import db as profit_db
+                await asyncio.to_thread(profit_db.record_buy, title, float(base_price), offer_id=item_id)
+            except Exception as e:
+                logger.warning(f"profit_tracker.record_buy failed: {e}")
+
             if not is_dry and hasattr(self, "risk"):
                 self.risk.record_trade_outcome(
                     pnl_usd=-base_price,

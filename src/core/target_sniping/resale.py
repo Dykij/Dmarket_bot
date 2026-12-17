@@ -32,10 +32,12 @@ from src.config import Config
 from src.core.target_sniping.position_guard import _PositionGuardMixin
 from src.core.target_sniping.resale_constants import (
     REPRICE_DROP_PCT,
+    REPRICE_MIN_NET_MARGIN_PCT,
 )
 from src.core.target_sniping.resale_dry import _ResaleDryMixin
-from src.core.target_sniping.resale_prod import _ResaleProdMixin
+from src.core.target_sniping.resale_prod import _min_list_price, _ResaleProdMixin
 from src.db.price_history import price_db
+from src.utils.fee_utils import get_total_fee_rate
 
 logger = logging.getLogger("SnipingBot")
 
@@ -139,6 +141,18 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
             except Exception as e:
                 logger.warning(f"[POSITION-GUARD] Stop/take check failed: {e}", exc_info=True)
 
+        # The guards above may have just sold some of these rows: list only what is still idle,
+        # otherwise a sold item is listed and "sold" again and its real profit is overwritten.
+        still_idle = {
+            it["id"]
+            for it in await price_db.run_in_thread(
+                price_db.get_virtual_inventory, status="idle", only_unlocked=True
+            )
+        }
+        unlocked_non_exclusive = [it for it in unlocked_non_exclusive if it["id"] in still_idle]
+        if not unlocked_non_exclusive:
+            return
+
         if is_dry:
             await self._dry_list_unlocked(unlocked_non_exclusive, game_id)
         else:
@@ -190,9 +204,14 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
                     continue
                 # 2026-12-14: Smart Reprice removed — its input `_prev_agg_prices` was never
                 # written, so the branch never ran (research/dmarket-backtest-plan-2026-12-14.md, Q2).
-                # Drop the price, but never below buy_price * 1.01 (avoid loss)
+                # Drop the price, but the sale must still net buy_price + 1% AFTER the sell fee
+                # (2026-12-16: the old floor buy_price * 1.01 ignored the fee).
                 new_price = round(old_price * (1 - REPRICE_DROP_PCT / 100.0), 2)
-                floor = round(float(it["buy_price"] or 0) * 1.01, 2)
+                floor = _min_list_price(
+                    float(it["buy_price"] or 0),
+                    REPRICE_MIN_NET_MARGIN_PCT,
+                    get_total_fee_rate(it["hash_name"], new_price),
+                )
                 if new_price < floor:
                     logger.debug(
                         f"[REPRICE] {it['hash_name']} at floor (${floor:.2f}), skipping"

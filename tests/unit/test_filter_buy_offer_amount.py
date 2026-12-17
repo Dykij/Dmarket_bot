@@ -84,7 +84,6 @@ async def test_evaluate_candidate_buy_offer_amount_in_cents(price_cents: str, ex
             item=item,
             game_id="a8db",
             agg_prices=agg_prices,
-            bulk_fees={},
             current_balance=1000.0,
             current_margin=0.05,
         )

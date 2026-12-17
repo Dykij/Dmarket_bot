@@ -15,6 +15,7 @@ import contextlib
 import logging
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -28,6 +29,7 @@ class _HistoryMixin:
     history_conn: Any
 
     @with_db_retry(operation_name="record_prices_batch")
+    @with_db_lock
     def record_prices_batch(self, prices: list[tuple[str, float, str]]) -> int:
         """Batch-insert price observations into ``price_history``.
 
@@ -248,6 +250,7 @@ class _HistoryMixin:
     # v14.1 Trade History (CVD / VPIN / VWAP accumulation)
     # ------------------------------------------------------------------
     @with_db_retry(operation_name="save_trades_batch")
+    @with_db_lock
     def save_trades_batch(
         self, hash_name: str, trades: list[dict[str, Any]],
     ) -> int:
@@ -308,28 +311,40 @@ class _HistoryMixin:
         ]
 
     @with_db_retry(operation_name="cleanup_old_trades")  # P1-5: retry on transient lock
-    def cleanup_old_trades(self, days: int = 90) -> int:
-        """Prune trade_history records older than N days. Returns count deleted."""
+    @with_db_lock
+    def cleanup_old_trades(self, days: int = 90, max_rows: int = -1) -> int:
+        """Prune trade_history records older than N days, at most ``max_rows`` (-1 = all).
+
+        Returns count deleted.
+        """
         cutoff = clock.now_ts() - (days * 86400)
         with self.history_conn:  # P1-5: use context manager for auto-rollback
             cursor = self.history_conn.execute(
-                "DELETE FROM trade_history WHERE recorded_at < ?", (cutoff,)
+                "DELETE FROM trade_history WHERE id IN "
+                "(SELECT id FROM trade_history WHERE recorded_at < ? LIMIT ?)",
+                (cutoff, max_rows),
             )
             return cursor.rowcount
 
     @with_db_retry(operation_name="cleanup_old_prices")  # P1-5: retry on transient lock
-    def cleanup_old_prices(self, days: int = 30) -> int:
-        """Prune price_history records older than N days. Returns count deleted.
-        
+    @with_db_lock
+    def cleanup_old_prices(self, days: int = 30, max_rows: int = -1) -> int:
+        """Prune price_history records older than N days, at most ``max_rows`` (-1 = all).
+
+        Returns count deleted. ``_db_lock`` is held for the whole call, so a running bot must
+        pass ``max_rows`` and repeat: deleting 1.85M rows at once held the lock for 34 s.
+
         For 24/7 operation: prevents unbounded table growth.
         ~30s cycles × multiple oracles = ~50k rows/day → 30 days = ~1.5M rows.
         """
         cutoff = clock.now_ts() - (days * 86400)
         with self.history_conn:  # P1-5: use context manager for auto-rollback
             cursor = self.history_conn.execute(
-                "DELETE FROM price_history WHERE recorded_at < ?", (cutoff,)
+                "DELETE FROM price_history WHERE id IN "
+                "(SELECT id FROM price_history WHERE recorded_at < ? LIMIT ?)",
+                (cutoff, max_rows),
             )
             deleted = cursor.rowcount
-        if deleted > 0:
+        if deleted > 0 and max_rows < 0:
             logger.info(f"[DB] Cleaned up {deleted} old price_history records (>{days}d)")
         return deleted

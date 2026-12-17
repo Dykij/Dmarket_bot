@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -26,6 +27,7 @@ class _TargetsMixin:
     state_conn: Any  # sqlite3.Connection
 
     @with_db_retry(operation_name="record_placed_target")
+    @with_db_lock
     def record_placed_target(self, item_id: str, hash_name: str, price: float) -> None:
         with self.state_conn:
             self.state_conn.execute(
@@ -34,6 +36,7 @@ class _TargetsMixin:
                 (item_id, hash_name, price, clock.now_ts()),
             )
 
+    @with_db_lock
     def has_target_been_placed(
         self, item_id: str, max_age_seconds: int = 2592000
     ) -> bool:

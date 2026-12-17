@@ -6,26 +6,30 @@ Mixed into SnipingLoop via _ResaleMixin (see resale.py).
 
 from __future__ import annotations
 
-from src.core.target_sniping.resale_pricing import calculate_list_price
-
 import asyncio
-import json
 import logging
 import time
 from typing import Any
+
+from src.core.target_sniping.resale_pricing import calculate_list_price
 
 try:
     import msgspec
 except ImportError:
     msgspec = None  # type: ignore[assignment]
 
-import aiohttp
-from tenacity import RetryError
 
-from src.api.dmarket_api_client.backoff import CircuitOpenError
 from src.config import Config  # noqa: F401
+from src.core.target_sniping.resale_results import (  # noqa: F401
+    _is_unknown_outcome,
+    _min_list_price,
+    _parse_batch_create_results,
+    _transient_failed_ids,
+)
 from src.db.price_history import price_db
+from src.utils import clock
 from src.utils.fee_utils import get_total_fee_rate
+
 # P1-1: Lazy import
 
 logger = logging.getLogger("SnipingBot")
@@ -34,118 +38,6 @@ def _get_notifier():
     """P1-1: Lazy import notifier to avoid core->telegram coupling at import time."""
     from src.telegram.notifier import notifier
     return notifier
-
-def _min_list_price(buy_price: float, margin_pct: float, fee_rate: float) -> float:
-    """Lowest list price that still nets ``margin_pct`` on ``buy_price`` AFTER the sell fee.
-
-    The fee is charged on the sale price, so the price must be divided by
-    (1 - fee), not multiplied by (1 + margin + fee):
-        net = price * (1 - fee) >= buy_price * (1 + margin)
-    Same formula as resale_pipeline.py (min_sell_for_profit).
-    A fee outside [0, 1) is invalid: return +inf so the caller skips the item.
-    """
-    if not (0.0 <= fee_rate < 1.0):
-        return float("inf")
-    return buy_price * (1.0 + margin_pct / 100.0) / (1.0 - fee_rate)
-
-
-def _parse_batch_create_results(resp: dict) -> tuple[dict[str, str], dict[str, str]]:
-    """Parse DMarket v2 offers:batchCreate response by assetId.
-
-    Returns:
-        (success_map, failed_map)
-        success_map: {assetId: offerId}
-        failed_map: {assetId: error_message}
-    """
-    success_map: dict[str, str] = {}
-    failed_map: dict[str, str] = {}
-    if not isinstance(resp, dict):
-        return success_map, failed_map
-
-    # 1. Parse failed[] reasons first (mandatory handling per П.7)
-    failed_items = resp.get("failed")
-    if isinstance(failed_items, list):
-        for fail in failed_items:
-            if isinstance(fail, dict):
-                raw_aid = fail.get("assetId") or fail.get("asset_id")
-                if raw_aid is not None and str(raw_aid).strip():
-                    aid = str(raw_aid).strip()
-                    err = fail.get("message") or fail.get("code") or fail.get("reasonCode") or "listing failed"
-                    failed_map[aid] = str(err)
-
-    # 2. Parse successful offers[] by assetId
-    raw_offers = resp.get("offers") or resp.get("Items") or resp.get("items")
-    if isinstance(raw_offers, list):
-        for item in raw_offers:
-            if isinstance(item, dict):
-                raw_aid = item.get("assetId") or item.get("asset_id")
-                raw_oid = item.get("id") or item.get("offerId") or item.get("OfferID")
-                if raw_aid is not None and raw_oid is not None:
-                    aid = str(raw_aid).strip()
-                    oid = str(raw_oid).strip()
-                    if aid and oid and aid not in failed_map:
-                        success_map[aid] = oid
-
-    return success_map, failed_map
-
-
-# Specification: DMarket v2.0.0 batchCreate response {offers: [...], failed: [...]}
-# reasonCode: "UNAVAILABLE — временный сбой, единственный, который стоит повторить
-# как есть (code = Internal); любое другое значение снова даст отказ, пока что-то не изменится."
-_TRANSIENT_FAIL_CODES: frozenset[str] = frozenset({"internal", "unavailable"})
-
-
-def _transient_failed_ids(resp: dict) -> set[str]:
-    """Return assetIds from failed[] with transient/retryable codes (Internal / UNAVAILABLE)."""
-    if not isinstance(resp, dict):
-        return set()
-    failed = resp.get("failed")
-    if not isinstance(failed, list):
-        return set()
-    transient_ids: set[str] = set()
-    for item in failed:
-        if isinstance(item, dict):
-            raw_aid = item.get("assetId") or item.get("asset_id")
-            if raw_aid is not None and str(raw_aid).strip():
-                code = str(item.get("code") or "").strip().lower()
-                reason = str(item.get("reasonCode") or "").strip().lower()
-                if code in _TRANSIENT_FAIL_CODES or reason in _TRANSIENT_FAIL_CODES:
-                    transient_ids.add(str(raw_aid).strip())
-    return transient_ids
-
-
-def _is_unknown_outcome(exc: BaseException) -> bool:
-    """True if the mutating request failed transiently or left the outcome unknown.
-
-    (Timeout, connection error, response payload aborted / ClientPayloadError,
-    unparseable response / json.JSONDecodeError or msgspec.DecodeError, 5xx, 429 rate limit,
-    2xx non-200 status, tenacity retry exhausted; CircuitOpenError: request
-    not sent, items remain idle for next cycle retry).
-    - aiohttp.ClientPayloadError / json.JSONDecodeError / msgspec.DecodeError: тело ответа
-      оборвано или не разобрано после обработки запроса сервером (msgspec.DecodeError —
-      боевой декодер core.py:23-46).
-    - 200 <= status < 300 (2xx != 200): запрос обработан сервером, но клиент
-      трактует не-200 статус как ошибку.
-    HTTP 4xx (except 429) or other errors mean definite rejection or invalid input.
-    """
-    if isinstance(
-        exc,
-        (
-            asyncio.TimeoutError,
-            TimeoutError,
-            aiohttp.ClientConnectionError,
-            aiohttp.ClientPayloadError,
-            json.JSONDecodeError,
-            RetryError,
-            CircuitOpenError,
-        ),
-    ):
-        return True
-    if msgspec is not None and isinstance(exc, msgspec.DecodeError):
-        return True
-    if isinstance(exc, aiohttp.ClientResponseError):
-        return exc.status >= 500 or exc.status == 429 or (200 <= exc.status < 300)
-    return False
 
 
 class _ResaleProdMixin:
@@ -207,7 +99,7 @@ class _ResaleProdMixin:
                 # Infer buy price from item's history (best effort):
                 # DMarket inventory items don't include buy price. Use the
                 # avg price from the most recent buy cycle as a proxy, or
-                # fall back to 0.0 (PnL will be wrong but listing still works).
+                # fall back to 0.0: such an item was not bought by the bot and is never listed.
                 inferred_price = 0.0
                 avg_row = await price_db.run_in_thread(
                     price_db.execute_and_fetchone,
@@ -217,6 +109,10 @@ class _ResaleProdMixin:
                 )
                 if avg_row and avg_row["p"]:
                     inferred_price = float(avg_row["p"])
+                else:
+                    logger.warning(
+                        f"[SYNC] {title} ({dm_item_id}): buy price unknown, the bot will not sell it"
+                    )
                 # v15.10: Single INSERT with dm_item_id to avoid phantom rows on crash
                 await price_db.run_in_thread(
                     price_db.execute_and_get_lastrowid,
@@ -307,12 +203,12 @@ class _ResaleProdMixin:
             if sell_price > 0 and fee_usd is not None and 0 <= fee_usd < sell_price:
                 fee = round(float(fee_usd), 4)
             else:
-                fee = round(sell_price * get_total_fee_rate(), 4)
+                fee = round(sell_price * get_total_fee_rate(it["hash_name"], sell_price), 4)
             # Fall back to our last known listed price if closed records
             # are paginated away.
             if sell_price <= 0:
                 sell_price = float(it["sell_price"] or 0)
-                fee = round(sell_price * get_total_fee_rate(), 4)
+                fee = round(sell_price * get_total_fee_rate(it["hash_name"], sell_price), 4)
             if sell_price <= 0:
                 continue
             await price_db.run_in_thread(price_db.record_virtual_sale, int(it["id"]), sell_price, fee)  # P2-17: async
@@ -367,7 +263,9 @@ class _ResaleProdMixin:
             # v18.2: Record sell in persistent trade history
             try:
                 from src.db.profit_tracker import db as profit_db
-                result = profit_db.record_sell(it["hash_name"], float(sell_price))
+                result = profit_db.record_sell(
+                    it["hash_name"], float(sell_price), fee_rate=fee / sell_price
+                )
                 if "error" not in result:
                     logger.info(
                         f"[TRADE-HISTORY] {it['hash_name']}: "
@@ -404,6 +302,7 @@ class _ResaleProdMixin:
         from src.core.target_sniping.resale_constants import (
             LIST_BATCH_SIZE,
             LIST_MIN_MARGIN_PCT,
+            LIST_RETRY_SECONDS,
             SELL_MAX_OPEN_LISTINGS,
         )
 
@@ -426,6 +325,9 @@ class _ResaleProdMixin:
             except (IndexError, KeyError):
                 return default
 
+        # row id -> when its refusal was first seen (in memory: a restart restarts the pause)
+        refused_at: dict[int, float] = getattr(self, "_list_refused_at", {})
+        self._list_refused_at = refused_at
         listable: list[Any] = []
         for it in items:
             dm_id = _row_get(it, "dm_item_id", "")
@@ -436,7 +338,12 @@ class _ResaleProdMixin:
                 continue
             err = _row_get(it, "list_error", None)
             if err:
-                continue  # recently failed; let it cool down before retry
+                # Retry after a pause: nothing clears list_error, so skipping every row that
+                # has one kept the item unsold forever after a single refusal.
+                row_id = int(it["id"])
+                if clock.now_ts() - refused_at.setdefault(row_id, clock.now_ts()) < LIST_RETRY_SECONDS:
+                    continue
+                del refused_at[row_id]  # a new refusal starts a new pause
             listable.append(it)
 
         if not listable:
@@ -459,11 +366,16 @@ class _ResaleProdMixin:
             if cs_price <= buy_price:
                 # Oracle says price <= what we paid; skip (no point listing)
                 continue
-            target_sell = _min_list_price(buy_price, LIST_MIN_MARGIN_PCT, get_total_fee_rate())
+            target_sell = _min_list_price(
+                buy_price, LIST_MIN_MARGIN_PCT, get_total_fee_rate(title, cs_price)
+            )
             if cs_price < target_sell:
                 # Not enough margin after fees
                 continue
             list_price = await calculate_list_price(title, buy_price, cs_price, target_sell, dom_cache=getattr(self, '_dom_cache', None))
+            list_fee = get_total_fee_rate(title, list_price)
+            if list_price + 0.01 < _min_list_price(buy_price, LIST_MIN_MARGIN_PCT, list_fee):
+                continue  # the list price left the price range of the reduced fee
             payloads.append((int(it["id"]), it["dm_item_id"], title, list_price, buy_price))
 
         if not payloads:
@@ -532,12 +444,7 @@ class _ResaleProdMixin:
                     )
                     # v15.10 FIX: Store task reference to prevent GC before completion
                     _task = asyncio.create_task(
-                        _get_notifier().buy(  # reuse buy() helper; it just announces
-                            title=f"LISTED: {title}",
-                            price_usd=bp,
-                            expected_sell_usd=lp,
-                            strategy="resale",
-                        )
+                        _get_notifier().listed(title=title, buy_price_usd=bp, list_price_usd=lp)
                     )
                     self._background_tasks = getattr(self, '_background_tasks', set())
                     self._background_tasks.add(_task)

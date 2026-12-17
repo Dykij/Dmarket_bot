@@ -87,7 +87,7 @@ async def prepare_sell_item(
         )
         return text, kb
 
-    fee_rate = get_total_fee_rate()
+    fee_rate = get_total_fee_rate(hash_name, bid)
     net_proceeds = bid * (1.0 - fee_rate)
     pnl = net_proceeds - buy_price
     dry_note = "\n🧪 `DRY_RUN: simulated`" if Config.DRY_RUN else ""

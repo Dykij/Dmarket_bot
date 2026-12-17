@@ -105,14 +105,10 @@ def _calculate_base_score(
     ask_count: int,
     bid_count: int,
     title: str,
-    low_fee_titles: set | None
 ) -> float | None:
-    # Estimated cost to buy + sell + cash out. Low-fee items get a lower
-    # effective cost and therefore a higher score.
-    from src.utils.fee_utils import get_total_fee_rate
-    fee_estimate = get_total_fee_rate()
-    if Config.COMMISSION_OPTIMIZER_ENABLED and low_fee_titles is not None and title in low_fee_titles:
-        fee_estimate *= 0.70  # ~30% cheaper fee stack (e.g. 2% vs 4.5%)
+    # Cost to sell + cash out. Reduced-fee items cost less and therefore score higher.
+    from src.utils.fee_utils import get_total_fee_rate, sale_time_after_lock
+    fee_estimate = get_total_fee_rate(title, best_bid, sale_time_after_lock())
 
     net_margin = (best_bid * (1.0 - fee_estimate) - best_ask) / best_ask
     if net_margin <= 0:
@@ -209,7 +205,6 @@ def rank_candidates_by_spread(
     items: list[dict[str, Any]],
     agg_prices: dict[str, dict[str, Any]],
     max_price_usd: float | None = None,
-    low_fee_titles: set | None = None,
     price_histories: dict[str, list[float]] | None = None,
 ) -> list[tuple[str, float]]:
     """
@@ -219,8 +214,8 @@ def rank_candidates_by_spread(
     This prioritizes items with both good spread AND reasonable volume,
     avoiding low-liquidity items that are hard to sell.
 
-    v14.6: Commission optimizer — items with 2% fee get +15% score boost
-    (higher effective profit margin due to lower fees).
+    The margin uses the real sell fee of each title (fee_utils), so reduced-fee
+    items rank higher.
 
     v15.8: Trend boost — items in uptrend get +10% score boost (LIS).
            Regime-adjusted spread threshold (Markov detector).
@@ -231,8 +226,6 @@ def rank_candidates_by_spread(
     max_price_usd: optional cap to exclude items too expensive for our
     balance (avoids wasting oracle quota on $1000 Karambits when balance
     is $43.91).
-
-    low_fee_titles: optional set of titles known to have 2% commission.
 
     price_histories: optional dict {title: [prices...]} for trend analysis.
     """
@@ -274,7 +267,7 @@ def rank_candidates_by_spread(
         if spread_pct < float(effective_min_spread) / 100.0 * regime_mult:
             continue
 
-        score = _calculate_base_score(best_bid, best_ask, ask_count, bid_count, title, low_fee_titles)
+        score = _calculate_base_score(best_bid, best_ask, ask_count, bid_count, title)
         if score is None:
             continue
 

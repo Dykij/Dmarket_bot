@@ -41,7 +41,6 @@ def _make_virtual_item(
 def _make_pipeline() -> tuple[ResalePipeline, MagicMock]:
     """Create a ResalePipeline with mocked dependencies (oracle removed)."""
     api = AsyncMock()
-    api.get_item_fee = AsyncMock(return_value=0.05)
 
     with patch("src.core.resale_pipeline.price_db") as mock_db:
         risk = MagicMock()
@@ -135,7 +134,7 @@ class TestSellInventoryItems:
         })
         with (
             patch.object(_rp_mod.price_db, "get_virtual_inventory", return_value=virtual_items),
-            patch.object(_rp_mod.price_db, "update_virtual_status") as mock_update,
+            patch.object(_rp_mod.price_db, "mark_listed") as mock_listed,
             patch.dict("os.environ", {"DRY_RUN": "true"}),
         ):
             orig_fee, orig_spread = _rp_mod.Config.FEE_RATE, _rp_mod.Config.MIN_SPREAD_PCT
@@ -146,7 +145,9 @@ class TestSellInventoryItems:
                 _rp_mod.Config.FEE_RATE, _rp_mod.Config.MIN_SPREAD_PCT = orig_fee, orig_spread
         assert len(result) == 1
         assert result[0]["status"] == "listed_sim"
-        mock_update.assert_called_once_with(1, "selling")
+        row_id, offer_id, price = mock_listed.call_args.args
+        assert (row_id, price) == (1, 15.0)
+        assert offer_id.startswith("sim-")
 
     @pytest.mark.asyncio
     async def test_low_margin_item_skipped(self):

@@ -283,8 +283,6 @@ class _ScannerMixin:
                 if not item_id or item_id in seen_ids:
                     continue
                 seen_ids.add(item_id)
-                # Attach the reduced fee so the filter can use it.
-                cand["_low_fee_rate"] = low_fee_map.get(title, 0.05)
                 cheapest.append(cand)
                 break
 
@@ -308,7 +306,10 @@ class _ScannerMixin:
         Only runs on items matching high-value patterns (knives, Doppler, etc.)
         to avoid wasting API calls on $0.10 consumer-grade skins.
         """
-        FLOAT_FILTER = "floatPart=FN-0,FN-1,FN-2,FN-3,MW-0,MW-1"
+        # Multi-value filters repeat the key with "[]" (spec v2.0.0, treeFilters)
+        FLOAT_FILTER = ",".join(
+            f"floatPart[]={part}" for part in ("FN-0", "FN-1", "FN-2", "FN-3", "MW-0", "MW-1")
+        )
         PHASE_FILTERS = {
             "ruby": "phase=ruby",
             "sapphire": "phase=sapphire",
@@ -364,7 +365,7 @@ class _ScannerMixin:
                         )
                         calls_made += 1
                         for obj in resp.get("objects", resp.get("items", [])):
-                            if obj.get("itemId"):
+                            if obj.get("offerId") or obj.get("itemId"):
                                 candidates.append(obj)
                     except Exception as e:
                         logger.debug(

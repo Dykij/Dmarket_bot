@@ -8,6 +8,7 @@ Mixin with the offer-lifecycle endpoints. Mixed into `DMarketAPIClient`
 from __future__ import annotations
 
 from typing import Any
+
 from src.utils.units import usd_to_cents
 
 
@@ -25,7 +26,7 @@ class _OffersMixin:
     ) -> dict[str, Any]:
         """Fetches items the user currently has listed for sale.
 
-        Endpoint: GET /exchange/v1/user-offers (per Swagger v1.1.0)
+        Endpoint: GET /marketplace-api/v2/user/offers (spec v2.0.0)
         """
         params = {"gameId": game_id, "limit": limit}
         if cursor:

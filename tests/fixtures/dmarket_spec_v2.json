@@ -1,0 +1,2846 @@
+{
+ "source": "https://docs.dmarket.com/v1/swagger.html",
+ "version": "v2.0.0",
+ "fetched": "2026-12-11",
+ "note": "Endpoints used by the bot only; descriptions removed. Regenerate from the full spec, do not edit by hand.",
+ "paths": {
+  "/account/v1/balance": {
+   "get": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/representation.UserBalance"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v2/user/inventory": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "a8db",
+        "9a92",
+        "tf2",
+        "rust"
+       ]
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "treeFilters",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "orderBy",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "price",
+        "title",
+        "float",
+        "createdAt",
+        "updatedAt"
+       ]
+      }
+     },
+     {
+      "name": "orderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 500
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2GetUserInventoryResponse"
+        },
+        "example": {
+         "items": [
+          {
+           "attributes": {
+            "backgroundColor": "42413e",
+            "botId": "76561199000000001",
+            "categoryPath": "rifle/ak-47",
+            "classId": "3669724953",
+            "depositLocked": false,
+            "cs2": {
+             "category": "CATEGORY_NORMAL",
+             "collection": "the huntsman collection",
+             "family": "redline",
+             "exterior": "EXTERIOR_FIELD_TESTED",
+             "float": "0.2356003224849701",
+             "inspectInGameUri": "steam://run/730//+csgo_econ_action_preview%20S76561199000000001A40000000000D4649654965123456789",
+             "itemType": "rifle",
+             "phase": "",
+             "phaseTitle": "PHASE_TITLE_UNSPECIFIED",
+             "quality": "QUALITY_CLASSIFIED",
+             "rareInfo": "",
+             "paintIndex": 282,
+             "paintSeed": 412,
+             "stickers": [
+              {
+               "id": 812,
+               "name": "Sticker | Natus Vincere | Katowice 2019",
+               "image": "https://cdn.steamstatic.com/apps/730/icons/econ/stickers/kat2019/navi.png",
+               "slot": 0,
+               "wear": "0",
+               "scale": "1",
+               "rotation": "0",
+               "tintId": 0,
+               "collection": "katowice 2019",
+               "rarity": "high grade",
+               "colors": [
+                "COLOR_YELLOW",
+                "COLOR_BLACK"
+               ],
+               "team": "Natus Vincere",
+               "player": "",
+               "offsetX": 0,
+               "offsetY": 0,
+               "offsetZ": 0,
+               "pattern": 0
+              }
+             ],
+             "fadePercent": "0",
+             "rarePattern": "RARE_PATTERN_UNSPECIFIED",
+             "colors": [
+              "COLOR_RED",
+              "COLOR_BLACK"
+             ],
+             "floatPart": "FLOAT_PART_FT_2",
+             "charms": [],
+             "charmPattern": 0,
+             "defIndex": 7,
+             "customName": "",
+             "killEaterScoreType": 0,
+             "killEaterValue": 0,
+             "isProskin": false,
+             "proskin": {
+              "proPlayerOwned": false,
+              "hasHighlights": false,
+              "proPlayerNickname": ""
+             },
+             "inspectInGameTemplateUri": ""
+            },
+            "gameId": "a8db",
+            "gameType": "steam",
+            "imageUri": "https://steamcommunity-a.akamaihd.net/economy/image/i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVf",
+            "inGameAssetId": "8590574520:3669724953:40000000000:730",
+            "itemSlug": "ak-47-redline",
+            "name": "AK-47 | Redline",
+            "nameColor": "d2d2d2",
+            "owner": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+            "productId": "a8db:0e2f6f4f7b9c4d2a8e1f3a5c7e9b1d3f",
+            "provider": "CPU",
+            "slug": "ak-47-redline",
+            "steamAssetId": "40000000000",
+            "tradable": true,
+            "tradeLockDays": 0,
+            "tradeLockDuration": null,
+            "unlockDate": "2026-06-10T18:00:00Z",
+            "type": "rifle",
+            "viewAtSteamUri": "https://steamcommunity.com/profiles/76561199000000001/inventory/#730_2_40000000000",
+            "withdrawable": true,
+            "id": "3d9c9c6a-4f2e-4b83-a1c7-90ab12cd34ef",
+            "overstocked": false,
+            "status": "default",
+            "saleRestricted": false,
+            "withdrawalState8": false,
+            "settlementTime": "2026-06-10T18:00:00Z",
+            "sellUnavailable": false,
+            "depositor": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+            "withdrawOnlyEndTime": null,
+            "tradeProtectionRemoved": true,
+            "revertPendingUntil": null
+           },
+           "suggestedPrice": {
+            "currency": "USD",
+            "amount": "15.99"
+           },
+           "offerRecommendedPrice": {
+            "currency": "USD",
+            "amount": "15.49"
+           },
+           "createdAt": "2026-06-17T10:30:00Z",
+           "updatedAt": "2026-07-01T08:12:45Z",
+           "inMarket": true
+          }
+         ],
+         "total": "42",
+         "cursor": ""
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v2/user/offers": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "a8db",
+        "9a92",
+        "tf2",
+        "rust"
+       ]
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "treeFilters",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "orderBy",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "price",
+        "title",
+        "float",
+        "createdAt"
+       ]
+      }
+     },
+     {
+      "name": "orderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 500
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2GetUserOffersResponse"
+        },
+        "example": {
+         "items": [
+          {
+           "attributes": {
+            "backgroundColor": "42413e",
+            "botId": "76561199000000001",
+            "categoryPath": "rifle/ak-47",
+            "classId": "3669724953",
+            "depositLocked": false,
+            "cs2": {
+             "category": "CATEGORY_NORMAL",
+             "collection": "the huntsman collection",
+             "family": "redline",
+             "exterior": "EXTERIOR_FIELD_TESTED",
+             "float": "0.2356003224849701",
+             "inspectInGameUri": "steam://run/730//+csgo_econ_action_preview%20S76561199000000001A40000000000D4649654965123456789",
+             "itemType": "rifle",
+             "phase": "",
+             "phaseTitle": "PHASE_TITLE_UNSPECIFIED",
+             "quality": "QUALITY_CLASSIFIED",
+             "rareInfo": "",
+             "paintIndex": 282,
+             "paintSeed": 412,
+             "stickers": [
+              {
+               "id": 812,
+               "name": "Sticker | Natus Vincere | Katowice 2019",
+               "image": "https://cdn.steamstatic.com/apps/730/icons/econ/stickers/kat2019/navi.png",
+               "slot": 0,
+               "wear": "0",
+               "scale": "1",
+               "rotation": "0",
+               "tintId": 0,
+               "collection": "katowice 2019",
+               "rarity": "high grade",
+               "colors": [
+                "COLOR_YELLOW",
+                "COLOR_BLACK"
+               ],
+               "team": "Natus Vincere",
+               "player": "",
+               "offsetX": 0,
+               "offsetY": 0,
+               "offsetZ": 0,
+               "pattern": 0
+              }
+             ],
+             "fadePercent": "0",
+             "rarePattern": "RARE_PATTERN_UNSPECIFIED",
+             "colors": [
+              "COLOR_RED",
+              "COLOR_BLACK"
+             ],
+             "floatPart": "FLOAT_PART_FT_2",
+             "charms": [],
+             "charmPattern": 0,
+             "defIndex": 7,
+             "customName": "",
+             "killEaterScoreType": 0,
+             "killEaterValue": 0,
+             "isProskin": false,
+             "proskin": {
+              "proPlayerOwned": false,
+              "hasHighlights": false,
+              "proPlayerNickname": ""
+             },
+             "inspectInGameTemplateUri": ""
+            },
+            "gameId": "a8db",
+            "gameType": "steam",
+            "imageUri": "https://steamcommunity-a.akamaihd.net/economy/image/i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVf",
+            "inGameAssetId": "8590574520:3669724953:40000000000:730",
+            "itemSlug": "ak-47-redline",
+            "name": "AK-47 | Redline",
+            "nameColor": "d2d2d2",
+            "owner": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+            "productId": "a8db:0e2f6f4f7b9c4d2a8e1f3a5c7e9b1d3f",
+            "provider": "CPU",
+            "slug": "ak-47-redline",
+            "steamAssetId": "40000000000",
+            "tradable": true,
+            "tradeLockDays": 0,
+            "tradeLockDuration": null,
+            "unlockDate": "2026-06-10T18:00:00Z",
+            "type": "rifle",
+            "viewAtSteamUri": "https://steamcommunity.com/profiles/76561199000000001/inventory/#730_2_40000000000",
+            "withdrawable": true,
+            "id": "3d9c9c6a-4f2e-4b83-a1c7-90ab12cd34ef",
+            "overstocked": false,
+            "status": "default",
+            "saleRestricted": false,
+            "withdrawalState8": false,
+            "settlementTime": "2026-06-10T18:00:00Z",
+            "sellUnavailable": false,
+            "depositor": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+            "withdrawOnlyEndTime": null,
+            "tradeProtectionRemoved": true,
+            "revertPendingUntil": null
+           },
+           "priceCents": "1599",
+           "createdAt": "2026-06-17T10:30:00Z",
+           "locked": false,
+           "offerId": "c3d4e5f6-1234-4abc-9def-7890abcdef12",
+           "discountPercent": 0,
+           "offerType": "dmarket"
+          }
+         ],
+         "total": "7",
+         "cursor": ""
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v1/user-offers/closed": {
+   "get": {
+    "parameters": [
+     {
+      "name": "Limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uint64"
+      }
+     },
+     {
+      "name": "OrderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "desc",
+        "asc"
+       ],
+       "default": "desc"
+      }
+     },
+     {
+      "name": "OfferCreated.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "OfferCreated.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "OfferClosed.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "OfferClosed.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "Finalization.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Finalization.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "successful",
+         "reverted",
+         "trade_protected"
+        ]
+       }
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplaceGetUserClosedOffersResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v1/aggregated-prices": {
+   "post": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplaceListAggregatedPricesResponse"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/marketplaceListAggregatedPricesRequest"
+       },
+       "example": {
+        "filter": {
+         "game": "a8db",
+         "titles": [
+          "AK-47 | Redline (Field-Tested)"
+         ]
+        },
+        "limit": "100"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/marketplace-api/v2/offers:batchCreate": {
+   "post": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2BatchCreateOffersResponse"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/marketplacev2BatchCreateOffersRequest"
+       },
+       "examples": {
+        "dmarket": {
+         "value": {
+          "requests": [
+           {
+            "assetId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+            "priceCents": "1599"
+           }
+          ]
+         }
+        },
+        "p2p": {
+         "value": {
+          "requests": [
+           {
+            "assetId": "188530139:5900526449:41234567890:730",
+            "priceCents": "1599",
+            "offerType": "p2p"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/marketplace-api/v2/offers:batchUpdate": {
+   "post": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2BatchUpdateOffersResponse"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/marketplacev2BatchUpdateOffersRequest"
+       },
+       "example": {
+        "requests": [
+         {
+          "offerId": "c3d4e5f6-a7b8-9012-cdef-345678901234",
+          "priceCents": "1799"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/marketplace-api/v2/offers:batchDelete": {
+   "post": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2BatchDeleteOffersResponse"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/marketplacev2BatchDeleteOffersRequest"
+       },
+       "example": {
+        "requests": [
+         {
+          "offerId": "c3d4e5f6-a7b8-9012-cdef-345678901234"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/marketplace-api/v2/offers": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "a8db",
+        "9a92",
+        "tf2",
+        "rust"
+       ]
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "treeFilters",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "priceFrom",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "priceTo",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "orderBy",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "price",
+        "title",
+        "float",
+        "createdAt",
+        "discount"
+       ]
+      }
+     },
+     {
+      "name": "orderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 500
+      }
+     },
+     {
+      "name": "withImages",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "offerType",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "dmarket",
+        "p2p",
+        "all"
+       ],
+       "default": "dmarket"
+      }
+     },
+     {
+      "name": "onlineSellersOnly",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/marketplacev2GetMarketplaceOffersResponse"
+        },
+        "examples": {
+         "default": {
+          "value": {
+           "items": [
+            {
+             "attributes": {
+              "backgroundColor": "42413e",
+              "botId": "76561199000000001",
+              "categoryPath": "rifle/ak-47",
+              "classId": "3669724953",
+              "depositLocked": false,
+              "cs2": {
+               "category": "CATEGORY_NORMAL",
+               "collection": "the huntsman collection",
+               "family": "redline",
+               "exterior": "EXTERIOR_FIELD_TESTED",
+               "float": "0.2356003224849701",
+               "inspectInGameUri": "steam://run/730//+csgo_econ_action_preview%20S76561199000000001A40000000000D4649654965123456789",
+               "itemType": "rifle",
+               "phase": "",
+               "phaseTitle": "PHASE_TITLE_UNSPECIFIED",
+               "quality": "QUALITY_CLASSIFIED",
+               "rareInfo": "",
+               "paintIndex": 282,
+               "paintSeed": 412,
+               "stickers": [
+                {
+                 "id": 812,
+                 "name": "Sticker | Natus Vincere | Katowice 2019",
+                 "image": "",
+                 "slot": 0,
+                 "wear": "0",
+                 "scale": "1",
+                 "rotation": "0",
+                 "tintId": 0,
+                 "collection": "katowice 2019",
+                 "rarity": "high grade",
+                 "colors": [
+                  "COLOR_YELLOW",
+                  "COLOR_BLACK"
+                 ],
+                 "team": "Natus Vincere",
+                 "player": "",
+                 "offsetX": 0,
+                 "offsetY": 0,
+                 "offsetZ": 0,
+                 "pattern": 0
+                }
+               ],
+               "fadePercent": "0",
+               "rarePattern": "RARE_PATTERN_UNSPECIFIED",
+               "colors": [
+                "COLOR_RED",
+                "COLOR_BLACK"
+               ],
+               "floatPart": "FLOAT_PART_FT_2",
+               "charms": [],
+               "charmPattern": 0,
+               "defIndex": 7,
+               "customName": "",
+               "killEaterScoreType": 0,
+               "killEaterValue": 0,
+               "isProskin": false,
+               "proskin": {
+                "proPlayerOwned": false,
+                "hasHighlights": false,
+                "proPlayerNickname": ""
+               },
+               "inspectInGameTemplateUri": ""
+              },
+              "gameId": "a8db",
+              "gameType": "steam",
+              "imageUri": "",
+              "inGameAssetId": "8590574520:3669724953:40000000000:730",
+              "itemSlug": "ak-47-redline",
+              "name": "AK-47 | Redline",
+              "nameColor": "d2d2d2",
+              "owner": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+              "productId": "a8db:0e2f6f4f7b9c4d2a8e1f3a5c7e9b1d3f",
+              "provider": "CPU",
+              "slug": "ak-47-redline",
+              "steamAssetId": "40000000000",
+              "tradable": true,
+              "tradeLockDays": 0,
+              "tradeLockDuration": null,
+              "unlockDate": "2026-06-10T18:00:00Z",
+              "type": "rifle",
+              "viewAtSteamUri": "https://steamcommunity.com/profiles/76561199000000001/inventory/#730_2_40000000000",
+              "withdrawable": true,
+              "id": "3d9c9c6a-4f2e-4b83-a1c7-90ab12cd34ef",
+              "overstocked": false,
+              "status": "default",
+              "saleRestricted": false,
+              "withdrawalState8": false,
+              "settlementTime": "2026-06-10T18:00:00Z",
+              "sellUnavailable": false,
+              "depositor": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+              "withdrawOnlyEndTime": null,
+              "tradeProtectionRemoved": true,
+              "revertPendingUntil": null
+             },
+             "priceCents": "1599",
+             "createdAt": "2026-06-17T10:30:00Z",
+             "locked": false,
+             "offerId": "f7c1b8e2-9a3d-4e6f-bb12-3a5c9d0e1f23",
+             "discountPercent": 12.5,
+             "offerType": "dmarket"
+            }
+           ],
+           "total": "128",
+           "cursor": "eyJvZmZzZXQiOjEwfQ=="
+          }
+         },
+         "withImages": {
+          "value": {
+           "items": [
+            {
+             "attributes": {
+              "backgroundColor": "42413e",
+              "botId": "76561199000000001",
+              "categoryPath": "rifle/ak-47",
+              "classId": "3669724953",
+              "depositLocked": false,
+              "cs2": {
+               "category": "CATEGORY_NORMAL",
+               "collection": "the huntsman collection",
+               "family": "redline",
+               "exterior": "EXTERIOR_FIELD_TESTED",
+               "float": "0.2356003224849701",
+               "inspectInGameUri": "steam://run/730//+csgo_econ_action_preview%20S76561199000000001A40000000000D4649654965123456789",
+               "itemType": "rifle",
+               "phase": "",
+               "phaseTitle": "PHASE_TITLE_UNSPECIFIED",
+               "quality": "QUALITY_CLASSIFIED",
+               "rareInfo": "",
+               "paintIndex": 282,
+               "paintSeed": 412,
+               "stickers": [
+                {
+                 "id": 812,
+                 "name": "Sticker | Natus Vincere | Katowice 2019",
+                 "image": "https://cdn.steamstatic.com/apps/730/icons/econ/stickers/kat2019/navi.png",
+                 "slot": 0,
+                 "wear": "0",
+                 "scale": "1",
+                 "rotation": "0",
+                 "tintId": 0,
+                 "collection": "katowice 2019",
+                 "rarity": "high grade",
+                 "colors": [
+                  "COLOR_YELLOW",
+                  "COLOR_BLACK"
+                 ],
+                 "team": "Natus Vincere",
+                 "player": "",
+                 "offsetX": 0,
+                 "offsetY": 0,
+                 "offsetZ": 0,
+                 "pattern": 0
+                }
+               ],
+               "fadePercent": "0",
+               "rarePattern": "RARE_PATTERN_UNSPECIFIED",
+               "colors": [
+                "COLOR_RED",
+                "COLOR_BLACK"
+               ],
+               "floatPart": "FLOAT_PART_FT_2",
+               "charms": [],
+               "charmPattern": 0,
+               "defIndex": 7,
+               "customName": "",
+               "killEaterScoreType": 0,
+               "killEaterValue": 0,
+               "isProskin": false,
+               "proskin": {
+                "proPlayerOwned": false,
+                "hasHighlights": false,
+                "proPlayerNickname": ""
+               },
+               "inspectInGameTemplateUri": ""
+              },
+              "gameId": "a8db",
+              "gameType": "steam",
+              "imageUri": "https://steamcommunity-a.akamaihd.net/economy/image/i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVf",
+              "inGameAssetId": "8590574520:3669724953:40000000000:730",
+              "itemSlug": "ak-47-redline",
+              "name": "AK-47 | Redline",
+              "nameColor": "d2d2d2",
+              "owner": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+              "productId": "a8db:0e2f6f4f7b9c4d2a8e1f3a5c7e9b1d3f",
+              "provider": "CPU",
+              "slug": "ak-47-redline",
+              "steamAssetId": "40000000000",
+              "tradable": true,
+              "tradeLockDays": 0,
+              "tradeLockDuration": null,
+              "unlockDate": "2026-06-10T18:00:00Z",
+              "type": "rifle",
+              "viewAtSteamUri": "https://steamcommunity.com/profiles/76561199000000001/inventory/#730_2_40000000000",
+              "withdrawable": true,
+              "id": "3d9c9c6a-4f2e-4b83-a1c7-90ab12cd34ef",
+              "overstocked": false,
+              "status": "default",
+              "saleRestricted": false,
+              "withdrawalState8": false,
+              "settlementTime": "2026-06-10T18:00:00Z",
+              "sellUnavailable": false,
+              "depositor": "5f8a1c3e-9b2d-4e6f-8a1b-2c3d4e5f6a7b",
+              "withdrawOnlyEndTime": null,
+              "tradeProtectionRemoved": true,
+              "revertPendingUntil": null
+             },
+             "priceCents": "1599",
+             "createdAt": "2026-06-17T10:30:00Z",
+             "locked": false,
+             "offerId": "f7c1b8e2-9a3d-4e6f-bb12-3a5c9d0e1f23",
+             "discountPercent": 12.5,
+             "offerType": "dmarket"
+            }
+           ],
+           "total": "128",
+           "cursor": "eyJvZmZzZXQiOjEwfQ=="
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/exchange/v1/offers-buy": {
+   "patch": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/entity.OfferBuyResponse"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/entity.OfferBuyRequest"
+       },
+       "examples": {
+        "dmarket": {
+         "value": {
+          "offers": [
+           {
+            "offerId": "c3d4e5f6-a7b8-9012-cdef-345678901234",
+            "price": {
+             "amount": "4999",
+             "currency": "USD"
+            },
+            "type": "dmarket"
+           }
+          ]
+         }
+        },
+        "p2p": {
+         "value": {
+          "offers": [
+           {
+            "offerId": "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d",
+            "price": {
+             "amount": "1599",
+             "currency": "USD"
+            },
+            "type": "p2p"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/exchange/v1/customized-fees": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "offerType",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "dmarket"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 10
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 0
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/entity.ListFeeResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/trade-aggregator/v1/last-sales": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "filters",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "txOperationType",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "Offer",
+         "Target"
+        ]
+       }
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/tradeGetLastSalesResponse"
+        },
+        "example": {
+         "sales": [
+          {
+           "price": "1550.00",
+           "date": "1784219849",
+           "txOperationType": "Offer",
+           "offerAttributes": {
+            "floatValue": 0.03300321847200394,
+            "paintSeed": 672,
+            "rareInfo": "phase",
+            "phaseTitle": "emerald",
+            "stickers": null,
+            "charms": null,
+            "charmPattern": null
+           },
+           "orderAttributes": {}
+          },
+          {
+           "price": "15.99",
+           "date": "1784133449",
+           "txOperationType": "Target",
+           "offerAttributes": {
+            "floatValue": 0.29052016139030457,
+            "paintSeed": 89,
+            "rareInfo": null,
+            "phaseTitle": null,
+            "stickers": [
+             {
+              "name": "Virtus.Pro (Gold) | Atlanta 2017",
+              "image": "https://cdn.steamstatic.com/apps/730/icons/econ/stickers/atlanta2017/vp_gold.png",
+              "rarity": "Gold"
+             }
+            ],
+            "charms": null,
+            "charmPattern": null
+           },
+           "orderAttributes": {
+            "isAdvanced": true,
+            "rareInfo": null
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "representation.UserBalance": {
+    "required": [
+     "dmc",
+     "dmcAvailableToWithdraw",
+     "usd",
+     "usdAvailableToWithdraw"
+    ],
+    "properties": {
+     "dmc": {
+      "type": "string"
+     },
+     "dmcAvailableToWithdraw": {
+      "type": "string"
+     },
+     "usd": {
+      "type": "string"
+     },
+     "usdAvailableToWithdraw": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplaceGetUserClosedOffersResponse": {
+    "type": "object",
+    "properties": {
+     "Trades": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplaceGetUserClosedOffersResponseTrade"
+      }
+     },
+     "Total": {
+      "type": "string",
+      "format": "uint64"
+     },
+     "Cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplaceListAggregatedPricesRequest": {
+    "type": "object",
+    "properties": {
+     "cursor": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "string",
+      "format": "int64"
+     },
+     "filter": {
+      "$ref": "#/components/schemas/ListAggregatedPricesRequestFilter"
+     }
+    }
+   },
+   "marketplaceListAggregatedPricesResponse": {
+    "type": "object",
+    "properties": {
+     "aggregatedPrices": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ListAggregatedPricesResponseAggregatedPrice"
+      }
+     },
+     "nextCursor": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2BatchDeleteOffersRequest": {
+    "type": "object",
+    "properties": {
+     "requests": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2DeleteOfferRequest"
+      }
+     }
+    }
+   },
+   "ListAggregatedPricesResponseAggregatedPrice": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "orderBestPrice": {
+      "$ref": "#/components/schemas/commonMoney"
+     },
+     "orderCount": {
+      "type": "string",
+      "format": "int64"
+     },
+     "offerBestPrice": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/commonMoney"
+       }
+      ]
+     },
+     "offerCount": {
+      "type": "string",
+      "format": "int64"
+     }
+    }
+   },
+   "entity.OfferBuyResponse": {
+    "required": [
+     "dmOffersFailReason",
+     "orderId",
+     "status",
+     "txId"
+    ],
+    "properties": {
+     "dmOffersFailReason": {
+      "$ref": "#/components/schemas/.dmOffersFailReason"
+     },
+     "dmOffersStatus": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/entity.DMOffersStatus"
+      }
+     },
+     "orderId": {
+      "type": "string"
+     },
+     "p2pOffersStatus": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/entity.P2POffersStatus"
+      }
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "TxPending",
+       "TxSuccess",
+       "TxFailed"
+      ]
+     },
+     "txId": {
+      "type": "string"
+     },
+     "p2pDeals": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/entity.P2PDealResult"
+      }
+     }
+    }
+   },
+   "marketplaceGetUserClosedOffersResponseTrade": {
+    "type": "object",
+    "properties": {
+     "OfferID": {
+      "type": "string"
+     },
+     "TargetID": {
+      "type": "string"
+     },
+     "AssetID": {
+      "type": "string"
+     },
+     "Price": {
+      "$ref": "#/components/schemas/marketplaceMoney"
+     },
+     "CurrencyCode": {
+      "type": "string"
+     },
+     "Amount": {
+      "type": "string",
+      "format": "uint64"
+     },
+     "Title": {
+      "type": "string"
+     },
+     "Fee": {
+      "$ref": "#/components/schemas/TradeFeeData"
+     },
+     "OfferCreatedAt": {
+      "type": "string",
+      "format": "int64"
+     },
+     "OfferClosedAt": {
+      "type": "string",
+      "format": "int64"
+     },
+     "Status": {
+      "$ref": "#/components/schemas/marketplaceTradeStatus"
+     },
+     "FinalizationTime": {
+      "type": "string",
+      "format": "int64"
+     }
+    }
+   },
+   "TradeFeeData": {
+    "type": "object",
+    "properties": {
+     "Amount": {
+      "$ref": "#/components/schemas/marketplaceMoney"
+     },
+     "Percent": {
+      "type": "string"
+     },
+     "IsPersonal": {
+      "type": "boolean",
+      "format": "boolean"
+     }
+    }
+   },
+   "marketplacev2GetUserInventoryResponse": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2Asset"
+      }
+     },
+     "total": {
+      "type": "string",
+      "format": "int64"
+     },
+     "cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "tradeGetLastSalesResponse": {
+    "type": "object",
+    "properties": {
+     "sales": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/GetLastSalesResponseSale"
+      }
+     }
+    }
+   },
+   "marketplaceMoney": {
+    "type": "object",
+    "properties": {
+     "Currency": {
+      "type": "string"
+     },
+     "Amount": {
+      "type": "number",
+      "format": "float"
+     }
+    }
+   },
+   "marketplacev2BatchUpdateOffersRequest": {
+    "type": "object",
+    "properties": {
+     "requests": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2UpdateOfferRequest"
+      }
+     }
+    }
+   },
+   "entity.OfferBuyRequest": {
+    "required": [
+     "offers"
+    ],
+    "properties": {
+     "offers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/entity.OfferPrice"
+      }
+     }
+    }
+   },
+   "marketplacev2GetUserOffersResponse": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2OfferV2"
+      }
+     },
+     "total": {
+      "type": "string",
+      "format": "int64"
+     },
+     "cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "commonMoney": {
+    "type": "object",
+    "properties": {
+     "Currency": {
+      "type": "string"
+     },
+     "Amount": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2BatchUpdateOffersResponse": {
+    "type": "object",
+    "properties": {
+     "offers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2Offer"
+      }
+     },
+     "failed": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2BatchUpdateOffersResponseReason"
+      }
+     }
+    }
+   },
+   "marketplacev2GetMarketplaceOffersResponse": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2OfferV2"
+      }
+     },
+     "total": {
+      "type": "string",
+      "format": "int64"
+     },
+     "cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2Offer": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "assetId": {
+      "type": "string"
+     }
+    }
+   },
+   "ListAggregatedPricesRequestFilter": {
+    "type": "object",
+    "properties": {
+     "game": {
+      "type": "string"
+     },
+     "titles": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "includeP2p": {
+      "type": "boolean",
+      "default": true
+     }
+    }
+   },
+   "marketplacev2BatchUpdateOffersResponseReason": {
+    "type": "object",
+    "properties": {
+     "offerId": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplaceTradeStatus": {
+    "type": "string",
+    "enum": [
+     "successful",
+     "reverted",
+     "trade_protected"
+    ],
+    "default": "successful"
+   },
+   "marketplacev2BatchDeleteOffersResponse": {
+    "type": "object",
+    "properties": {
+     "offers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2Offer"
+      }
+     },
+     "failed": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2BatchDeleteOffersResponseReason"
+      }
+     }
+    }
+   },
+   "entity.ListFeeResponse": {
+    "required": [
+     "defaultFee",
+     "reducedFees"
+    ],
+    "properties": {
+     "defaultFee": {
+      "$ref": "#/components/schemas/entity.ListDefaultFee"
+     },
+     "reducedFees": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/entity.ListPersonalFee"
+      }
+     }
+    }
+   },
+   "entity.P2PDealResult": {
+    "type": "object",
+    "required": [
+     "dealId"
+    ],
+    "properties": {
+     "dealId": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2DeleteOfferRequest": {
+    "type": "object",
+    "properties": {
+     "offerId": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2UpdateOfferRequest": {
+    "type": "object",
+    "properties": {
+     "offerId": {
+      "type": "string"
+     },
+     "priceCents": {
+      "type": "string",
+      "format": "int64"
+     }
+    }
+   },
+   "entity.P2POffersStatus": {
+    "required": [
+     "started"
+    ],
+    "properties": {
+     "started": {
+      "type": "boolean"
+     }
+    }
+   },
+   "marketplacev2BatchCreateOffersResponse": {
+    "type": "object",
+    "properties": {
+     "offers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2Offer"
+      }
+     },
+     "failed": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2BatchCreateOffersResponseReason"
+      }
+     }
+    }
+   },
+   "marketplacev2BatchCreateOffersRequest": {
+    "type": "object",
+    "properties": {
+     "requests": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/marketplacev2CreateOfferRequest"
+      }
+     }
+    }
+   },
+   ".dmOffersFailReason": {
+    "required": [
+     "code"
+    ],
+    "properties": {
+     "code": {
+      "type": "string"
+     }
+    }
+   },
+   "entity.ListDefaultFee": {
+    "required": [
+     "minAmount",
+     "fraction"
+    ],
+    "properties": {
+     "fraction": {
+      "type": "string"
+     },
+     "minAmount": {
+      "type": "integer",
+      "format": "int64"
+     }
+    }
+   },
+   "GetLastSalesResponseSale": {
+    "type": "object",
+    "properties": {
+     "price": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "format": "int64"
+     },
+     "txOperationType": {
+      "type": "string",
+      "enum": [
+       "Offer",
+       "Target"
+      ]
+     },
+     "offerAttributes": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "orderAttributes": {
+      "type": "object",
+      "additionalProperties": true
+     }
+    }
+   },
+   "entity.DMOffersStatus": {
+    "required": [
+     "started"
+    ],
+    "properties": {
+     "started": {
+      "type": "boolean"
+     }
+    }
+   },
+   "marketplacev2Asset": {
+    "type": "object",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/assetAttributes"
+     },
+     "suggestedPrice": {
+      "$ref": "#/components/schemas/typeCommonMoney"
+     },
+     "offerRecommendedPrice": {
+      "$ref": "#/components/schemas/typeCommonMoney"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "inMarket": {
+      "type": "boolean"
+     }
+    }
+   },
+   "marketplacev2CreateOfferRequest": {
+    "type": "object",
+    "properties": {
+     "assetId": {
+      "type": "string",
+      "maxLength": 128
+     },
+     "priceCents": {
+      "type": "string",
+      "format": "int64"
+     },
+     "offerType": {
+      "type": "string",
+      "enum": [
+       "dmarket",
+       "p2p"
+      ],
+      "default": "dmarket"
+     }
+    },
+    "required": [
+     "assetId",
+     "priceCents"
+    ]
+   },
+   "entity.OfferPrice": {
+    "required": [
+     "offerId",
+     "price",
+     "type"
+    ],
+    "properties": {
+     "offerId": {
+      "type": "string"
+     },
+     "price": {
+      "$ref": "#/components/schemas/entity.Money"
+     },
+     "type": {
+      "type": "string",
+      "default": "dmarket",
+      "enum": [
+       "dmarket",
+       "p2p"
+      ]
+     }
+    }
+   },
+   "entity.ListPersonalFee": {
+    "required": [
+     "title",
+     "fraction",
+     "minPrice",
+     "maxPrice",
+     "expiresAt"
+    ],
+    "properties": {
+     "expiresAt": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "fraction": {
+      "type": "string"
+     },
+     "maxPrice": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "minPrice": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "title": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2BatchDeleteOffersResponseReason": {
+    "type": "object",
+    "properties": {
+     "offerId": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     }
+    }
+   },
+   "marketplacev2OfferV2": {
+    "type": "object",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/assetAttributes"
+     },
+     "priceCents": {
+      "type": "string",
+      "format": "int64"
+     },
+     "createdAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "locked": {
+      "type": "boolean"
+     },
+     "offerId": {
+      "type": "string"
+     },
+     "discountPercent": {
+      "type": "number",
+      "format": "double"
+     },
+     "offerType": {
+      "type": "string",
+      "enum": [
+       "dmarket",
+       "p2p"
+      ]
+     }
+    }
+   },
+   "marketplacev2BatchCreateOffersResponseReason": {
+    "type": "object",
+    "properties": {
+     "assetId": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "reasonCode": {
+      "type": "string"
+     }
+    }
+   },
+   "typeCommonMoney": {
+    "type": "object",
+    "properties": {
+     "currency": {
+      "type": "string"
+     },
+     "amount": {
+      "type": "string"
+     }
+    }
+   },
+   "assetAttributes": {
+    "type": "object",
+    "properties": {
+     "backgroundColor": {
+      "type": "string"
+     },
+     "botId": {
+      "type": "string"
+     },
+     "categoryPath": {
+      "type": "string"
+     },
+     "classId": {
+      "type": "string"
+     },
+     "depositLocked": {
+      "type": "boolean"
+     },
+     "description": {
+      "type": "string"
+     },
+     "cs2": {
+      "$ref": "#/components/schemas/assetCS2Attributes"
+     },
+     "dota2": {
+      "$ref": "#/components/schemas/assetDota2Attributes"
+     },
+     "rust": {
+      "$ref": "#/components/schemas/assetRustAttributes"
+     },
+     "tf2": {
+      "$ref": "#/components/schemas/assetTF2Attributes"
+     },
+     "gameId": {
+      "type": "string"
+     },
+     "gameType": {
+      "type": "string"
+     },
+     "imageUri": {
+      "type": "string"
+     },
+     "inGameAssetId": {
+      "type": "string"
+     },
+     "itemSlug": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "nameColor": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "productId": {
+      "type": "string"
+     },
+     "provider": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "steamAssetId": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "tradable": {
+      "type": "boolean"
+     },
+     "tradeLockDays": {
+      "type": "integer",
+      "format": "int32",
+      "deprecated": true
+     },
+     "tradeLockDuration": {
+      "type": "string",
+      "nullable": true,
+      "deprecated": true
+     },
+     "unlockDate": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+     },
+     "type": {
+      "type": "string"
+     },
+     "viewAtSteamUri": {
+      "type": "string"
+     },
+     "withdrawable": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "overstocked": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string"
+     },
+     "saleRestricted": {
+      "type": "boolean"
+     },
+     "withdrawalState8": {
+      "type": "boolean"
+     },
+     "settlementTime": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+     },
+     "sellUnavailable": {
+      "type": "boolean"
+     },
+     "depositor": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "withdrawOnlyEndTime": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+     },
+     "tradeProtectionRemoved": {
+      "type": "boolean"
+     },
+     "revertPendingUntil": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+     }
+    }
+   },
+   "assetDota2Attributes": {
+    "type": "object",
+    "properties": {
+     "gems": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetDota2AttributesGem"
+      }
+     },
+     "hero": {
+      "type": "string"
+     },
+     "quality": {
+      "type": "string"
+     },
+     "rarity": {
+      "type": "string"
+     },
+     "slot": {
+      "$ref": "#/components/schemas/assetDota2AttributesSlot"
+     }
+    }
+   },
+   "assetRustAttributes": {
+    "type": "object",
+    "properties": {
+     "categoryPath": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    }
+   },
+   "assetCS2Attributes": {
+    "type": "object",
+    "properties": {
+     "category": {
+      "$ref": "#/components/schemas/assetCS2AttributesCategory"
+     },
+     "collection": {
+      "type": "string"
+     },
+     "family": {
+      "type": "string"
+     },
+     "exterior": {
+      "$ref": "#/components/schemas/assetCS2AttributesExterior"
+     },
+     "float": {
+      "type": "string"
+     },
+     "inspectInGameUri": {
+      "type": "string"
+     },
+     "itemType": {
+      "type": "string"
+     },
+     "phase": {
+      "type": "string"
+     },
+     "phaseTitle": {
+      "$ref": "#/components/schemas/assetCS2AttributesPhaseTitle"
+     },
+     "quality": {
+      "$ref": "#/components/schemas/assetCS2AttributesQuality"
+     },
+     "rareInfo": {
+      "type": "string"
+     },
+     "paintIndex": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "paintSeed": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "stickers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetCS2AttributesSticker"
+      }
+     },
+     "fadePercent": {
+      "type": "string"
+     },
+     "rarePattern": {
+      "$ref": "#/components/schemas/assetCS2AttributesRarePattern"
+     },
+     "colors": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetCS2AttributesColor"
+      }
+     },
+     "floatPart": {
+      "$ref": "#/components/schemas/assetCS2AttributesFloatPart"
+     },
+     "charms": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetCS2AttributesCharm"
+      }
+     },
+     "charmPattern": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "defIndex": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "customName": {
+      "type": "string"
+     },
+     "killEaterScoreType": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "killEaterValue": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "isProskin": {
+      "type": "boolean",
+      "deprecated": true
+     },
+     "proskin": {
+      "$ref": "#/components/schemas/assetCS2AttributesProskin"
+     },
+     "inspectInGameTemplateUri": {
+      "type": "string",
+      "deprecated": true
+     }
+    }
+   },
+   "assetCS2AttributesFloatPart": {
+    "type": "string",
+    "enum": [
+     "FLOAT_PART_UNSPECIFIED",
+     "FLOAT_PART_FN_0",
+     "FLOAT_PART_FN_1",
+     "FLOAT_PART_FN_2",
+     "FLOAT_PART_FN_3",
+     "FLOAT_PART_FN_4",
+     "FLOAT_PART_FN_5",
+     "FLOAT_PART_FN_6",
+     "FLOAT_PART_MW_0",
+     "FLOAT_PART_MW_1",
+     "FLOAT_PART_MW_2",
+     "FLOAT_PART_MW_3",
+     "FLOAT_PART_MW_4",
+     "FLOAT_PART_FT_0",
+     "FLOAT_PART_FT_1",
+     "FLOAT_PART_FT_2",
+     "FLOAT_PART_FT_3",
+     "FLOAT_PART_FT_4",
+     "FLOAT_PART_WW_0",
+     "FLOAT_PART_WW_1",
+     "FLOAT_PART_WW_2",
+     "FLOAT_PART_WW_3",
+     "FLOAT_PART_WW_4",
+     "FLOAT_PART_BS_0",
+     "FLOAT_PART_BS_1",
+     "FLOAT_PART_BS_2",
+     "FLOAT_PART_BS_3",
+     "FLOAT_PART_BS_4"
+    ]
+   },
+   "assetCS2AttributesColor": {
+    "type": "string",
+    "enum": [
+     "COLOR_UNSPECIFIED",
+     "COLOR_BROWN",
+     "COLOR_RED",
+     "COLOR_ORANGE",
+     "COLOR_CYAN",
+     "COLOR_YELLOW",
+     "COLOR_GREEN",
+     "COLOR_BLUE",
+     "COLOR_PINK",
+     "COLOR_VIOLET",
+     "COLOR_GRAY",
+     "COLOR_GOLD",
+     "COLOR_WHITE",
+     "COLOR_PURPLE",
+     "COLOR_BLACK"
+    ]
+   },
+   "assetCS2AttributesQuality": {
+    "type": "string",
+    "enum": [
+     "QUALITY_UNSPECIFIED",
+     "QUALITY_CONSUMER_GRADE",
+     "QUALITY_INDUSTRIAL_GRADE",
+     "QUALITY_MIL_SPEC",
+     "QUALITY_RESTRICTED",
+     "QUALITY_CLASSIFIED",
+     "QUALITY_COVERT",
+     "QUALITY_DISTINGUISHED",
+     "QUALITY_EXCEPTIONAL",
+     "QUALITY_SUPERIOR",
+     "QUALITY_MASTER",
+     "QUALITY_BASE_GRADE",
+     "QUALITY_EXTRAORDINARY",
+     "QUALITY_HIGH_GRADE",
+     "QUALITY_REMARKABLE",
+     "QUALITY_EXOTIC",
+     "QUALITY_CONTRABAND",
+     "QUALITY_STOCK"
+    ]
+   },
+   "assetCS2AttributesPhaseTitle": {
+    "type": "string",
+    "enum": [
+     "PHASE_TITLE_UNSPECIFIED",
+     "PHASE_TITLE_BLACK_PEARL",
+     "PHASE_TITLE_EMERALD",
+     "PHASE_TITLE_PHASE_1",
+     "PHASE_TITLE_PHASE_2",
+     "PHASE_TITLE_PHASE_3",
+     "PHASE_TITLE_PHASE_4",
+     "PHASE_TITLE_RUBY",
+     "PHASE_TITLE_SAPPHIRE"
+    ]
+   },
+   "assetCS2AttributesSticker": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "name": {
+      "type": "string"
+     },
+     "image": {
+      "type": "string"
+     },
+     "slot": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "wear": {
+      "type": "string"
+     },
+     "scale": {
+      "type": "string"
+     },
+     "rotation": {
+      "type": "string"
+     },
+     "tintId": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "collection": {
+      "type": "string"
+     },
+     "rarity": {
+      "type": "string"
+     },
+     "colors": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetCS2AttributesColor"
+      }
+     },
+     "team": {
+      "type": "string"
+     },
+     "player": {
+      "type": "string"
+     },
+     "offsetX": {
+      "type": "number",
+      "format": "float"
+     },
+     "offsetY": {
+      "type": "number",
+      "format": "float"
+     },
+     "offsetZ": {
+      "type": "number",
+      "format": "float"
+     },
+     "pattern": {
+      "type": "integer",
+      "format": "int32"
+     }
+    }
+   },
+   "assetDota2AttributesGem": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "image": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    }
+   },
+   "assetCS2AttributesRarePattern": {
+    "type": "string",
+    "enum": [
+     "RARE_PATTERN_UNSPECIFIED",
+     "RARE_PATTERN_FIRST_MAX",
+     "RARE_PATTERN_SECOND_MAX",
+     "RARE_PATTERN_THIRD_MAX",
+     "RARE_PATTERN_FOURTH_MAX",
+     "RARE_PATTERN_FIFTH_MAX",
+     "RARE_PATTERN_SIXTH_MAX",
+     "RARE_PATTERN_SEVENTH_MAX",
+     "RARE_PATTERN_EIGHTH_MAX",
+     "RARE_PATTERN_NINTH_MAX",
+     "RARE_PATTERN_TENTH_MAX",
+     "RARE_PATTERN_MAX_FAKE",
+     "RARE_PATTERN_FFI",
+     "RARE_PATTERN_BLUE_GEM",
+     "RARE_PATTERN_TIER1",
+     "RARE_PATTERN_TIER2",
+     "RARE_PATTERN_TIER3",
+     "RARE_PATTERN_TIER4"
+    ]
+   },
+   "assetCS2AttributesCharm": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "image": {
+      "type": "string"
+     },
+     "pattern": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "slot": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "keychainId": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "wear": {
+      "type": "number",
+      "format": "float"
+     },
+     "scale": {
+      "type": "number",
+      "format": "float"
+     },
+     "rotation": {
+      "type": "number",
+      "format": "float"
+     },
+     "tintId": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "offsetX": {
+      "type": "number",
+      "format": "float"
+     },
+     "offsetY": {
+      "type": "number",
+      "format": "float"
+     },
+     "offsetZ": {
+      "type": "number",
+      "format": "float"
+     },
+     "highlightReel": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "wrappedSticker": {
+      "type": "integer",
+      "format": "int32"
+     }
+    }
+   },
+   "assetDota2AttributesSlot": {
+    "type": "string",
+    "enum": [
+     "SLOT_UNSPECIFIED",
+     "SLOT_ABILITY_1",
+     "SLOT_ABILITY_2",
+     "SLOT_ABILITY_3",
+     "SLOT_ABILITY_4",
+     "SLOT_ACTION_ITEM",
+     "SLOT_ANNOUNCER",
+     "SLOT_ARMOR",
+     "SLOT_ARMS",
+     "SLOT_BACK",
+     "SLOT_BELT",
+     "SLOT_BODY_HEAD",
+     "SLOT_COURIER",
+     "SLOT_CURSOR_PACK",
+     "SLOT_EMBLEM",
+     "SLOT_GLOVES",
+     "SLOT_HEAD",
+     "SLOT_HEROIC_EFFIGY",
+     "SLOT_HUD_SKIN",
+     "SLOT_LEGS",
+     "SLOT_LOADING_SCREEN",
+     "SLOT_MEGA_KILL_ANNOUNCER",
+     "SLOT_MISC",
+     "SLOT_MOUNT",
+     "SLOT_MULTIKILL_BANNER",
+     "SLOT_MUSIC",
+     "SLOT_N_A",
+     "SLOT_NECK",
+     "SLOT_OFF_HAND",
+     "SLOT_SHAPESHIFT",
+     "SLOT_SHOULDER",
+     "SLOT_SUMMONED_UNIT",
+     "SLOT_TAIL",
+     "SLOT_TAUNT",
+     "SLOT_TERRAIN",
+     "SLOT_ULTIMATE",
+     "SLOT_VOICE",
+     "SLOT_WARD",
+     "SLOT_WEAPON",
+     "SLOT_HERO",
+     "SLOT_WEATHER",
+     "SLOT_HERO_BASE",
+     "SLOT_DIRE_CREEPS",
+     "SLOT_RADIANT_CREEPS",
+     "SLOT_DIRE_SIEGE_CREEPS",
+     "SLOT_RADIANT_SIEGE_CREEPS",
+     "SLOT_DIRE_TOWERS",
+     "SLOT_RADIANT_TOWERS",
+     "SLOT_COSTUME",
+     "SLOT_VERSUS_SCREEN",
+     "SLOT_ANCIENT",
+     "SLOT_PERSONA",
+     "SLOT_EFFIGY_PET",
+     "SLOT_ROSHAN",
+     "SLOT_KILL_STREAK_EFFECTS"
+    ]
+   },
+   "entity.Money": {
+    "required": [
+     "amount",
+     "currency"
+    ],
+    "properties": {
+     "amount": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "enum": [
+       "USD",
+       "DMC"
+      ]
+     }
+    }
+   },
+   "assetCS2AttributesProskin": {
+    "type": "object",
+    "properties": {
+     "proPlayerOwned": {
+      "type": "boolean"
+     },
+     "hasHighlights": {
+      "type": "boolean"
+     },
+     "proPlayerNickname": {
+      "type": "string"
+     }
+    }
+   },
+   "assetCS2AttributesExterior": {
+    "type": "string",
+    "enum": [
+     "EXTERIOR_UNSPECIFIED",
+     "EXTERIOR_FACTORY_NEW",
+     "EXTERIOR_MINIMAL_WEAR",
+     "EXTERIOR_FIELD_TESTED",
+     "EXTERIOR_WELL_WORN",
+     "EXTERIOR_BATTLE_SCARRED",
+     "EXTERIOR_NOT_PAINTED"
+    ]
+   },
+   "assetCS2AttributesCategory": {
+    "type": "string",
+    "enum": [
+     "CATEGORY_UNSPECIFIED",
+     "CATEGORY_STATTRACK",
+     "CATEGORY_SOUVENIR",
+     "CATEGORY_NORMAL",
+     "CATEGORY_STAR",
+     "CATEGORY_HIGHLIGHT",
+     "CATEGORY_CUSTOMIZED",
+     "CATEGORY_GENUINE"
+    ]
+   },
+   "assetTF2Attributes": {
+    "type": "object",
+    "properties": {
+     "class": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/assetTF2AttributesClass"
+      }
+     },
+     "collection": {
+      "type": "string"
+     },
+     "exterior": {
+      "$ref": "#/components/schemas/assetTF2AttributesExterior"
+     },
+     "grade": {
+      "$ref": "#/components/schemas/assetTF2AttributesGrade"
+     },
+     "quality": {
+      "$ref": "#/components/schemas/assetTF2AttributesQuality"
+     },
+     "type": {
+      "$ref": "#/components/schemas/assetTF2AttributesType"
+     },
+     "inspectInGameUri": {
+      "type": "string"
+     },
+     "effect": {
+      "type": "string"
+     },
+     "spells": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "paintColor": {
+      "type": "string"
+     },
+     "warPaint": {
+      "type": "string"
+     },
+     "isCraftable": {
+      "type": "boolean"
+     },
+     "isFestivized": {
+      "type": "boolean"
+     },
+     "killstreak": {
+      "$ref": "#/components/schemas/assetTF2AttributesKillstreak"
+     },
+     "isAustralium": {
+      "type": "boolean"
+     },
+     "inspectInGameTemplateUri": {
+      "type": "string"
+     }
+    }
+   },
+   "assetTF2AttributesGrade": {
+    "type": "string",
+    "enum": [
+     "GRADE_UNSPECIFIED",
+     "GRADE_MERCENARY",
+     "GRADE_CIVILIAN",
+     "GRADE_COMMANDO",
+     "GRADE_FREELANCE",
+     "GRADE_ASSASSIN",
+     "GRADE_ELITE"
+    ]
+   },
+   "assetTF2AttributesQuality": {
+    "type": "string",
+    "enum": [
+     "QUALITY_UNSPECIFIED",
+     "QUALITY_VINTAGE",
+     "QUALITY_UNUSUAL",
+     "QUALITY_SELF_MADE",
+     "QUALITY_DECORATED_WEAPON",
+     "QUALITY_UNIQUE",
+     "QUALITY_STRANGE",
+     "QUALITY_GENUINE",
+     "QUALITY_COLLECTOR",
+     "QUALITY_HAUNTED",
+     "QUALITY_NORMAL"
+    ]
+   },
+   "assetTF2AttributesExterior": {
+    "type": "string",
+    "enum": [
+     "EXTERIOR_UNSPECIFIED",
+     "EXTERIOR_FACTORY_NEW",
+     "EXTERIOR_MINIMAL_WEAR",
+     "EXTERIOR_FIELD_TESTED",
+     "EXTERIOR_WELL_WORN",
+     "EXTERIOR_BATTLE_SCARRED"
+    ]
+   },
+   "assetTF2AttributesKillstreak": {
+    "type": "string",
+    "enum": [
+     "KILLSTREAK_UNSPECIFIED",
+     "KILLSTREAK_NONE",
+     "KILLSTREAK_BASIC",
+     "KILLSTREAK_SPECIALIZED",
+     "KILLSTREAK_PROFESSIONAL"
+    ]
+   },
+   "assetTF2AttributesType": {
+    "type": "string",
+    "enum": [
+     "TYPE_TYPE_UNSPECIFIED",
+     "TYPE_RECIPE",
+     "TYPE_UNLOCKED_CRATE",
+     "TYPE_COSMETIC",
+     "TYPE_FESTIVIZER",
+     "TYPE_PRIMARY_WEAPON",
+     "TYPE_SECONDARY_PDA",
+     "TYPE_BUILDING",
+     "TYPE_STRANGIFIER",
+     "TYPE_CRATE",
+     "TYPE_PRIMARY_PDA",
+     "TYPE_GIFT",
+     "TYPE_STRANGE_FILTER",
+     "TYPE_SERVER_ENCHANTMENT",
+     "TYPE_CRAFT_ITEM",
+     "TYPE_STRANGE_PART",
+     "TYPE_TAUNT_1",
+     "TYPE_PROFESSIONAL_KILLSTREAK_KIT",
+     "TYPE_SUPPLY_CRATE",
+     "TYPE_PACKAGE",
+     "TYPE_WAR_PAINT",
+     "TYPE_PARTY_FAVOR",
+     "TYPE_MELEE_WEAPON",
+     "TYPE_UNUSUALIFIER",
+     "TYPE_SPELLBOOK_PAGE",
+     "TYPE_ACTION",
+     "TYPE_KILLSTREAK_KIT",
+     "TYPE_TOOL",
+     "TYPE_SPECIALIZED_KILLSTREAK_KIT",
+     "TYPE_SECONDARY_WEAPON",
+     "TYPE_USABLE_ITEM"
+    ]
+   },
+   "assetTF2AttributesClass": {
+    "type": "string",
+    "enum": [
+     "CLASS_UNSPECIFIED",
+     "CLASS_SNIPER",
+     "CLASS_PYRO",
+     "CLASS_SOLDIER",
+     "CLASS_MEDIC",
+     "CLASS_HEAVY",
+     "CLASS_DEMOMAN",
+     "CLASS_SCOUT",
+     "CLASS_SPY",
+     "CLASS_ENGINEER"
+    ]
+   }
+  }
+ }
+}

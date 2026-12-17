@@ -7,10 +7,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.core.target_sniping.scanner import _ScannerMixin
+from tests.fixtures import dmarket_v2 as dm
 
 
 def _make_listing(item_id: str = "i1", title: str = "AK-47", price_cents: int = 1000):
-    return {"itemId": item_id, "title": title, "price": {"USD": str(price_cents)}}
+    return dm.market_offer(item_id, title, price_cents=price_cents)
 
 
 def _make_scanner() -> MagicMock:
@@ -30,18 +31,12 @@ class TestFetchCheapestListings:
     @pytest.mark.asyncio
     async def test_single_title_returns_cheapest(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [
-                _make_listing("i1", "AK-47", 1500),
-                _make_listing("i2", "AK-47", 1000),
-                _make_listing("i3", "AK-47", 1200),
-            ],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "AK-47", 1500), _make_listing("i2", "AK-47", 1000), _make_listing("i3", "AK-47", 1200)))
 
         result = await _ScannerMixin._fetch_cheapest_listings(scanner, "a8db", ["AK-47"])
 
         assert len(result) == 1
-        assert result[0]["itemId"] == "i2"  # cheapest
+        assert result[0]["offerId"] == "i2"  # cheapest
 
     @pytest.mark.asyncio
     async def test_multiple_titles(self):
@@ -51,7 +46,7 @@ class TestFetchCheapestListings:
                 "AK-47": [_make_listing("a1", "AK-47", 1000)],
                 "M4A4": [_make_listing("m1", "M4A4", 2000)],
             }
-            return {"objects": items.get(title, [])}
+            return dm.offers_page(*items.get(title, []))
 
         scanner.client.get_market_items_v2 = AsyncMock(side_effect=_mock_fetch)
 
@@ -72,13 +67,13 @@ class TestFetchCheapestListings:
     async def test_deduplicates_same_item_id(self):
         scanner = _make_scanner()
         async def _mock_fetch(game_id, limit, title):
-            return {"objects": [_make_listing("same_id", title, 1000)]}
+            return dm.offers_page(_make_listing("same_id", title, 1000))
 
         scanner.client.get_market_items_v2 = AsyncMock(side_effect=_mock_fetch)
 
         result = await _ScannerMixin._fetch_cheapest_listings(scanner, "a8db", ["AK-47", "M4A4"])
 
-        # Both have same itemId "same_id", only first should be kept
+        # Both have same offerId "same_id", only first should be kept
         assert len(result) == 1
 
 
@@ -103,7 +98,7 @@ class TestFetchPriceRangeListings:
     @pytest.mark.asyncio
     async def test_empty_response_returns_empty(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={"objects": []})
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page())
 
         result = await _ScannerMixin._fetch_price_range_listings(
             scanner, "a8db", min_usd=1.0, max_usd=10.0,
@@ -114,19 +109,14 @@ class TestFetchPriceRangeListings:
     @pytest.mark.asyncio
     async def test_picks_cheapest_per_title(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [
-                _make_listing("i1", "AK-47", 1500),
-                _make_listing("i2", "AK-47", 1000),
-            ],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "AK-47", 1500), _make_listing("i2", "AK-47", 1000)))
 
         result = await _ScannerMixin._fetch_price_range_listings(
             scanner, "a8db", min_usd=5.0, max_usd=20.0,
         )
 
         assert len(result) == 1
-        assert result[0]["itemId"] == "i2"
+        assert result[0]["offerId"] == "i2"
 
     @pytest.mark.asyncio
     async def test_pagination_stops_on_no_cursor(self):
@@ -136,8 +126,8 @@ class TestFetchPriceRangeListings:
             nonlocal call_count
             call_count += 1
             if call_count == 1:
-                return {"objects": [_make_listing("i1", "AK-47", 1000)], "cursor": "p2"}
-            return {"objects": [_make_listing("i2", "M4A4", 2000)]}
+                return dm.offers_page(_make_listing("i1", "AK-47", 1000), cursor="p2")
+            return dm.offers_page(_make_listing("i2", "M4A4", 2000))
 
         scanner.client.get_market_items_v2 = AsyncMock(side_effect=_mock_fetch)
 
@@ -171,7 +161,7 @@ class TestFetchFloatFilteredListings:
     @pytest.mark.asyncio
     async def test_non_high_value_title_skipped(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={"objects": []})
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page())
 
         await _ScannerMixin._fetch_float_filtered_listings(
             scanner, "a8db", ["P250 | Sand Dune"],
@@ -183,9 +173,7 @@ class TestFetchFloatFilteredListings:
     @pytest.mark.asyncio
     async def test_high_value_knife_calls_api(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [_make_listing("i1", "★ Karambit", 50000)],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "★ Karambit", 50000)))
         with patch("src.core.target_sniping.scanner.Config") as mock_config:
             mock_config.FLOAT_PHASE_MAX_EXTRA_CALLS = 10
             result = await _ScannerMixin._fetch_float_filtered_listings(
@@ -199,9 +187,7 @@ class TestFetchFloatFilteredListings:
     @pytest.mark.asyncio
     async def test_doppler_triggers_phase_filters(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [_make_listing("i1", "Doppler", 30000)],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "Doppler", 30000)))
         with patch("src.core.target_sniping.scanner.Config") as mock_config:
             mock_config.FLOAT_PHASE_MAX_EXTRA_CALLS = 20
             await _ScannerMixin._fetch_float_filtered_listings(
@@ -227,9 +213,7 @@ class TestFetchFloatFilteredListings:
     async def test_max_calls_limit(self):
         """Stops after FLOAT_PHASE_MAX_EXTRA_CALLS."""
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [_make_listing("i1", "item", 1000)],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "item", 1000)))
         with patch("src.core.target_sniping.scanner.Config") as mock_config:
             mock_config.FLOAT_PHASE_MAX_EXTRA_CALLS = 1
             await _ScannerMixin._fetch_float_filtered_listings(
@@ -242,9 +226,7 @@ class TestFetchFloatFilteredListings:
     async def test_non_doppler_skips_phase_filters(self):
         """Non-Doppler high-value items skip phase filters."""
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [_make_listing("i1", "item", 1000)],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "item", 1000)))
         with patch("src.core.target_sniping.scanner.Config") as mock_config:
             mock_config.FLOAT_PHASE_MAX_EXTRA_CALLS = 10
             await _ScannerMixin._fetch_float_filtered_listings(
@@ -279,12 +261,7 @@ class TestFetchLowFeeListings:
     @pytest.mark.asyncio
     async def test_returns_cheapest_per_title(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={
-            "objects": [
-                _make_listing("i1", "AK-47", 1500),
-                _make_listing("i2", "AK-47", 1000),
-            ],
-        })
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page(_make_listing("i1", "AK-47", 1500), _make_listing("i2", "AK-47", 1000)))
         with (
             patch("src.core.target_sniping.scanner.Config") as mock_config,
             patch("src.core.target_sniping.scanner.fetch_low_fee_titles", new_callable=AsyncMock) as mock_fetch,
@@ -295,8 +272,7 @@ class TestFetchLowFeeListings:
             result = await _ScannerMixin._fetch_low_fee_listings(scanner, "a8db")
 
         assert len(result) == 1
-        assert result[0]["itemId"] == "i2"  # cheapest
-        assert result[0]["_low_fee_rate"] == 0.02
+        assert result[0]["offerId"] == "i2"  # cheapest
 
     @pytest.mark.asyncio
     async def test_api_error_handled(self):
@@ -316,7 +292,7 @@ class TestFetchLowFeeListings:
     @pytest.mark.asyncio
     async def test_empty_listings_skipped(self):
         scanner = _make_scanner()
-        scanner.client.get_market_items_v2 = AsyncMock(return_value={"objects": []})
+        scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page())
         with (
             patch("src.core.target_sniping.scanner.Config") as mock_config,
             patch("src.core.target_sniping.scanner.fetch_low_fee_titles", new_callable=AsyncMock) as mock_fetch,

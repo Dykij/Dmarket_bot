@@ -34,7 +34,7 @@ from src.analysis.microstructure.obi import (
 )
 from src.config import Config
 from src.db.price_history import price_db
-from src.utils.fee_utils import get_total_fee_rate
+from src.utils.fee_utils import get_total_fee_rate, sale_time_after_lock
 
 _logger = logging.getLogger("DemandStrategy")
 
@@ -172,7 +172,7 @@ def calculate_demand_score(
     demand_ratio = qi
     volume = total_orders
 
-    fees_pct = get_total_fee_rate() * 100
+    fees_pct = get_total_fee_rate(title, ask_price, sale_time_after_lock()) * 100
     min_spread = Config.MIN_SPREAD_PCT
     required_appreciation = fees_pct + min_spread
 

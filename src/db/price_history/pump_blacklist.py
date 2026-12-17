@@ -30,6 +30,7 @@ import sqlite3
 import time
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 
 logger = logging.getLogger("PriceHistoryDB")
@@ -42,6 +43,7 @@ class _PumpBlacklistMixin:
     state_conn: Any  # sqlite3.Connection
 
     @with_db_retry(operation_name="add_pump_blacklist_entry")
+    @with_db_lock
     def add_pump_blacklist_entry(
         self,
         hash_name: str,
@@ -69,6 +71,7 @@ class _PumpBlacklistMixin:
                  detected_at, expires_at, 1 if alerted else 0),
             )
 
+    @with_db_lock
     def get_active_pump_blacklist(self) -> list[sqlite3.Row]:
         """Return non-expired pump-blacklist entries (used at boot to
         restore in-memory state)."""
@@ -79,6 +82,7 @@ class _PumpBlacklistMixin:
         ).fetchall()
 
     @with_db_retry(operation_name="delete_pump_blacklist_entry")
+    @with_db_lock
     def delete_pump_blacklist_entry(self, hash_name: str) -> None:
         """Manual unblock — removes the entry from the DB."""
         with self.state_conn:
@@ -88,6 +92,7 @@ class _PumpBlacklistMixin:
             )
 
     @with_db_retry(operation_name="cleanup_expired_pump_blacklist")
+    @with_db_lock
     def cleanup_expired_pump_blacklist(self) -> int:
         """Remove expired entries. Returns count deleted."""
         now = time.time()

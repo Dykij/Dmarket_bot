@@ -56,12 +56,17 @@ def parse_customized_fees(resp: dict[str, Any]) -> FeeSchedule:
         title = item.get("title")
         if not title:
             continue
-        entry = ReducedFee(
-            fraction=float(item["fraction"]),
-            min_price=int(item["minPrice"]),
-            max_price=int(item["maxPrice"]),
-            expires_at=int(item["expiresAt"]),
-        )
+        try:
+            entry = ReducedFee(
+                fraction=float(item["fraction"]),
+                min_price=int(item["minPrice"]),
+                max_price=int(item["maxPrice"]),
+                expires_at=int(item["expiresAt"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue  # unreadable entry: the title pays the default fee
+        if not 0 < entry.fraction < 1:
+            continue
         reduced.setdefault(title, []).append(entry)
 
     return FeeSchedule(

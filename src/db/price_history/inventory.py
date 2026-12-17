@@ -20,6 +20,7 @@ import sqlite3
 import time
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -38,6 +39,7 @@ class _InventoryMixin:
     # Virtual Assets (STATE)
     # ------------------------------------------------------------------
     @with_db_retry(operation_name="add_virtual_item")
+    @with_db_lock
     def add_virtual_item(
         self, hash_name: str, buy_price: float, trade_lock_hours: int = 0,
         exclusive: bool = False,
@@ -71,6 +73,7 @@ class _InventoryMixin:
             f"strategy={strategy}, demand_ratio={demand_ratio:.1f})"
         )
 
+    @with_db_lock
     def mark_exclusive(self, row_id: int) -> None:
         """Mark a virtual_inventory row as exclusive (keep-forever)."""
         with self.state_conn:
@@ -79,6 +82,7 @@ class _InventoryMixin:
                 (row_id,),
             )
 
+    @with_db_lock
     def get_virtual_inventory(
         self, status: str = "idle", only_unlocked: bool = False
     ) -> list[dict[str, object]]:
@@ -92,12 +96,14 @@ class _InventoryMixin:
 
         return [dict(r) for r in self.state_conn.execute(query, params).fetchall()]
 
+    @with_db_lock
     def get_total_equity(self, current_balance: float) -> dict[str, float]:
         """Sandbox v9.5: Calculates Total Equity (Cash + Virtual Asset Value).
         v13.1: includes frozen_funds from Trade Protection holds."""
         row = self.state_conn.execute(
             "SELECT SUM(buy_price) as total_value, COUNT(*) as item_count "
-            "FROM virtual_inventory WHERE status != 'sold'"
+            # 'phantom' is not in the real inventory any more, so it is not an asset
+            "FROM virtual_inventory WHERE status NOT IN ('sold', 'phantom', 'failed')"
         ).fetchone()
 
         asset_value = row["total_value"] or 0.0
@@ -114,6 +120,7 @@ class _InventoryMixin:
             "count": item_count,
         }
 
+    @with_db_lock
     def get_frozen_funds(self) -> float:
         """Total sell_price of sold items whose funds are still held (Trade Protection)."""
         now = clock.now_ts()
@@ -124,6 +131,7 @@ class _InventoryMixin:
         ).fetchone()
         return float(row["total"] or 0.0)
 
+    @with_db_lock
     def set_funds_hold(self, row_id: int, hold_until: float) -> None:
         """Mark a sold item's proceeds as frozen until hold_until."""
         with self.state_conn:
@@ -132,6 +140,7 @@ class _InventoryMixin:
                 (hold_until, row_id),
             )
 
+    @with_db_lock
     def set_rollback_refund(self, dm_offer_id: str) -> None:
         """Mark item as rollback refund (net PnL = 0, not a loss)."""
         row = self.find_by_dm_offer_id(dm_offer_id)
@@ -143,6 +152,7 @@ class _InventoryMixin:
                     (int(row["id"]),),
                 )
 
+    @with_db_lock
     def release_expired_funds(self) -> int:
         """Release funds holds that have expired. Returns count of released items."""
         now = clock.now_ts()
@@ -154,11 +164,12 @@ class _InventoryMixin:
             )
             return cursor.rowcount
 
+    @with_db_lock
     def calculate_vwap(self, hash_name: str) -> float:
         """Calculates Volume-Weighted Average Price for currently held items."""
         row = self.state_conn.execute(
             "SELECT AVG(buy_price) as avg_price FROM virtual_inventory "
-            "WHERE hash_name = ? AND status != 'sold'",
+            "WHERE hash_name = ? AND status NOT IN ('sold', 'phantom', 'failed')",
             (hash_name,),
         ).fetchone()
         return row["avg_price"] or 0.0
@@ -171,6 +182,7 @@ class _InventoryMixin:
         return sanitized[:128]
 
     @with_db_retry(operation_name="update_virtual_status")
+    @with_db_lock
     def update_virtual_status(self, item_id: int, new_status: str) -> None:
         with self.state_conn:
             self.state_conn.execute(
@@ -179,6 +191,7 @@ class _InventoryMixin:
             )
 
     @with_db_retry(operation_name="record_virtual_sale")
+    @with_db_lock
     def record_virtual_sale(self, item_id: int, sell_price: float, fee_paid: float) -> None:
         with self.state_conn:
             row = self.state_conn.execute(
@@ -198,6 +211,7 @@ class _InventoryMixin:
     # v12.5: Production sell-side helpers
     # ------------------------------------------------------------------
     @with_db_retry(operation_name="attach_dm_item_id")
+    @with_db_lock
     def attach_dm_item_id(self, row_id: int, dm_item_id: str) -> None:
         """Link a virtual_inventory row to its real DMarket itemId.
 
@@ -213,6 +227,7 @@ class _InventoryMixin:
                 (dm_item_id, row_id),
             )
 
+    @with_db_lock
     def find_by_dm_item_id(self, dm_item_id: str) -> sqlite3.Row | None:
         """Look up virtual_inventory by DMarket's itemId (for inventory sync)."""
         if not dm_item_id:
@@ -222,6 +237,7 @@ class _InventoryMixin:
             (dm_item_id,),
         ).fetchone()
 
+    @with_db_lock
     def find_by_dm_offer_id(self, dm_offer_id: str) -> sqlite3.Row | None:
         """Look up virtual_inventory by DMarket's offerId (for sell notifications)."""
         if not dm_offer_id:
@@ -232,6 +248,7 @@ class _InventoryMixin:
         ).fetchone()
 
     @with_db_retry(operation_name="mark_listed")
+    @with_db_lock
     def mark_listed(self, row_id: int, dm_offer_id: str, list_price: float) -> None:
         """Mark a virtual item as successfully listed on DMarket.
 
@@ -252,6 +269,7 @@ class _InventoryMixin:
             )
 
     @with_db_retry(operation_name="mark_list_failed")
+    @with_db_lock
     def mark_list_failed(self, row_id: int, error_msg: str) -> None:
         """Record a failed listing attempt; status stays 'idle' so we retry next cycle."""
         with self.state_conn:
@@ -262,6 +280,7 @@ class _InventoryMixin:
                 (error_msg[:500] if error_msg else None, row_id),
             )
 
+    @with_db_lock
     def get_stale_listings(self, max_age_seconds: int) -> list[sqlite3.Row]:
         """Get items that have been listed for >max_age_seconds.
 
@@ -280,6 +299,7 @@ class _InventoryMixin:
             (cutoff,),
         ).fetchall()
 
+    @with_db_lock
     def get_recent_sales(self, since_ts: float) -> list[sqlite3.Row]:
         """Get items sold since timestamp (for daily PnL calc)."""
         return self.state_conn.execute(
@@ -292,6 +312,7 @@ class _InventoryMixin:
             (since_ts,),
         ).fetchall()
 
+    @with_db_lock
     def get_virtual_inventory_locked_value(self) -> float:
         """v14.4: Total USD value of idle-but-trade-locked items."""
         now = clock.now_ts()
@@ -303,6 +324,7 @@ class _InventoryMixin:
         ).fetchone()
         return float(row["total"] or 0)
 
+    @with_db_lock
     def get_virtual_inventory_weekly_sales(self) -> float:
         """v14.4: Total USD sales in the last 7 days."""
         cutoff = clock.now_ts() - 7 * 24 * 3600

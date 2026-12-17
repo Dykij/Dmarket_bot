@@ -4,29 +4,22 @@ test_algo_pack.py — Comprehensive tests for all algo_pack modules.
 Tests each algorithm independently with synthetic data.
 """
 
-import random
-import pytest
 
-from src.analysis.algo_pack.trend_strength import (
-    lis_length,
-    trend_strength,
+from src.analysis.algo_pack.bayesian_stats import (
+    BetaDistribution,
 )
 from src.analysis.algo_pack.ewma import (
+    adaptive_kelly_fraction,
     ewma,
     ewma_volatility,
-    adaptive_kelly_fraction,
 )
 from src.analysis.algo_pack.regime_detector import (
     MarkovRegimeDetector,
 )
-from src.analysis.algo_pack.bayesian_stats import (
-    BetaDistribution,
+from src.analysis.algo_pack.trend_strength import (
+    lis_length,
+    trend_strength,
 )
-from src._archived.spread_optimizer import (
-    find_optimal_min_spread,
-    estimate_spread_distribution,
-)
-
 
 # ══════════════════════════════════════════════════════════════════════
 # Trend Strength (LIS)
@@ -170,31 +163,3 @@ class TestBayesianStats:
         d.update_batch(15, 10)
         c = d.conservative_estimate()
         assert c <= d.mean
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Spread Optimizer (Binary Search)
-# ══════════════════════════════════════════════════════════════════════
-
-class TestSpreadOptimizer:
-    def test_returns_valid_range(self):
-        random.seed(42)
-        history = []
-        for _ in range(100):
-            s = random.uniform(0.01, 0.10)
-            wr = min(0.9, 0.3 + s * 8)
-            won = random.random() < wr
-            history.append({"spread_pct": round(s, 3), "profit": 1.0 if won else -0.5})
-
-        opt = find_optimal_min_spread(history, target_win_rate=0.55)
-        assert 0.01 <= opt <= 0.15
-
-    def test_empty_history(self):
-        opt = find_optimal_min_spread([], target_win_rate=0.55)
-        assert 0.01 <= opt <= 0.15
-
-    def test_stats(self):
-        history = [{"spread_pct": 0.03}, {"spread_pct": 0.05}, {"spread_pct": 0.07}]
-        stats = estimate_spread_distribution(history)
-        assert stats["count"] == 3
-        assert stats["mean"] == pytest.approx(0.05, abs=0.01)

@@ -342,7 +342,7 @@ class TestServerLifecycle:
     @pytest.mark.asyncio
     async def test_stop_with_none_is_noop(self) -> None:
         """stop_health_server(None) must not crash."""
-        await stop_health_server(None)  # should be silent no-op
+        assert await stop_health_server(None) is None
 
 
 # =====================================================================

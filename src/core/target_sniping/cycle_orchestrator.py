@@ -4,7 +4,7 @@ cycle_orchestrator.py — Pipeline stage extraction from SnipingLoop.run_cycle()
 Decomposes the monolithic run_cycle() into discrete, testable stages:
     1. _stage_prepare       — counters, balance, oracle init
     2. _stage_scan          — aggregated prices + secondary scans
-    3. _stage_prefetch      — bulk fees, sales cache, pump detection
+    3. _stage_prefetch      — fee list, sales cache, pump detection
     4. _stage_evaluate      — parallel candidate evaluation
     5. _stage_execute       — instant buys + limit orders
     6. _stage_postprocess   — resale, repricing, telemetry
@@ -17,39 +17,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, field
 from typing import Any
 
 from src.config import Config
+from src.core.target_sniping.cycle_context import (
+    CycleContext,  # noqa: F401
+)
 from src.core.target_sniping.item_utils import get_item_title
 from src.db.price_history import price_db
 from src.utils import clock
+from src.utils.fee_utils import refresh_fee_schedule
 
 logger = logging.getLogger("SnipingBot")
-
-
-@dataclass
-class CycleContext:
-    """Shared state passed between pipeline stages."""
-    game_id: str = ""
-    current_balance: float = 0.0
-    effective_balance: float = 0.0
-    # Cash + open inventory at cost; None if it could not be read (legacy risk input).
-    current_equity: float | None = None
-    dynamic_max_price: float = 0.0
-    agg_prices: dict[str, Any] = field(default_factory=dict)
-    items: list[dict[str, Any]] = field(default_factory=list)
-    bulk_fees: dict[str, float] = field(default_factory=dict)
-    current_margin: float = 0.0
-    instant_buys: list[dict[str, Any]] = field(default_factory=list)
-    is_fresh_cycle: bool = False
-    cursor_key: str = ""
-    # v15.2: Triple balance tracking
-    balance_before: float = 0.0      # Balance before cycle starts
-    balance_during: float = 0.0      # Balance before each buy (re-checked)
-    balance_after: float = 0.0       # Balance after all sells complete
-    total_spent: float = 0.0         # Total USD spent this cycle
-    total_earned: float = 0.0        # Total USD earned this cycle (from sells)
 
 
 class CycleOrchestrator:
@@ -162,8 +141,10 @@ class CycleOrchestrator:
         if not Config.DEMAND_STRATEGY_ENABLED:
             return
         try:
-            from src.analysis.microstructure.obi import normalized_obi, ofi as ofi_func
             import json as _json
+
+            from src.analysis.microstructure.obi import normalized_obi
+            from src.analysis.microstructure.obi import ofi as ofi_func
             if not hasattr(self, '_obi_cache'):
                 self._obi_cache = {}
             for title, data in ctx.agg_prices.items():
@@ -323,19 +304,8 @@ class CycleOrchestrator:
         return items
 
     async def _stage_prefetch(self, ctx: CycleContext) -> CycleContext:
-        """Stage 3: Pre-fetch bulk fees, sales cache, pump detection."""
-        # Bulk fees
-        candidate_ids = [
-            (it.get("offerId", "") or it.get("itemId", ""))
-            for it in ctx.items
-            if (it.get("offerId") or it.get("itemId"))
-            and int(it.get("priceCents", 0) or it.get("price", {}).get("USD", 0)) > 0
-        ]
-        if candidate_ids:
-            try:
-                ctx.bulk_fees = await self.client.get_item_fee_bulk(ctx.game_id, candidate_ids)
-            except Exception:
-                ctx.bulk_fees = {}
+        """Stage 3: Refresh the fee list, sales cache, pump detection."""
+        await refresh_fee_schedule(self.client, ctx.game_id)
 
         # Pump detection
         if self.pump_detector is not None:
@@ -399,7 +369,7 @@ class CycleOrchestrator:
             async with sem:
                 return await self._evaluate_candidate(
                     item=item, game_id=ctx.game_id,
-                    agg_prices=ctx.agg_prices, bulk_fees=ctx.bulk_fees,
+                    agg_prices=ctx.agg_prices,
                     current_margin=ctx.current_margin,
                     current_balance=ctx.current_balance,
                     effective_balance=ctx.effective_balance,

@@ -161,11 +161,11 @@ async def test_s10_unrounded_target_sell_after_rounding(monkeypatch: pytest.Monk
     assert lp >= target
 
 
-async def test_s10_poc_does_not_raise_low_reference(monkeypatch: pytest.MonkeyPatch) -> None:
-    # cs already below the floor (pre-existing case): a lower POC must not push it up to the floor.
+async def test_s10_low_reference_lists_at_target_sell(monkeypatch: pytest.MonkeyPatch) -> None:
+    # cs just above target_sell: neither a lower POC nor the 3% discount may go below target_sell.
     _cfg(monkeypatch, enabled=True)
     lp = await _list_price(monkeypatch, _trades([2.0] * 10), cs=9.6, target=9.5)
-    assert lp == round(min(9.6 * 0.97, 9.6 - resale_pricing.LIST_PRICE_DISCOUNT), 2)
+    assert lp == 9.5
 
 
 async def test_s10_poc_above_price_raises_it(monkeypatch: pytest.MonkeyPatch) -> None:

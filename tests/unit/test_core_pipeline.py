@@ -68,15 +68,10 @@ class TestValidations:
     def test_check_vwap_filter(self):
         """Test VWAP filter."""
         from src.core.target_sniping.validations import check_vwap_filter
-        # Should not crash even with empty data
-        try:
-            result = check_vwap_filter(
-                best_ask=13.0, title="AK-47 | Redline (FT)",
-                sales_cache=None, is_sandbox=True,
-            )
-            assert isinstance(result, dict)
-        except Exception:
-            pass  # May fail without DB, that's OK
+        result = check_vwap_filter(
+            best_ask=13.0, title="AK-47 | Redline (FT)", sales_cache=None,
+        )
+        assert result == {"pass": True, "signal": 0.0}  # no sales: nothing to compare with
 
 
 # ═══════════════════════════════════════════════════════════════════

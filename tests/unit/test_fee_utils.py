@@ -1,169 +1,138 @@
-"""Tests for fee_utils.py — unified fee source and regression guard."""
+"""fee_utils: real DMarket fee per title, 10% for everything not on the reduced-fee list."""
 
 from __future__ import annotations
+
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from src.config import Config
+from src.core.target_sniping import position_guard
+from src.core.target_sniping.position_guard import _PositionGuardMixin
+from src.core.target_sniping.ranking import rank_candidates_by_spread
+from src.utils import clock, fee_utils
+from src.utils.fee_schedule import parse_customized_fees
 from src.utils.fee_utils import (
-    VERIFIED_DMARKET_FEE_RATE,
     get_sell_fee_rate,
     get_total_fee_rate,
+    refresh_fee_schedule,
+    sale_time_after_lock,
+    set_fee_schedule,
 )
 
-
-class TestGetSellFeeRate:
-    """Verify get_sell_fee_rate priority and fallback logic."""
-
-    def test_bulk_fees_takes_priority(self):
-        """API bulk_fees should override Config.FEE_RATE."""
-        bulk_fees = {"item_123": 0.03}  # 3% low-fee item
-        result = get_sell_fee_rate("item_123", bulk_fees)
-        assert result == 0.03
-
-    def test_bulk_fees_missing_item_falls_back_to_config(self):
-        """When item not in bulk_fees, fall back to Config."""
-        bulk_fees = {"other_item": 0.03}
-        result = get_sell_fee_rate("item_123", bulk_fees)
-        assert result == Config.FEE_RATE
-
-    def test_no_bulk_fees_uses_config(self):
-        """Without bulk_fees, use Config.FEE_RATE."""
-        result = get_sell_fee_rate("item_123", None)
-        assert result == Config.FEE_RATE
-
-    def test_empty_bulk_fees_uses_config(self):
-        """Empty bulk_fees dict falls back to Config."""
-        result = get_sell_fee_rate("item_123", {})
-        assert result == Config.FEE_RATE
-
-    def test_bulk_fees_invalid_rate_ignored(self):
-        """Invalid fee rates in bulk_fees (>1 or <=0) are ignored."""
-        bulk_fees = {"item_123": 1.5}  # Invalid
-        result = get_sell_fee_rate("item_123", bulk_fees)
-        assert result == Config.FEE_RATE
-
-    def test_verified_dmarket_fee_rate(self):
-        """Hardcoded verified fee rate should be 5%."""
-        assert VERIFIED_DMARKET_FEE_RATE == 0.05
-
-    def test_config_fee_rate_matches_verified(self):
-        """Config.FEE_RATE should match verified DMarket fee."""
-        # This test will FAIL if .env has FEE_RATE=0.025
-        assert Config.FEE_RATE == pytest.approx(VERIFIED_DMARKET_FEE_RATE, abs=0.01), (
-            f"Config.FEE_RATE={Config.FEE_RATE} differs from "
-            f"verified DMarket fee={VERIFIED_DMARKET_FEE_RATE}. "
-            f"Update .env FEE_RATE to match."
-        )
+NOW = 1_796_000_000.0
+DAY = 86400
+REDUCED = "AK-47 | Redline (Field-Tested)"
 
 
-class TestGetTotalFeeRate:
-    """Verify total fee rate (sell + withdrawal)."""
-
-    def test_total_fee_includes_withdrawal(self):
-        """Total fee = sell fee + withdrawal fee."""
-        result = get_total_fee_rate()
-        expected = Config.FEE_RATE + Config.WITHDRAWAL_FEE_RATE
-        assert result == pytest.approx(expected, abs=0.001)
-
-    def test_total_fee_with_bulk_fees(self):
-        """Total fee with API data includes withdrawal."""
-        bulk_fees = {"item_123": 0.03}
-        result = get_total_fee_rate("item_123", bulk_fees)
-        assert result == pytest.approx(0.03 + Config.WITHDRAWAL_FEE_RATE, abs=0.001)
+def _answer(expires_in: float = DAY, default: str = "0.1") -> dict:
+    return {
+        "defaultFee": {"minAmount": 1, "fraction": default},
+        "reducedFees": [{
+            "title": REDUCED, "fraction": "0.02", "minPrice": 100, "maxPrice": 5000,
+            "expiresAt": int(NOW + expires_in),
+        }],
+    }
 
 
-class TestFeeConsistencyRegression:
-    """
-    Regression test for the FEE_RATE desync incident.
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clock, "now_ts", lambda: NOW)
 
-    Incident (2026-08-05): .env had FEE_RATE=0.025 (2.5%) but DMarket
-    charges 5%. The bot bought AK-47 Redline at $10.00 and sold at $10.19,
-    losing $0.3195 per trade (112 trades, total -$33.74).
 
-    Root cause: resale_dry.py used Config.FEE_RATE (2.5%) while the actual
-    DMarket fee was 5%. Later, hardcoded 0.05 was replaced with Config.FEE_RATE,
-    making the bug worse.
+def test_unknown_fee_is_ten_percent_whatever_config_says(monkeypatch) -> None:
+    monkeypatch.setattr(Config, "FEE_RATE", 0.05)
+    assert get_sell_fee_rate() == 0.10
+    assert get_sell_fee_rate(REDUCED, 10.0) == 0.10  # list not loaded
 
-    This test ensures all critical P&L paths use get_sell_fee_rate() which
-    validates Config.FEE_RATE against the verified DMarket fee rate.
-    """
 
-    def test_resale_dry_uses_fee_utils(self):
-        """resale_dry.py should use get_sell_fee_rate(), not Config.FEE_RATE."""
-        import ast
-        import pathlib
+@pytest.mark.parametrize(
+    ("title", "price", "expected"),
+    [
+        (REDUCED, 10.0, 0.02),
+        (REDUCED, 50.0, 0.02),   # maxPrice is inclusive
+        (REDUCED, 50.01, 0.10),  # above the price range
+        (REDUCED, 0.99, 0.10),   # below the price range
+        ("Not listed", 10.0, 0.10),
+    ],
+)
+def test_fee_by_title_and_price(title: str, price: float, expected: float) -> None:
+    set_fee_schedule(parse_customized_fees(_answer()))
+    assert get_sell_fee_rate(title, price) == pytest.approx(expected)
 
-        source = pathlib.Path("src/core/target_sniping/resale_dry.py").read_text()
-        tree = ast.parse(source)
 
-        # Find all Name nodes that reference Config.FEE_RATE
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute):
-                if (hasattr(node.value, 'attr') and node.value.attr == 'FEE_RATE'
-                        and hasattr(node.value, 'value')
-                        and hasattr(node.value.value, 'id')
-                        and node.value.value.id == 'Config'):
-                    # Check if it's inside a multiply operation (fee calculation)
-                    # Config.FEE_RATE should NOT appear in fee calculations
-                    pytest.fail(
-                        "resale_dry.py still uses Config.FEE_RATE directly. "
-                        "Should use get_sell_fee_rate() from fee_utils."
-                    )
+def test_reduced_fee_must_outlive_the_trade_lock(monkeypatch) -> None:
+    set_fee_schedule(parse_customized_fees(_answer(expires_in=3 * DAY)))
+    monkeypatch.setattr(Config, "TRADE_LOCK_HOURS", 0)
+    assert get_sell_fee_rate(REDUCED, 10.0, sale_time_after_lock()) == pytest.approx(0.02)
+    monkeypatch.setattr(Config, "TRADE_LOCK_HOURS", 168)
+    assert get_sell_fee_rate(REDUCED, 10.0, sale_time_after_lock()) == pytest.approx(0.10)
 
-    def test_ak47_redline_scenario_rejected(self):
-        """
-        The exact AK-47 Redline scenario from the incident.
 
-        Buy $10.00, sell $10.19, with actual DMarket fee (5%):
-        net_margin = (10.19 - 10.00) / 10.00 - 0.05 = -3.1%
+def test_total_fee_adds_withdrawal(monkeypatch) -> None:
+    monkeypatch.setattr(Config, "WITHDRAWAL_FEE_RATE", 0.01)
+    assert get_total_fee_rate() == pytest.approx(0.11)
 
-        This MUST be rejected by the net margin gate.
-        """
-        buy_price = 10.00
-        sell_price = 10.19
-        fee_rate = get_sell_fee_rate()  # Should be 0.05 (5%)
-        total_fee = fee_rate + Config.WITHDRAWAL_FEE_RATE
 
-        net_margin = ((sell_price - buy_price) / buy_price - total_fee) * 100
+@pytest.mark.parametrize("bad", ["abc", None, "0", "1.5"])
+def test_unreadable_reduced_entry_pays_default(bad) -> None:
+    raw = _answer()
+    raw["reducedFees"][0]["fraction"] = bad
+    set_fee_schedule(parse_customized_fees(raw))
+    assert get_sell_fee_rate(REDUCED, 10.0) == pytest.approx(0.10)
 
-        # With 5% fee: net = (0.19/10.00 - 0.055) * 100 = -3.6%
-        assert net_margin < 0, (
-            f"AK-47 Redline scenario should have negative margin, "
-            f"got {net_margin:.2f}%"
-        )
 
-    def test_three_pnl_paths_give_same_fee(self):
-        """
-        Verify that at least 3 critical P&L paths compute the same fee
-        for the same item price.
+@pytest.mark.asyncio
+async def test_refresh_loads_once_and_respects_the_interval(monkeypatch) -> None:
+    client = AsyncMock()
+    client.get_customized_fees_all.return_value = _answer()
+    await refresh_fee_schedule(client, "a8db")
+    await refresh_fee_schedule(client, "a8db")
+    assert client.get_customized_fees_all.await_count == 1
+    assert get_sell_fee_rate(REDUCED, 10.0) == pytest.approx(0.02)
 
-        This is the side-by-side comparison requested in the task.
-        """
-        sell_price = 10.19
-        item_id = "test_item"
-        bulk_fees = {item_id: 0.05}
+    monkeypatch.setattr(clock, "now_ts", lambda: NOW + fee_utils._REFRESH_SECONDS)
+    await refresh_fee_schedule(client, "a8db")
+    assert client.get_customized_fees_all.await_count == 2
 
-        # Path 1: fee_utils (unified source)
-        fee1 = sell_price * get_sell_fee_rate(item_id, bulk_fees)
 
-        # Path 2: fee_utils total (with withdrawal)
-        fee2 = sell_price * get_total_fee_rate(item_id, bulk_fees)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [RuntimeError("503"), {}, {"defaultFee": {}, "reducedFees": []}])
+async def test_failed_refresh_keeps_the_old_list_and_retries(monkeypatch, answer) -> None:
+    set_fee_schedule(parse_customized_fees(_answer()))
+    client = AsyncMock()
+    client.get_customized_fees_all.side_effect = [answer, _answer(default="0.07")]
+    await refresh_fee_schedule(client, "a8db")
+    assert get_sell_fee_rate(REDUCED, 10.0) == pytest.approx(0.02)
+    assert get_sell_fee_rate("Not listed", 10.0) == pytest.approx(0.10)
 
-        # Path 3: Config-based (should match after .env fix)
-        fee3 = sell_price * Config.FEE_RATE
+    monkeypatch.setattr(clock, "now_ts", lambda: NOW + fee_utils._RETRY_SECONDS)
+    await refresh_fee_schedule(client, "a8db")
+    assert get_sell_fee_rate("Not listed", 10.0) == pytest.approx(0.07)
 
-        # All should give the same sell fee
-        assert fee1 == pytest.approx(fee3, abs=0.001), (
-            f"fee_utils ({fee1:.4f}) != Config ({fee3:.4f})"
-        )
 
-        # Total fee should be sell + withdrawal
-        assert fee2 == pytest.approx(fee1 + sell_price * Config.WITHDRAWAL_FEE_RATE, abs=0.001)
+@pytest.mark.usefixtures("no_trade_lock")
+def test_ranking_uses_the_fee_of_each_title() -> None:
+    """8% spread: profitable at 2%, a loss at 10%."""
+    set_fee_schedule(parse_customized_fees(_answer()))
+    agg = {
+        t: {"best_bid": 10.8, "best_ask": 10.0, "ask_count": 5, "bid_count": 5}
+        for t in (REDUCED, "Not listed")
+    }
+    ranked = rank_candidates_by_spread([{"title": t} for t in agg], agg)
+    assert [title for title, _ in ranked] == [REDUCED]
 
-        # Print for RAW comparison
-        print(f"\n  Fee comparison for sell_price=${sell_price}:")
-        print(f"    fee_utils.get_sell_fee_rate(): ${fee1:.4f}")
-        print(f"    fee_utils.get_total_fee_rate(): ${fee2:.4f}")
-        print(f"    Config.FEE_RATE:               ${fee3:.4f}")
-        print(f"    Config.WITHDRAWAL_FEE_RATE:    ${sell_price * Config.WITHDRAWAL_FEE_RATE:.4f}")
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("bid", "sold"), [(10.0, 0), (9.6, 0), (9.4, 1)])
+async def test_stop_loss_ignores_the_fee_level(monkeypatch, bid: float, sold: int) -> None:
+    """With a 10% fee inside the 10% threshold an unchanged price would dump the position."""
+    monkeypatch.setattr(position_guard, "STOP_LOSS_PCT", 10.0)
+    monkeypatch.setattr(position_guard, "STOP_LOSS_MIN_AGE_HOURS", 0)
+    monkeypatch.setattr(position_guard, "STOP_LOSS_ENABLED", True)
+    guard = _PositionGuardMixin()
+    guard._get_current_price = AsyncMock(return_value=bid)
+    guard._execute_liquidation = AsyncMock(side_effect=lambda items, *_: len(items))
+    row = {"id": 1, "hash_name": "Not listed", "buy_price": 10.0, "acquired_at": NOW - DAY}
+    with patch.object(position_guard, "_run_db", AsyncMock(return_value=[row])):
+        assert await guard.check_stop_losses("a8db") == sold

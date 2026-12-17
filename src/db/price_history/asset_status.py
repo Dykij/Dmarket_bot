@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.db.db_lock import with_db_lock
 from src.db.db_retry import with_db_retry
 from src.utils import clock
 
@@ -25,6 +26,7 @@ class _AssetStatusMixin:
     state_conn: Any  # sqlite3.Connection
 
     @with_db_retry(operation_name="update_asset_status")
+    @with_db_lock
     def update_asset_status(
         self,
         item_id: str,
@@ -56,6 +58,7 @@ class _AssetStatusMixin:
                     (item_id, title, status, finalization_time, now, now),
                 )
 
+    @with_db_lock
     def get_asset_status(self, item_id: str) -> dict[str, Any] | None:
         """Get the current status of an asset. Returns None if unknown."""
         row = self.state_conn.execute(
@@ -72,6 +75,7 @@ class _AssetStatusMixin:
             "updated_at": row["updated_at"],
         }
 
+    @with_db_lock
     def mark_reverted(self, item_id: str) -> None:
         """Convenience: mark an asset as reverted."""
         existing = self.get_asset_status(item_id)
@@ -79,6 +83,7 @@ class _AssetStatusMixin:
         self.update_asset_status(item_id, title, "reverted", finalization_time=0.0)
         logger.warning(f"[DB] Asset {item_id} ({title}) marked as REVERTED")
 
+    @with_db_lock
     def is_known_item(self, item_id: str) -> bool:
         """Returns True if we've ever tracked this item_id."""
         row = self.state_conn.execute(

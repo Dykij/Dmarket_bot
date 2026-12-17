@@ -59,6 +59,7 @@ class TestRankCandidatesBySpread:
         ]
         assert result[0][1] > result[1][1] > result[2][1]
 
+    @pytest.mark.usefixtures("fee_5pct")
     def test_filters_zero_bid_or_ask(self):
         items = [{"title": "X"}, {"title": "Y"}, {"title": "Z"}]
         agg = {

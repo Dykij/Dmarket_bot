@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.core.target_sniping.item_utils import get_skin_family
 from src.utils import clock
 
 
@@ -40,26 +41,12 @@ _ROUND_FLOATS = {0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875}
 # Phase premiums (Doppler, Gamma Doppler, etc.)
 _PHASE_PREMIUM: dict[str, float] = {
     "Ruby": 5.0,
-    "ruby": 5.0,
     "Sapphire": 5.0,
-    "sapphire": 5.0,
     "Black Pearl": 4.0,
-    "blackpearl": 4.0,
-    "black_pearl": 4.0,
-    "Emerald": 4.0,
-    "emerald": 4.0,
     "Phase 2": 1.5,
-    "phase2": 1.5,
-    "P2": 1.5,
     "Phase 4": 1.3,
-    "phase4": 1.3,
-    "P4": 1.3,
     "Phase 1": 1.02,
-    "phase1": 1.02,
-    "P1": 1.02,
     "Phase 3": 1.0,
-    "phase3": 1.0,
-    "P3": 1.0,
 }
 
 # Blue Gem paint seeds (Case Hardened patterns with >70% blue)
@@ -152,6 +139,8 @@ class _PricingMixin:
             float_val = float(float_str)
         except (ValueError, TypeError):
             return 1.0
+        if float_val <= 0:  # v2 sends "0" for items without wear (cases, stickers)
+            return 1.0
 
         multiplier = 1.0
 
@@ -177,70 +166,51 @@ class _PricingMixin:
     # Pattern / Phase / Paint Premium (v14.6: Crimson Web, Fire & Ice, Fade, Blue Gem)
     # ------------------------------------------------------------------
     @staticmethod
-    def _calculate_pattern_premium(attrs: dict[str, Any]) -> float:
-        """Returns a price multiplier based on rare phases, patterns, paint seeds.
+    def _calculate_pattern_premium(attrs: dict[str, Any], title: str) -> float:
+        """Price multiplier for a rare phase, pattern or fade of this particular skin.
 
-        Covers: Doppler phases (Ruby/Sapphire/Emerald/Black Pearl/P1-P4),
-        Gamma Doppler phases, Blue/Gold/Green Gem (Case Hardened),
-        Fire & Ice + tri-color (Marble Fade), Tiger Tooth brightness,
-        Crimson Web (3+ webs), Fade percentage.
+        A seed means something only for its own skin: without the title check 428 of 1000
+        seeds gave 1.1x-5x to any weapon. `attrs` comes from get_rarity_attributes().
         """
+        family = get_skin_family(title)
         try:
-            phase = attrs.get("phase", "")
-            paint_seed_str = attrs.get("paintSeed", "0")
-            paint_seed = int(paint_seed_str)
+            seed = int(attrs.get("paintSeed") or 0)
         except (ValueError, TypeError):
-            phase = ""
-            paint_seed = 0
+            seed = 0
+        try:
+            fade_pct = float(attrs.get("fadePercent") or 0)
+        except (ValueError, TypeError):
+            fade_pct = 0.0
 
         multiplier = 1.0
+        if family == "Doppler":
+            multiplier = _PHASE_PREMIUM.get(attrs.get("phase", ""), 1.0)
+        elif family == "Gamma Doppler":
+            multiplier = _GAMMA_DOPPLER_PHASES.get(attrs.get("phase", ""), 1.0)
+        elif family == "Case Hardened":
+            multiplier = max([1.0, *(m for seeds, m in _CASE_HARDENED_TIERS.values() if seed in seeds)])
+        elif family == "Marble Fade":
+            if seed in _FIRE_ICE_SEEDS:
+                multiplier = 5.0
+            elif seed in _MARBLE_FADE_TRICOLOR_SEEDS:
+                multiplier = 1.5
+        elif family == "Tiger Tooth":
+            if seed in _TIGER_TOOTH_BRIGHT_SEEDS:
+                multiplier = 1.10
+        elif family == "Crimson Web":
+            if seed in _CRIMSON_WEB_3WEB_SEEDS:
+                multiplier = 2.0
+        elif family == "Fade":  # percentage is sent by DMarket, "0" when not applicable
+            if fade_pct >= 100:
+                multiplier = 2.5
+            elif fade_pct >= 98:
+                multiplier = 2.0
+            elif fade_pct >= 95:
+                multiplier = 1.5
 
-        # 1. Phase-based premium (Doppler, Gamma Doppler, etc.)
-        phase_mult = _PHASE_PREMIUM.get(phase, 1.0)
-        if phase_mult > multiplier:
-            multiplier = phase_mult
-
-        # 1b. Gamma Doppler phases
-        gamma_mult = _GAMMA_DOPPLER_PHASES.get(phase, 1.0)
-        if gamma_mult > multiplier:
-            multiplier = gamma_mult
-
-        # 2. Blue Gem detection (Case Hardened patterns)
-        if paint_seed in _BLUE_GEM_SEEDS:
-            multiplier = max(multiplier, 3.0)
-
-        # 2b. Case Hardened gold/green patterns
-        for tier_name, (seeds, mult) in _CASE_HARDENED_TIERS.items():
-            if tier_name != "blue_gem" and paint_seed in seeds:
-                multiplier = max(multiplier, mult)
-
-        # 3. Fire & Ice detection (Marble Fade)
-        if paint_seed in _FIRE_ICE_SEEDS:
-            multiplier = max(multiplier, 5.0)
-
-        # 3b. Marble Fade tri-color (premium over standard)
-        if paint_seed in _MARBLE_FADE_TRICOLOR_SEEDS:
-            multiplier = max(multiplier, 1.5)
-
-        # 3c. Tiger Tooth bright patterns
-        if paint_seed in _TIGER_TOOTH_BRIGHT_SEEDS:
-            multiplier = max(multiplier, 1.10)
-
-        # 4. Crimson Web 3+ webs
-        if paint_seed in _CRIMSON_WEB_3WEB_SEEDS:
-            multiplier = max(multiplier, 2.0)
-
-        # 5. Very low paint seed (clean corners on some knives)
-        if multiplier == 1.0 and 0 < paint_seed < 5:
+        # Very low paint seed (clean corners on some knives)
+        if multiplier == 1.0 and 0 < seed < 5 and title.startswith("★"):
             multiplier = 1.03
-
-        # 6. Fade % premium (from paint_seed mapping to fade percentage)
-        fade_pct = _estimate_fade_pct(paint_seed)
-        if fade_pct >= 98:
-            multiplier = max(multiplier, 2.5 if fade_pct >= 100 else 2.0)
-        elif fade_pct >= 95:
-            multiplier = max(multiplier, 1.5)
-
         return multiplier
 
     # ------------------------------------------------------------------
@@ -274,17 +244,3 @@ def _is_float_date(value: float) -> bool:
     except (ValueError, IndexError):
         pass
     return False
-
-
-def _estimate_fade_pct(paint_seed: int) -> int:
-    """Estimate Fade percentage from paint_seed (approximate).
-
-    Real fade % requires 3D rendering. This is a heuristic approximation.
-    Seeds 0-100 tend to be low fade, 900-1000 tend to be high fade.
-    """
-    if paint_seed <= 0:
-        return 85
-    fade = 80 + (paint_seed % 20)
-    if 900 <= paint_seed <= 1000:
-        fade = 95 + (paint_seed % 5)
-    return min(fade, 100)

@@ -29,23 +29,34 @@ import time
 from pathlib import Path
 from typing import Any
 
-from backtest.metrics import build_report, compute_mode_deltas, render_markdown
+from backtest.matrix_config import (  # noqa: F401
+    BALANCES,
+    CELLS,
+    EXPECTED_DATASET_SHA256,
+    FROZEN_REAL_DATA_COMMIT,
+    MODES,
+    REQUIRED_TAG,
+)
+from backtest.matrix_gates import (  # noqa: F401
+    GateError,
+    _git_output,
+    _run_preflight_gates,
+    check_clean_working_tree,
+    check_head_matches_tag,
+)
+from backtest.matrix_report import (  # noqa: F401
+    _build_matrix_report,
+    _render_matrix_markdown,
+    _write_report,
+)
 from backtest.run_one import build_isolated_env
-from backtest.snapshots import DEFAULT_MIN_RUN_ID, extract_run_id, identify_git_dataset
+from backtest.snapshots import DEFAULT_MIN_RUN_ID, extract_run_id
 
-MODES: tuple[str, ...] = ("M0", "M1", "M1-E3", "M1-S0")
-BALANCES: tuple[float, ...] = (43.0, 1000.0)
-FROZEN_REAL_DATA_COMMIT = "ed8c5f6d512bb9e59d7dba2b1857efcb286ed994"
-EXPECTED_DATASET_SHA256 = "4f6bebccd28ed7cce9a3631a624ffa26d65499e0aa609a80777d85d5fe9526cd"
-REQUIRED_TAG = "bt-v4"
 # Stage-2 before/after (2026-12-13, owner: «просто все на github перенести»): single cells only, never aggregated.
 STAGE2_TAGS: tuple[str, ...] = ("bt-s2-before", "bt-s2-after")
 CELL_TAGS: tuple[str, ...] = (REQUIRED_TAG, "bt-v4-probe", *STAGE2_TAGS)
 # O3b (2026-12-11, owner: «3, делай оба варианта»)
 BUY_INVERTED: bool = False
-CELLS: dict[str, tuple[str, float]] = {
-    f"{mode}_{int(balance)}": (mode, balance) for mode in MODES for balance in BALANCES
-}
 # Cells outside the official 8-cell matrix: allowed only with --cell, never part of aggregation.
 EXTRA_CELLS: dict[str, tuple[str, float]] = {"M1-ALL_1000": ("M1-ALL", 1000.0)}
 MANIFEST_IDENTITY_KEYS: tuple[str, ...] = (
@@ -60,87 +71,6 @@ MANIFEST_IDENTITY_KEYS: tuple[str, ...] = (
     "synthetic_test",
     "python_version",
 )
-
-
-class GateError(RuntimeError):
-    """Raised when a pre-flight gate fails."""
-
-
-def check_clean_working_tree(status_output: str) -> None:
-    """Gate (c): fail if git status --porcelain is non-empty."""
-    if status_output.strip():
-        raise GateError("Gate (c) failed: working tree is not clean (git status --porcelain is non-empty)")
-
-
-def check_head_matches_tag(head_sha: str, tag_sha: str | None, tag_name: str = REQUIRED_TAG) -> None:
-    """Gate (d): fail if tag is missing or HEAD != tag commit."""
-    if not tag_sha:
-        raise GateError(f"Gate (d) failed: tag {tag_name!r} not found")
-    if head_sha.strip() != tag_sha.strip():
-        raise GateError(f"Gate (d) failed: HEAD ({head_sha.strip()}) != {tag_name} ({tag_sha.strip()})")
-
-
-def _git_output(repo_root: Path, args: list[str]) -> str:
-    return subprocess.check_output(
-        ["/usr/bin/git", *args],
-        cwd=str(repo_root),
-        text=True,
-    ).strip()
-
-
-def _run_preflight_gates(
-    *,
-    repo_root: Path,
-    data_commit: str,
-    expect_tree_hash: str,
-    expect_files: int,
-    out_dir: Path,
-    i_understand: bool,
-    synthetic_test: bool,
-    required_tag: str = REQUIRED_TAG,
-) -> tuple[str, str, list[str]]:
-    """Run gates (p.3) and (a)-(f) BEFORE reading any snapshot contents."""
-    if synthetic_test and data_commit == FROZEN_REAL_DATA_COMMIT:
-        raise GateError("Gate (synthetic): --synthetic-test cannot be used with frozen real data commit")
-
-    if not i_understand:
-        raise GateError("Gate (a) failed: --i-understand-single-run is required")
-
-    if out_dir.exists():
-        raise GateError(f"Gate (b) failed: --out-dir already exists ({out_dir.name})")
-
-    head_sha = _git_output(repo_root, ["rev-parse", "HEAD"])
-    tag_name = "SYNTHETIC" if synthetic_test else required_tag
-
-    if not synthetic_test:
-        status_out = subprocess.check_output(
-            ["/usr/bin/git", "status", "--porcelain"],
-            cwd=str(repo_root),
-            text=True,
-        )
-        check_clean_working_tree(status_out)
-
-        tag_proc = subprocess.run(
-            ["/usr/bin/git", "rev-parse", f"{required_tag}^{{commit}}"],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-        )
-        tag_sha = tag_proc.stdout.strip() if tag_proc.returncode == 0 else None
-        check_head_matches_tag(head_sha, tag_sha, required_tag)
-
-    identity = identify_git_dataset(commit=data_commit, subdir="snapshots", repo_root=repo_root)
-    if identity.tree_hash != expect_tree_hash:
-        raise GateError(
-            f"Gate (e) failed: tree hash {identity.tree_hash} != expected {expect_tree_hash}"
-        )
-
-    if len(identity.paths) != expect_files:
-        raise GateError(
-            f"Gate (f) failed: snapshots file count {len(identity.paths)} != expected {expect_files}"
-        )
-
-    return head_sha, tag_name, identity.paths
 
 
 def _extract_and_hash_snapshots(
@@ -173,53 +103,6 @@ def _extract_and_hash_snapshots(
     sha_manifest = hashlib.sha256("\n".join(manifest_lines).encode("utf-8")).hexdigest()
     sha_concat = concat_hasher.hexdigest()
     return sha_manifest, sha_concat
-
-
-def _render_matrix_markdown(report: dict[str, Any], synthetic_test: bool) -> str:
-    """Render deterministic Markdown report without absolute paths or run timestamps."""
-    lines: list[str] = []
-    if synthetic_test:
-        lines.append("SYNTHETIC — НЕ РЕЗУЛЬТАТ")
-        lines.append("")
-
-    lines.extend([
-        "# Backtest v2 Matrix Report",
-        "",
-        "## Provenance & Configuration",
-        f"- Data commit: `{report['data_commit']}`",
-        f"- Snapshots tree hash: `{report['tree_hash']}` (`{report['files_count']}` files)",
-        f"- Dataset sha256 (manifest): `{report['sha256_manifest']}`",
-        f"- Dataset sha256 (concat): `{report['sha256_concat']}`",
-        f"- Matches expected sha256 (`{EXPECTED_DATASET_SHA256}`): `{report['matches_expected_sha256']}`",
-        f"- Code HEAD: `{report['code_head']}` | Tag: `{report['code_tag']}`",
-        f"- Python: `{report['python_version']}` | TZ: `{report['tz']}`",
-        f"- Decisions: `D9={report['decisions']['D9']}`, `D10={report['decisions']['D10']}`",
-        f"- Specs: `{', '.join(report['spec_refs'])}` | Defs: `{', '.join(report['report_defs'])}`",
-        f"- Calendar sha256 by mode: `{json.dumps(report['calendar_sha256_by_mode'], sort_keys=True)}`",
-        "",
-        "> Примечания: `drawdown_freeze_skips` — циклов, после которых заморозка активна; "
-        "разницы режимов — сумма P&L при f=5%, выход по bid.",
-        "",
-    ])
-
-    for bal_key in sorted(report["mode_deltas_by_balance"].keys(), key=lambda x: float(x)):
-        deltas = report["mode_deltas_by_balance"][bal_key]
-        lines.append(f"## Mode Deltas (Start Balance ${bal_key})")
-        lines.append("| Pair | Delta Sum PnL (5% bid) | Delta Closed | Delta Buys | Delta Velocity Skips |")
-        lines.append("|---|---:|---:|---:|---:|")
-        for label in sorted(deltas.keys()):
-            d = deltas[label]
-            lines.append(
-                f"| {label} | {d['delta_sum_pnl_f05_bid']:.4f} | {d['delta_closed_trades']} | "
-                f"{d['delta_buy_trades']} | {d['delta_velocity_skips']} |"
-            )
-        lines.append("")
-
-    for run_key in sorted(report["runs"].keys()):
-        lines.append(render_markdown(report["runs"][run_key]).strip())
-        lines.append("")
-
-    return "\n".join(lines).rstrip() + "\n"
 
 
 def execute_matrix(
@@ -324,75 +207,6 @@ def _run_cell(
             cmd.extend(["--titles-json", str(titles_json)])
         subprocess.check_call(cmd, env=clean_env)
     return json.loads(run_json.read_text(encoding="utf-8"))
-
-
-def _build_matrix_report(
-    *,
-    raw_runs: dict[str, dict[str, Any]],
-    synthetic_test: bool,
-    data_commit: str,
-    tree_hash: str,
-    files_count: int,
-    sha_manifest: str,
-    sha_concat: str,
-    head_sha: str,
-    tag_name: str,
-    python_version: str,
-) -> dict[str, Any]:
-    """Build the matrix report dict from the 8 run results (shared by full and aggregate modes)."""
-    runs_by_balance: dict[str, dict[str, dict[str, Any]]] = {}
-    for run_key, (mode, balance) in CELLS.items():
-        runs_by_balance.setdefault(str(int(balance)), {})[mode] = raw_runs[run_key]
-
-    calendar_sha256_by_mode = {
-        mode: raw_runs[f"{mode}_{int(BALANCES[0])}"]["calendar_sha256"]
-        for mode in MODES
-    }
-    applied_config_by_run = {
-        run_key: raw_runs[run_key]["applied_config"]
-        for run_key in sorted(raw_runs.keys())
-    }
-    mode_deltas_by_balance = {
-        bal_key: compute_mode_deltas(runs_by_balance[bal_key])
-        for bal_key in sorted(runs_by_balance.keys(), key=lambda x: float(x))
-    }
-    reports_by_run = {
-        run_key: build_report(raw_runs[run_key])
-        for run_key in sorted(raw_runs.keys())
-    }
-
-    return {
-        "synthetic_test": synthetic_test,
-        "data_commit": data_commit,
-        "tree_hash": tree_hash,
-        "files_count": files_count,
-        "sha256_manifest": sha_manifest,
-        "sha256_concat": sha_concat,
-        "matches_expected_sha256": (
-            sha_manifest == EXPECTED_DATASET_SHA256 or sha_concat == EXPECTED_DATASET_SHA256
-        ),
-        "code_head": head_sha,
-        "code_tag": tag_name,
-        "python_version": python_version,
-        "tz": "Europe/Bucharest",
-        "decisions": {"D9": "A", "D10": "A"},
-        "spec_refs": [
-            "research/dmarket-backtest-spec-v2-2026-12-05.md",
-            "research/dmarket-backtest-spec-v2-addenda-2026-12-05.md",
-        ],
-        "report_defs": ["P1", "P2", "P3", "P4"],
-        "calendar_sha256_by_mode": calendar_sha256_by_mode,
-        "applied_config_by_run": applied_config_by_run,
-        "mode_deltas_by_balance": mode_deltas_by_balance,
-        "runs": reports_by_run,
-    }
-
-
-def _write_report(out_dir: Path, report: dict[str, Any], synthetic_test: bool) -> None:
-    with open(out_dir / "report.json", "x", encoding="utf-8") as f_json:
-        f_json.write(json.dumps(report, sort_keys=True, indent=2))
-    with open(out_dir / "report.md", "x", encoding="utf-8") as f_md:
-        f_md.write(_render_matrix_markdown(report, synthetic_test=synthetic_test))
 
 
 def _sha256_file(path: Path) -> str:
