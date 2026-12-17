@@ -29,6 +29,28 @@ def get_item_title(item: dict[str, Any]) -> str:
     return ""
 
 
+def can_buy_and_resell(offer: dict[str, Any]) -> bool:
+    """False for an offer that cannot be bought now or whose item cannot be listed later.
+
+    Spec v2.0.0 (marketplacev2OfferV2): `locked` — "cannot be bought"; attributes
+    `saleRestricted`, `overstocked`, `sellUnavailable` — the item or title cannot be sold.
+    """
+    attrs = offer.get("attributes")
+    flags = attrs if isinstance(attrs, dict) else {}
+    return not (
+        offer.get("locked")
+        or flags.get("saleRestricted")
+        or flags.get("overstocked")
+        or flags.get("sellUnavailable")
+    )
+
+
+def usable_offers(page: dict[str, Any], title: str) -> list[dict[str, Any]]:
+    """Offers of a market page that are exactly `title` (the API matches a prefix) and tradable."""
+    offers = page.get("items") or page.get("objects") or []
+    return [o for o in offers if get_item_title(o) == title and can_buy_and_resell(o)]
+
+
 def get_rarity_attributes(item: dict[str, Any]) -> dict[str, Any]:
     """Float, pattern, phase, fade and stickers of an item, from the V1 or V2 format.
 

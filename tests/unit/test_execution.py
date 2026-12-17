@@ -309,7 +309,7 @@ class TestMultipleItems:
         mixin = _make_mixin()
 
         # Slippage check returns matching listing for each item
-        async def _slippage_check(game_id, limit, title):
+        async def _slippage_check(game_id, limit, title, **_filters):
             items_map = {
                 "Item A": dm.market_offer("i1", price_cents=1000),
                 "Item B": dm.market_offer("i2", price_cents=800),

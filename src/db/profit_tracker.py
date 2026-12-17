@@ -168,6 +168,34 @@ class ProfitTrackerDB:
             "hold_days": hold_days,
         }
 
+    @with_db_retry(operation_name="profit_tracker.record_revert")
+    def record_revert(self, item_name: str, sell_price: float) -> bool:
+        """Undo the latest record_sell of this item at this price: the sale was reverted.
+
+        The trade leaves the statistics (win rate, Kelly) and the buy is open again.
+        """
+        trade = self.conn.execute('''
+            SELECT id, buy_price, net_profit, date(trade_date, 'localtime') AS day FROM trades
+            WHERE item_name = ? AND ABS(sell_price - ?) < 0.005
+            ORDER BY id DESC LIMIT 1
+        ''', (item_name, sell_price)).fetchone()
+        if not trade:
+            logger.warning(f"[TRADE-HISTORY] REVERT {item_name} @ ${sell_price:.2f} — NO MATCHING SELL")
+            return False
+        with self.conn:
+            self.conn.execute('DELETE FROM trades WHERE id = ?', (trade["id"],))
+            self.conn.execute('''
+                UPDATE open_positions SET sold = 0 WHERE id = (
+                    SELECT id FROM open_positions
+                    WHERE item_name = ? AND buy_price = ? AND sold = 1 ORDER BY id DESC LIMIT 1)
+            ''', (item_name, trade["buy_price"]))
+            self.conn.execute('''
+                UPDATE daily_pnl SET total_profit = total_profit - ?, trades_count = trades_count - 1
+                WHERE date = ?
+            ''', (trade["net_profit"], trade["day"]))
+        logger.info(f"[TRADE-HISTORY] REVERT {item_name}: ${trade['net_profit']:+.2f} taken back")
+        return True
+
     def get_recent_trades(self, item_name: str | None = None, days: int = 30) -> list[dict]:
         """Get recent trades, newest first: for one title, or for all titles when it is None."""
         cutoff = datetime.now().date().isoformat()

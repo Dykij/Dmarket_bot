@@ -40,6 +40,52 @@ def _get_notifier():
     return notifier
 
 
+# A sale can be reverted until Trade Protection ends (7 days after it). Sold rows are watched
+# for longer: the bot may have been off, and the sale is dated by when the bot noticed it.
+REVERT_WATCH_SECONDS = 14 * 24 * 3600
+
+
+async def _record_confirmed_buy(title: str, buy_price: float) -> None:
+    """A buy whose answer was lost turned out to be successful: add it to the trade history."""
+    logger.warning(f"[SYNC] {title}: buy at ${buy_price:.2f} without an answer is confirmed by the inventory")
+    try:
+        from src.db.profit_tracker import db as profit_db
+        await asyncio.to_thread(profit_db.record_buy, title, buy_price)
+    except Exception as e:
+        logger.warning(f"profit_tracker.record_buy failed: {e}")
+
+
+async def _record_revert(bot: Any, row: Any, *, counted_as_sale: bool) -> None:
+    """The sale was reverted: there is no revenue, and a profit already counted is taken back.
+
+    The docs promise the refund to the BUYER and say nothing about the seller's item, so the
+    row stays closed until the inventory sync sees the item again (_sync_real_inventory).
+    """
+    title = row["hash_name"]
+    profit = float(row["profit"] or 0) if counted_as_sale else 0.0
+    sell_price = float(row["sell_price"] or 0)
+    await price_db.run_in_thread(price_db.set_rollback_refund, row["dm_offer_id"])
+    logger.warning(f"[ROLLBACK] {title}: the sale was reverted, no revenue (profit taken back: ${profit:+.2f})")
+    if counted_as_sale:
+        try:
+            from src.db.profit_tracker import db as profit_db
+            await asyncio.to_thread(profit_db.record_revert, title, sell_price)
+        except Exception as e:
+            logger.warning(f"profit_tracker.record_revert failed: {e}")
+        # Only a lost profit: a reverted loss must not widen today's loss limit
+        if profit > 0 and hasattr(bot, "risk"):
+            bot.risk.record_trade_outcome(pnl_usd=-profit, trade_type="revert", item_title=title)
+    task = asyncio.create_task(
+        _get_notifier().custom(
+            f"Продажа отменена (Trade Protection): {title}. Проверьте инвентарь и баланс на DMarket.",
+            severity="warning",
+        )
+    )
+    bot._background_tasks = getattr(bot, "_background_tasks", set())
+    bot._background_tasks.add(task)
+    task.add_done_callback(bot._background_tasks.discard)
+
+
 class _ResaleProdMixin:
     """Production resale — real DMarket API calls."""
 
@@ -76,24 +122,33 @@ class _ResaleProdMixin:
                 # with it answers 400. None (flag absent) keeps old behaviour.
                 if it.get("inMarket") is False:
                     continue
-                # Skip if already tracked
-                if await price_db.run_in_thread(price_db.find_by_dm_item_id, dm_item_id) is not None:  # P2-17: async
+                tracked = await price_db.run_in_thread(price_db.find_by_dm_item_id, dm_item_id)  # P2-17: async
+                if tracked is not None:
+                    # Written off (phantom) or its sale was reverted, but the item is here
+                    # again: put it back, otherwise the bot never sells it.
+                    if tracked["status"] == "phantom" or tracked["rollback_refund"]:
+                        await price_db.run_in_thread(price_db.restore_virtual_item, int(tracked["id"]))
+                        logger.warning(f"[SYNC] {title} ({dm_item_id}) is back in the inventory")
+                        new_count += 1
                     continue
                 # Bought rows are recorded WITHOUT dm_item_id (the offers-buy
-                # response carries no item ids). Link the oldest such idle row
-                # of the same title instead of inserting a duplicate.
+                # response carries no item ids). Link the oldest such row of the
+                # same title instead of inserting a duplicate; confirmed buys
+                # ('idle') go before buys whose answer was lost ('pending').
                 unlinked = await price_db.run_in_thread(
                     price_db.execute_and_fetchone,
-                    "SELECT id FROM virtual_inventory "
-                    "WHERE hash_name = ? AND status = 'idle' "
+                    "SELECT id, status, buy_price FROM virtual_inventory "
+                    "WHERE hash_name = ? AND status IN ('idle', 'pending') "
                     "AND (dm_item_id IS NULL OR dm_item_id = '') "
-                    "ORDER BY id ASC LIMIT 1",
+                    "ORDER BY status ASC, id ASC LIMIT 1",
                     (title,),
                 )
                 if unlinked:
-                    await price_db.run_in_thread(
-                        price_db.attach_dm_item_id, int(unlinked["id"]), dm_item_id
-                    )
+                    row_id = int(unlinked["id"])
+                    await price_db.run_in_thread(price_db.attach_dm_item_id, row_id, dm_item_id)
+                    if unlinked["status"] == "pending":
+                        await price_db.run_in_thread(price_db.update_virtual_status, row_id, "idle")
+                        await _record_confirmed_buy(title, float(unlinked["buy_price"]))
                     new_count += 1
                     continue
                 # Infer buy price from item's history (best effort):
@@ -133,15 +188,20 @@ class _ResaleProdMixin:
         has been closed in DMarket's user-offers/closed. If so, mark
         it sold locally and notify. Returns count of newly-detected sells.
 
-        v13.1: Handles Trade Protection funds hold and rollback refunds.
+        v13.1: Handles Trade Protection funds hold and reverted sales, including sales
+        already recorded as sold: `trade_protected` can still turn into `reverted`.
         """
         listed = await price_db.run_in_thread(price_db.get_virtual_inventory, "listed")  # P2-17: async
-        if not listed:
+        recent = await price_db.run_in_thread(
+            price_db.get_recent_sales, clock.now_ts() - REVERT_WATCH_SECONDS
+        )
+        sold = [it for it in recent if it["dm_offer_id"] and not it["rollback_refund"]]
+        if not listed and not sold:
             return 0
         detected = 0
-        # Follow the cursor until every listed offer is found, the pages end,
+        # Follow the cursor until every listed or sold offer is found, the pages end,
         # the server repeats a cursor (ignores it) or a page adds nothing new.
-        wanted = {it["dm_offer_id"] for it in listed if it["dm_offer_id"]}
+        wanted = {it["dm_offer_id"] for it in (*listed, *sold) if it["dm_offer_id"]}
         closed_by_id: dict[str, dict[str, Any]] = {}
         cursor: str | None = None
         seen_cursors: set[str] = set()
@@ -170,12 +230,15 @@ class _ResaleProdMixin:
             ):
                 break
             seen_cursors.add(cursor)
+        for it in sold:
+            if closed_by_id.get(it["dm_offer_id"], {}).get("status") == "reverted":
+                await _record_revert(self, it, counted_as_sale=True)
+                detected += 1
         for it in listed:
             offer_id = it["dm_offer_id"] or ""
             if not offer_id or offer_id not in closed_by_id:
                 continue
             match = closed_by_id[offer_id]
-            # v13.1: Handle rollbacks — item reverted, DMarket refunded 100%
             closed_status = match.get("status", "")
             if closed_status not in ("successful", "trade_protected", "reverted"):
                 logger.warning(
@@ -184,14 +247,7 @@ class _ResaleProdMixin:
                 )
                 continue
             if closed_status == "reverted":
-                await price_db.run_in_thread(price_db.set_rollback_refund, offer_id)  # P2-17: async
-                logger.info(
-                    f"[ROLLBACK] {it['hash_name']} was reverted on DMarket — "
-                    f"100% refund applied, PnL neutral."
-                )
-                # Mark as sold with zero PnL
-                await price_db.run_in_thread(price_db.update_virtual_status, int(it["id"]), "sold")  # P2-17: async
-                await price_db.run_in_thread(price_db.record_virtual_sale, int(it["id"]), float(it["buy_price"] or 0), 0.0)  # P2-17: async
+                await _record_revert(self, it, counted_as_sale=False)
                 detected += 1
                 continue
             sell_price = 0.0

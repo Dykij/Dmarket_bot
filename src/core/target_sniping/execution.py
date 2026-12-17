@@ -12,6 +12,9 @@ import contextlib
 import logging
 from typing import Any
 
+from tenacity import RetryError
+
+from src.api.dmarket_api_client.retry_policy import _retry_if_not_processed
 from src.config import Config
 from src.core.target_sniping.execution_prepare import (
     _BatchPrepareMixin,
@@ -19,6 +22,7 @@ from src.core.target_sniping.execution_prepare import (
 from src.core.target_sniping.execution_response import (
     _BuyResponseMixin,
 )
+from src.core.target_sniping.resale_results import _is_unknown_outcome
 from src.db.price_history import price_db
 from src.risk.dynamic_manager import DynamicRiskManager
 from src.strategies.twap import TWAPExecutor
@@ -89,6 +93,10 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
             if "CircuitOpen" in type(e).__name__ or "circuit" in str(e).lower():
                 logger.warning("[CB] Buy blocked by circuit breaker — skipping cycle")
                 return
+            # RetryError: a buy is retried only when the server certainly did not process it
+            not_processed = isinstance(e, RetryError) or _retry_if_not_processed(e)
+            if not Config.DRY_RUN and _is_unknown_outcome(e) and not not_processed:
+                await self._record_unanswered_buys(verified_buys, e)
             raise
         successful_offer_ids, bought_items = self._parse_buy_response(buy_response, verified_buys)
 
@@ -133,6 +141,31 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
                 base_price, new_dm_item_id, is_rare, game_id, available_balance, list_price
             )
     
+    async def _record_unanswered_buys(self, sent: list[dict[str, Any]], error: Exception) -> None:
+        """The request may have gone through: keep the price paid until the inventory answers.
+
+        The rows stay 'pending' until _sync_real_inventory sees the item. Without them a bought
+        item would enter the inventory with an unknown price and never be sold.
+        """
+        names = ", ".join(f"{d['title']} (${d['base_price']:.2f})" for d in sent)
+        logger.error(f"[BUY] No answer ({type(error).__name__}), the outcome is unknown: {names}")
+        for item_data in sent:
+            await price_db.run_in_thread(
+                price_db.add_virtual_item, item_data["title"], item_data["base_price"],
+                Config.TRADE_LOCK_HOURS, item_data.get("is_rare", False), status="pending",
+            )
+            # Count it as spent and never send the same offer again in this run
+            self.liquidity.record_spend(item_data["base_price"])
+            self._permanent_failures.add(item_data["item_id"])
+        task = asyncio.create_task(
+            _get_notifier().custom(
+                f"DMarket не ответил на покупку: {names}. Проверьте инвентарь и баланс.",
+                severity="warning",
+            )
+        )
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
     async def _simulate_dry_run_execution(
         self,
         item_data: dict,

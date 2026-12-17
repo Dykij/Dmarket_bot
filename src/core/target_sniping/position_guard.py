@@ -4,7 +4,8 @@ position_guard.py — Stop-loss, take-profit, emergency liquidation (v14.5).
 Protects held inventory from losses and locks in gains automatically.
 
 Features:
-  1. Stop-loss: auto-sell if current price drops below buy_price * (1 - threshold)
+  1. Stop-loss: if the lowest ask drops below buy_price * (1 - threshold), offer the item
+     near the ask, but never for a loss above STOP_LOSS_MAX_LOSS_PCT after the fee
   2. Take-profit: auto-sell if current price rises above buy_price * (1 + threshold)
   3. Emergency liquidation: sell ALL unlocked items at best bid immediately
 
@@ -15,12 +16,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os  # noqa: F401
 from typing import Any
 
 import src.db.price_history as _price_history_mod
 from src.analysis.algo_pack.ewma import ewma_volatility
 from src.config import Config  # noqa: F401
+from src.core.target_sniping.resale_constants import STOP_LOSS_MAX_LOSS_PCT
+from src.core.target_sniping.resale_results import _min_list_price
 from src.db.price_history import price_db
 from src.utils import clock
 from src.utils.fee_utils import get_total_fee_rate
@@ -69,6 +73,26 @@ TAKE_PROFIT_ENABLED = Config.TAKE_PROFIT_ENABLED
 STOP_LOSS_MIN_AGE_HOURS = Config.STOP_LOSS_MIN_AGE_HOURS
 
 
+def _stop_loss_hit(buy_price: float, best_ask: float) -> bool:
+    """True when the lowest ask fell below the buy price by the stop-loss threshold.
+
+    The allowance is not the real fee: with 10% the 10% threshold is met at zero price drop and
+    the bot would dump every position. Changing the trigger needs a backtest.
+    """
+    if not STOP_LOSS_ENABLED or buy_price <= 0 or best_ask <= 0:
+        return False
+    loss_pct = (buy_price - best_ask) / buy_price * 100.0
+    return loss_pct + STOP_LOSS_FEE_ALLOWANCE_PCT >= STOP_LOSS_PCT
+
+
+def _stop_price(title: str, buy_price: float, best_bid: float, best_ask: float) -> float:
+    """Price of a stop-loss offer: 1 cent under the ask, at least the bid, never below the loss limit."""
+    floor = _min_list_price(
+        buy_price, -STOP_LOSS_MAX_LOSS_PCT, get_total_fee_rate(title, best_ask)
+    )
+    return max(best_bid, best_ask - 0.01, math.ceil(round(floor * 100, 6)) / 100)
+
+
 class _PositionGuardMixin:
     """Stop-loss, take-profit, and liquidation logic."""
 
@@ -76,9 +100,9 @@ class _PositionGuardMixin:
 
     async def check_stop_losses(self, game_id: str) -> int:
         """
-        Scan all idle (unlocked) items. If current price has dropped
-        below the stop-loss threshold relative to buy price, force-sell.
-        Returns number of items liquidated.
+        Scan all idle (unlocked) items. If the lowest ask has dropped below the
+        stop-loss threshold relative to the buy price, offer the item (`_stop_price`).
+        Returns number of items sold or offered.
         """
         if not STOP_LOSS_ENABLED:
             return 0
@@ -103,21 +127,22 @@ class _PositionGuardMixin:
             if age_hours < STOP_LOSS_MIN_AGE_HOURS:
                 continue
 
-            current_price = await self._get_current_price(it["hash_name"], use_bid=True)
+            # Ask against ask: items are bought at the ask, so comparing with the bid counted the
+            # ordinary bid/ask gap as a loss and fired for 89% of the items (2026-12-17, 300 titles).
+            current_price = await self._get_current_price(it["hash_name"])
             if current_price <= 0:
                 continue
+            best_bid = await self._get_current_price(it["hash_name"], use_bid=True)
+            stop_price = _stop_price(it["hash_name"], buy_price, best_bid, current_price)
 
             loss_pct = ((buy_price - current_price) / buy_price) * 100.0
-            # Not the real fee: with 10% the 10% threshold is met at zero price drop and the
-            # bot would dump every position. Changing the trigger needs a backtest.
-            realized_loss_pct = loss_pct + STOP_LOSS_FEE_ALLOWANCE_PCT
-            if realized_loss_pct >= STOP_LOSS_PCT:
+            if _stop_loss_hit(buy_price, current_price):
                 logger.warning(
                     f"[STOP-LOSS] {it['hash_name']}: "
-                    f"bought ${buy_price:.2f}, now ${current_price:.2f} "
-                    f"({loss_pct:.1f}% loss >= {STOP_LOSS_PCT:.1f}% threshold)"
+                    f"bought ${buy_price:.2f}, lowest ask ${current_price:.2f} (-{loss_pct:.1f}%), "
+                    f"offering at ${stop_price:.2f}"
                 )
-                items_to_liquidate.append((it, current_price, f"stop-loss {-loss_pct:.1f}%"))
+                items_to_liquidate.append((it, stop_price, f"stop-loss {-loss_pct:.1f}%"))
                 continue  # sel3:one-reason-per-item
 
             # v17.2: Dynamic stop-loss for demand strategy items
@@ -131,7 +156,7 @@ class _PositionGuardMixin:
                         f"[DEMAND-INSTANT-STOP] {it['hash_name']}: "
                         f"price dropped {loss_pct:.1f}% in {age_days:.1f}d"
                     )
-                    items_to_liquidate.append((it, current_price, f"demand-instant-stop {loss_pct:.1f}%"))
+                    items_to_liquidate.append((it, stop_price, f"demand-instant-stop {loss_pct:.1f}%"))
                     continue  # Skip time-based check for this item
 
                 # Dynamic time-based stop: EWMA volatility → hold days
@@ -155,7 +180,7 @@ class _PositionGuardMixin:
                         f"[DEMAND-TIMEOUT] {it['hash_name']}: "
                         f"{age_days:.1f}d > {dynamic_hold:.1f}d"
                     )
-                    items_to_liquidate.append((it, current_price, f"demand-timeout {age_days:.1f}d"))
+                    items_to_liquidate.append((it, stop_price, f"demand-timeout {age_days:.1f}d"))
 
         if not items_to_liquidate:
             return 0
@@ -320,17 +345,25 @@ class _PositionGuardMixin:
         return ids
 
     def _spawn_sell_notification(
-        self, title: str, buy_price: float, sell_price: float, profit: float
+        self, title: str, buy_price: float, sell_price: float, profit: float, tag: str = ""
     ) -> None:
-        """Spawn notifier.sell task and keep a strong reference until completion."""
-        task = asyncio.create_task(
-            _get_notifier().sell(
+        """Spawn the notifier task and keep a strong reference until completion.
+
+        A real stop-loss is an offer near the ask, so the owner is told "listed"; the sale
+        itself is reported by _check_external_sales.
+        """
+        if tag == "STOP-LOSS":
+            message = _get_notifier().listed(
+                title=title, buy_price_usd=buy_price, list_price_usd=sell_price
+            )
+        else:
+            message = _get_notifier().sell(
                 title=title,
                 buy_price_usd=buy_price,
                 sell_price_usd=sell_price,
                 profit_usd=round(profit, 4),
             )
-        )
+        task = asyncio.create_task(message)
         tasks_set = getattr(self, "_background_tasks", None)
         if tasks_set is None:
             tasks_set = _DEFAULT_BACKGROUND_TASKS
@@ -384,6 +417,15 @@ class _PositionGuardMixin:
         if is_dry:
             for _it_id, (item, sell_price, reason) in id_to_plan.items():
                 buy_price = float(item["buy_price"] or 0)
+                best_bid = await self._get_current_price(item["hash_name"], use_bid=True)
+                if tag == "STOP-LOSS" and sell_price > best_bid:
+                    # Above the bid nobody buys at once: an offer, not a sale
+                    sim_offer = {"id": f"sim-{int(clock.now_ts())}-{item['id']}"}
+                    await self._mark_offered(db, item["id"], sim_offer, sell_price)
+                    logger.info(f"[{tag}-SIM] OFFERED {item['hash_name']} at ${sell_price:.2f} ({reason})")
+                    self._last_liquidated_ids.add(int(item["id"]))
+                    liquidated += 1
+                    continue
                 fee = round(sell_price * get_total_fee_rate(item["hash_name"], sell_price), 4)
                 profit = sell_price - buy_price - fee
                 await _run_db(db, db.update_virtual_status, item["id"], "sold")
@@ -419,7 +461,7 @@ class _PositionGuardMixin:
                             f"(P&L ${profit:+.2f}, {reason})"
                         )
                         # BUG-10 FIX: Store task reference to prevent GC
-                        self._spawn_sell_notification(item["hash_name"], buy_price, sell_price, profit)
+                        self._spawn_sell_notification(item["hash_name"], buy_price, sell_price, profit, tag)
                         self._last_liquidated_ids.add(int(item["id"]))
                         liquidated += 1
                         break
@@ -457,7 +499,7 @@ class _PositionGuardMixin:
                                     f"${buy_price:.2f} → ${sell_price:.2f} "
                                     f"(P&L ${profit:+.2f}, {reason})"
                                 )
-                                self._spawn_sell_notification(item["hash_name"], buy_price, sell_price, profit)
+                                self._spawn_sell_notification(item["hash_name"], buy_price, sell_price, profit, tag)
                                 self._last_liquidated_ids.add(int(item["id"]))
                                 liquidated += 1
                                 break

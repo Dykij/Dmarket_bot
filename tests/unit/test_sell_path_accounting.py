@@ -38,7 +38,7 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PriceHistory
     database = PriceHistoryDB()
     for module in PRICE_DB_USERS:
         monkeypatch.setattr(f"{module}.price_db", database)
-    notifier = MagicMock(sell=AsyncMock(), buy=AsyncMock())
+    notifier = MagicMock(sell=AsyncMock(), buy=AsyncMock(), listed=AsyncMock())
     monkeypatch.setattr("src.telegram.notifier.notifier", notifier)
     yield database
     database.state_conn.close()
@@ -98,6 +98,66 @@ async def test_simulated_listing_uses_the_market_price(db, loop, best_bid, expec
     assert row["sell_price"] == expected_price
     if expected_price is not None:
         assert expected_price * 0.90 > 10.0
+
+
+@pytest.mark.parametrize(
+    ("best_bid", "best_ask", "offered"),
+    [
+        (5.0, 10.0, None),  # the ask did not move: a wide bid/ask gap is not a loss
+        (5.0, 9.6, None),  # -4%: below the threshold
+        (5.0, 9.49, 9.48),  # -5.1%: one cent under the ask, not the bid
+        (5.0, 7.0, 9.45),  # crash: never below 10 * 0.85 / 0.9, i.e. a 15% loss after the fee
+        (0.0, 9.0, 9.45),  # no buyers at all
+    ],
+)
+async def test_stop_loss_compares_ask_with_ask_and_caps_the_loss(
+    db, loop, best_bid, best_ask, offered
+) -> None:
+    row_id = _own(db, "SL", 10.0, "a1")
+    loop._current_agg_prices = {"SL": {"best_bid": best_bid, "best_ask": best_ask}}
+
+    assert await loop.check_stop_losses("a8db") == (0 if offered is None else 1)
+
+    row = _row(db, row_id)
+    assert row["status"] == ("idle" if offered is None else "listed")
+    assert row["sell_price"] == offered
+    if offered is not None:
+        assert offered * 0.90 >= 10.0 * 0.85
+
+
+async def test_stop_loss_sells_at_once_when_the_bid_is_above_the_limit(db, loop) -> None:
+    row_id = _own(db, "SL", 10.0, "a1")
+    loop._current_agg_prices = {"SL": {"best_bid": 9.47, "best_ask": 9.48}}
+
+    assert await loop.check_stop_losses("a8db") == 1
+
+    assert (_row(db, row_id)["status"], _row(db, row_id)["sell_price"]) == ("sold", 9.47)
+
+
+@pytest.mark.parametrize(
+    ("listed_at_price", "best_ask", "new_price"),
+    [
+        (11.0, 9.4, 10.45),  # stop-loss offer (the +1% floor is 11.22): goes down by 5%
+        (9.5, 9.4, None),  # 9.03 would lose more than 15% after the fee
+        (11.3, 9.4, None),  # ordinary offer: the +1% floor still holds
+        (11.0, 10.0, None),  # the market did not fall (e.g. the fee went up): hold
+    ],
+)
+async def test_reprice_lowers_a_stop_loss_offer_only_to_the_loss_limit(
+    db, loop, monkeypatch, listed_at_price, best_ask, new_price
+) -> None:
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    loop._current_agg_prices = {"SL": {"best_bid": 5.0, "best_ask": best_ask}}
+    row_id = _own(db, "SL", 10.0, "a1")
+    db.mark_listed(row_id, "offer-1", listed_at_price)
+    with db.state_conn:
+        db.state_conn.execute("UPDATE virtual_inventory SET listed_at = listed_at - 864000")
+    loop.client.batch_edit_offers_v2 = AsyncMock(return_value={})
+
+    await loop.reprice_unsold_offers("a8db")
+
+    sent = [call.args[0][0]["new_price_usd"] for call in loop.client.batch_edit_offers_v2.await_args_list]
+    assert sent == ([] if new_price is None else [new_price])
 
 
 # --- production (fake client, no network) ---------------------------------------
@@ -184,7 +244,7 @@ def _candidate(i: int, price: float) -> dict[str, Any]:
 
 
 def _offers_at(price: float) -> AsyncMock:
-    async def _answer(game_id: str, limit: int, title: str) -> dict[str, Any]:
+    async def _answer(game_id: str, limit: int, title: str, **_filters) -> dict[str, Any]:
         del game_id, limit
         return {"items": [{"offerId": "o" + title[1:], "priceCents": str(int(price * 100)), "price": {"USD": str(int(price * 100))}}]}
 

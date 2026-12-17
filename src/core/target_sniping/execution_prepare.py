@@ -8,9 +8,10 @@ import logging
 from typing import Any
 
 from src.config import Config
+from src.core.target_sniping.item_utils import can_buy_and_resell
 from src.db.price_history import price_db
 from src.utils import clock
-from src.utils.units import cents_to_usd
+from src.utils.units import cents_to_usd, usd_to_cents
 
 logger = logging.getLogger("SnipingBot")
 
@@ -95,8 +96,11 @@ class _BatchPrepareMixin:
             try:
                 title = item_data["title"]
                 expected_price = item_data["base_price"]
+                # The offer is searched among the cheapest 100 that cost no more than allowed
                 resp = await self.client.get_market_items_v2(
-                    game_id, limit=5, title=title
+                    game_id, limit=100, title=title,
+                    priceTo=usd_to_cents(expected_price * (1 + _MAX_SLIPPAGE_PCT / 100)),
+                    orderBy="price", orderDir="asc",
                 )
                 # Spec v2.0.0 marketplacev2GetMarketplaceOffersResponse: {items, total, cursor}
                 # (docs.dmarket.com/v1/swagger.html, fetched 2026-12-10). "objects" was the
@@ -113,6 +117,9 @@ class _BatchPrepareMixin:
                     lst for lst in current_listings
                     if (lst.get("offerId", "") or lst.get("itemId", "")) == item_data["item_id"]
                 ]
+                if matching and not all(can_buy_and_resell(lst) for lst in matching):
+                    logger.warning(f"[SLIPPAGE] {title}: offer locked or not resellable. Skipping.")
+                    return None
                 if matching:
                     cheapest_cents = min(
                         int(lst.get("priceCents", 0) or lst.get("price", {}).get("USD", 0))

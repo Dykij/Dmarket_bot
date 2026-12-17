@@ -12,10 +12,14 @@ import logging
 from typing import Any
 
 from src.config import Config
+from src.core.target_sniping.item_utils import can_buy_and_resell, get_item_title, usable_offers
 from src.core.target_sniping.underpriced import fetch_low_fee_titles
 from src.utils.units import cents_to_usd
 
 logger = logging.getLogger("SnipingBot")
+
+# Without an explicit order the spec does not say which offers a page holds
+CHEAPEST_FIRST = {"orderBy": "price", "orderDir": "asc"}
 
 
 class _ScannerMixin:
@@ -57,11 +61,12 @@ class _ScannerMixin:
                         game_id,
                         limit=Config.LISTINGS_FETCH_LIMIT,
                         title=title,
+                        **CHEAPEST_FIRST,
                     )
                     # Pacing: 400ms between requests = 2.5 RPS per semaphore slot
                     # With 2 slots = 5 RPS total (50% of DMarket limit)
                     await asyncio.sleep(0.4)
-                    return resp.get("objects", resp.get("items", []))
+                    return usable_offers(resp, title)
                 except Exception as e:
                     logger.debug(f"Listing fetch failed for {title!r}: {e}")
                     return []
@@ -181,16 +186,14 @@ class _ScannerMixin:
             if not cursor:
                 break
             # Stop early if we already have enough unique titles
-            from src.core.target_sniping.item_utils import get_item_title
             if len({get_item_title(it) for it in all_listings}) >= max_titles * 2:
                 break
 
         # Pick cheapest listing per unique title
         by_title: dict[str, dict[str, Any]] = {}
         for it in all_listings:
-            from src.core.target_sniping.item_utils import get_item_title
-            title = get_item_title(it)
-            if not title:
+            title =get_item_title(it)
+            if not title or not can_buy_and_resell(it):
                 continue
             # v2 uses "priceCents" (int), v1 uses "price.USD" (string cents)
             price_cents = int(
@@ -255,9 +258,10 @@ class _ScannerMixin:
                         game_id,
                         limit=Config.LISTINGS_FETCH_LIMIT,
                         title=title,
+                        **CHEAPEST_FIRST,
                     )
                     await asyncio.sleep(0.4)  # 400ms pacing
-                    return resp.get("objects", resp.get("items", []))
+                    return usable_offers(resp, title)
                 except Exception as e:
                     logger.debug(f"Low-fee listing fetch failed for {title!r}: {e}")
                     return []
@@ -341,10 +345,10 @@ class _ScannerMixin:
             # 1. Low-float filter
             try:
                 resp = await self.client.get_market_items_v2(
-                    game_id, title=title, limit=10, treeFilters=FLOAT_FILTER,
+                    game_id, title=title, limit=10, treeFilters=FLOAT_FILTER, **CHEAPEST_FIRST,
                 )
                 calls_made += 1
-                for obj in resp.get("objects", resp.get("items", [])):
+                for obj in usable_offers(resp, title):
                     if obj.get("offerId") or obj.get("itemId"):
                         candidates.append(obj)
             except Exception as e:
@@ -361,10 +365,10 @@ class _ScannerMixin:
                         break
                     try:
                         resp = await self.client.get_market_items_v2(
-                            game_id, title=title, limit=5, treeFilters=phase_filter,
+                            game_id, title=title, limit=5, treeFilters=phase_filter, **CHEAPEST_FIRST,
                         )
                         calls_made += 1
-                        for obj in resp.get("objects", resp.get("items", [])):
+                        for obj in usable_offers(resp, title):
                             if obj.get("offerId") or obj.get("itemId"):
                                 candidates.append(obj)
                     except Exception as e:

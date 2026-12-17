@@ -47,6 +47,7 @@ class _InventoryMixin:
         demand_ratio: float = 0.0,
         obi_score: float = 0.0,
         hold_days: float = 0.0,
+        status: str = "idle",
     ) -> None:
         """Add item to virtual sandbox inventory (v9.0 with Trade Lock).
 
@@ -55,6 +56,7 @@ class _InventoryMixin:
         demand_ratio: Queue Imbalance ratio (bid_count / ask_count).
         obi_score: Order Book Imbalance score [-1, 1].
         hold_days: Expected hold time in days.
+        status: 'pending' for a buy that was sent but whose answer was lost.
         """
         now = clock.now_ts()
         unlock_at = now + (trade_lock_hours * 3600)
@@ -63,8 +65,8 @@ class _InventoryMixin:
                 "INSERT INTO virtual_inventory "
                 "(hash_name, buy_price, acquired_at, unlock_at, status, exclusive, "
                 "strategy, demand_ratio, obi_score, hold_days) "
-                "VALUES (?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)",
-                (hash_name, buy_price, now, unlock_at, 1 if exclusive else 0,
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (hash_name, buy_price, now, unlock_at, status, 1 if exclusive else 0,
                  strategy, demand_ratio, obi_score, hold_days),
             )
         logger.info(
@@ -102,8 +104,8 @@ class _InventoryMixin:
         v13.1: includes frozen_funds from Trade Protection holds."""
         row = self.state_conn.execute(
             "SELECT SUM(buy_price) as total_value, COUNT(*) as item_count "
-            # 'phantom' is not in the real inventory any more, so it is not an asset
-            "FROM virtual_inventory WHERE status NOT IN ('sold', 'phantom', 'failed')"
+            # 'phantom' is not in the real inventory any more, 'pending' is not there yet
+            "FROM virtual_inventory WHERE status NOT IN ('sold', 'phantom', 'failed', 'pending')"
         ).fetchone()
 
         asset_value = row["total_value"] or 0.0
@@ -142,15 +144,29 @@ class _InventoryMixin:
 
     @with_db_lock
     def set_rollback_refund(self, dm_offer_id: str) -> None:
-        """Mark item as rollback refund (net PnL = 0, not a loss)."""
+        """Close the row as a reverted sale: no revenue, no fee, no profit, nothing on hold."""
         row = self.find_by_dm_offer_id(dm_offer_id)
         if row:
             with self.state_conn:
                 self.state_conn.execute(
-                    "UPDATE virtual_inventory SET rollback_refund = 1, profit = 0, "
-                    "fee_paid = 0 WHERE id = ?",
-                    (int(row["id"]),),
+                    "UPDATE virtual_inventory SET status = 'sold', rollback_refund = 1, "
+                    "sell_price = 0, fee_paid = 0, profit = 0, funds_hold_until = NULL, "
+                    "sold_at = COALESCE(sold_at, ?) WHERE id = ?",
+                    (clock.now_ts(), int(row["id"])),
                 )
+
+    @with_db_retry(operation_name="restore_virtual_item")
+    @with_db_lock
+    def restore_virtual_item(self, row_id: int) -> None:
+        """Back to 'idle' with the same buy price: the item is in the DMarket inventory again."""
+        with self.state_conn:
+            self.state_conn.execute(
+                "UPDATE virtual_inventory SET status = 'idle', rollback_refund = 0, "
+                "sell_price = NULL, fee_paid = NULL, profit = NULL, sold_at = NULL, "
+                "funds_hold_until = NULL, dm_offer_id = NULL, listed_at = NULL, list_error = NULL "
+                "WHERE id = ?",
+                (row_id,),
+            )
 
     @with_db_lock
     def release_expired_funds(self) -> int:
@@ -169,7 +185,7 @@ class _InventoryMixin:
         """Calculates Volume-Weighted Average Price for currently held items."""
         row = self.state_conn.execute(
             "SELECT AVG(buy_price) as avg_price FROM virtual_inventory "
-            "WHERE hash_name = ? AND status NOT IN ('sold', 'phantom', 'failed')",
+            "WHERE hash_name = ? AND status NOT IN ('sold', 'phantom', 'failed', 'pending')",
             (hash_name,),
         ).fetchone()
         return row["avg_price"] or 0.0

@@ -29,10 +29,11 @@ import logging
 from typing import Any
 
 from src.config import Config
-from src.core.target_sniping.position_guard import _PositionGuardMixin
+from src.core.target_sniping.position_guard import _PositionGuardMixin, _stop_loss_hit
 from src.core.target_sniping.resale_constants import (
     REPRICE_DROP_PCT,
     REPRICE_MIN_NET_MARGIN_PCT,
+    STOP_LOSS_MAX_LOSS_PCT,
 )
 from src.core.target_sniping.resale_dry import _ResaleDryMixin
 from src.core.target_sniping.resale_prod import _min_list_price, _ResaleProdMixin
@@ -192,6 +193,7 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
         # v12.7: Batch repricing (up to 100 per request) instead of per-offer edit.
         edits_batch = []
         skipped = 0
+        agg = getattr(self, "_current_agg_prices", {})
         for it in stale:
             try:
                 offer_id = it["dm_offer_id"] or ""
@@ -207,11 +209,13 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
                 # Drop the price, but the sale must still net buy_price + 1% AFTER the sell fee
                 # (2026-12-16: the old floor buy_price * 1.01 ignored the fee).
                 new_price = round(old_price * (1 - REPRICE_DROP_PCT / 100.0), 2)
-                floor = _min_list_price(
-                    float(it["buy_price"] or 0),
-                    REPRICE_MIN_NET_MARGIN_PCT,
-                    get_total_fee_rate(it["hash_name"], new_price),
-                )
+                buy_price = float(it["buy_price"] or 0)
+                fee_rate = get_total_fee_rate(it["hash_name"], new_price)
+                floor = _min_list_price(buy_price, REPRICE_MIN_NET_MARGIN_PCT, fee_rate)
+                best_ask = float((agg.get(it["hash_name"]) or {}).get("best_ask") or 0)
+                if old_price < floor and _stop_loss_hit(buy_price, best_ask):
+                    # A stop-loss offer on a fallen market: lower it, but not past the loss limit
+                    floor = _min_list_price(buy_price, -STOP_LOSS_MAX_LOSS_PCT, fee_rate)
                 if new_price < floor:
                     logger.debug(
                         f"[REPRICE] {it['hash_name']} at floor (${floor:.2f}), skipping"

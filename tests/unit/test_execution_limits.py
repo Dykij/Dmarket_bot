@@ -70,7 +70,7 @@ class TestRiskBlockingEdgeCases:
         mixin = _make_mixin()
 
         # Return matching listing for each item's slippage check
-        async def _slippage_check(game_id, limit, title):
+        async def _slippage_check(game_id, limit, title, **_filters):
             items_map = {
                 "Blocked": dm.market_offer("i1", price_cents=5000),
                 "Allowed": dm.market_offer("i2", price_cents=500),

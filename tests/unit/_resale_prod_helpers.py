@@ -33,4 +33,5 @@ def _make_listed_item(
         "status": "listed",
         "sell_price": 12.0,
         "acquired_at": time.time() - 86400,
+        "rollback_refund": 0,
     }

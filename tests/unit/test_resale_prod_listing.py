@@ -235,11 +235,12 @@ class TestSyncRealInventory:
         })
 
         async def _mock_run(fn, *args):
-            return MagicMock(fetchone=MagicMock(return_value={"id": 1}))
+            return fn(*args)
 
+        tracked = {"id": 1, "status": "idle", "rollback_refund": 0}
         with patch("src.core.target_sniping.resale_prod.price_db") as mock_db:
             mock_db.run_in_thread = AsyncMock(side_effect=_mock_run)
-            mock_db.find_by_dm_item_id = MagicMock(return_value={"id": 1})  # Already tracked
+            mock_db.find_by_dm_item_id = MagicMock(return_value=tracked)
             result = await _ResaleProdMixin._sync_real_inventory(mixin, "a8db")
 
         assert result == 0  # No new items linked
