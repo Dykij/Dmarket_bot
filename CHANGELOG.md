@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-19 — Collector records sales and fees; maker-scheme backtest; README matches the code (collector-13) (`ac2c0cf9`, `e579b3ab`, `3c490f9c`)
+- **Before:** collector 1.3 stored only order-book snapshots, so neither the fills nor the fee of a past day could be replayed; the scheme "buy with a target, sell from the showcase" had no backtest; README promised a 1-3 day hold, a 5% fee and a win rate above 55%.
+- **After:** every collector run also writes `sales_<TAG>.csv` (last 24 h of `last-sales`) and `fees_<TAG>.json` in a background task that cannot disturb the snapshots; `backtest/maker_scheme.py` fills orders from real trades, careful and optimistic; README describes the real fee, lock and stop-loss rules and the test results. Trading thresholds and formulas are unchanged.
+- **How:** `src/collector/{obi_collector.py,export_data.sh}`, `backtest/maker_scheme.py`, `README.md`; +6 collector tests, +9 scheme tests.
+- **Why:** owner decisions 2026-12-19 («схема: купить заявкой, продать с витрины», «Подкоректируй значит Readme.md»). On 300 titles and 62,345 trades with a 10% fee the README buying rule lost 22-27% per deal (16-21% without any filter), and the target scheme is not proven. Report: `claude-workspace/reports/2026-12-19-maker-scheme-backtest.md`.
+- **Verification:** `2287 passed, 1 warning in 49.38s` and the isolation test alone `1 passed`; ruff `All checks passed!`; a full collector run on a fake API exited with 0. Not run: the new requests on the live API, the workflow on GitHub (`main` still uses `collect-v1`).
+
 ### 2026-12-19 — Self-reflection no longer accumulates its MIN_SPREAD_PCT adjustment (spread-runaway) (`69f495d1`) — NOT for deploy before a full backtest
 - **Before:** `scheduler.py` added the cached adjustment to the already adjusted `Config.MIN_SPREAD_PCT` every cycle: thirty cycles after the first analysis of ten trades 1.5% became 63.5% (slightly losing) or -29.5% (winning). `get_min_profit_margin` (`core.py`) added the same adjustment once more.
 - **After:** `SelfReflectionEngine.apply_spread_adjustment` sets the configured value plus the adjustment (-1..+2), at least 0; a value reloaded from `.env` becomes the new base; `get_min_profit_margin` does not add it again. The size of the adjustment (Sharpe × √252, minimum 10 rows) is unchanged.
