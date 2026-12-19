@@ -71,6 +71,8 @@ class SelfReflectionEngine:
         self._last_reflection_cycle = 0
         self._cached_result: ReflectionResult | None = None
         self._reflection_count = 0
+        self._base_spread: float | None = None  # MIN_SPREAD_PCT from the config, unadjusted
+        self._applied_spread: float | None = None  # the value apply_spread_adjustment() set
 
     async def maybe_run_reflection(self, cycle_count: int) -> ReflectionResult | None:
         """
@@ -253,6 +255,24 @@ class SelfReflectionEngine:
         if reflection is None or reflection.confidence < 0.3:
             return base_spread
         return base_spread + reflection.recommended_spread_adjustment
+
+    def apply_spread_adjustment(self, reflection: ReflectionResult | None) -> None:
+        """Set Config.MIN_SPREAD_PCT to the configured value plus the adjustment (-1..+2), at least 0.
+
+        Called every cycle with the cached result, so the adjustment is added to the configured
+        value, never to the adjusted one. A value that this method did not set (start, or .env
+        reloaded by ConfigWatcher) becomes the new configured value.
+        """
+        if self._base_spread is None or Config.MIN_SPREAD_PCT != self._applied_spread:
+            self._base_spread = Config.MIN_SPREAD_PCT
+        new_spread = max(0.0, self.get_adjusted_spread(self._base_spread, reflection))
+        if new_spread != Config.MIN_SPREAD_PCT:
+            logger.info(
+                f"MIN_SPREAD_PCT {Config.MIN_SPREAD_PCT:.2f}% -> {new_spread:.2f}% "
+                f"(configured {self._base_spread:.2f}%)"
+            )
+            Config.MIN_SPREAD_PCT = new_spread
+        self._applied_spread = new_spread
 
     def get_adjusted_risk_pct(self, base_risk: float, reflection: ReflectionResult | None = None) -> float:
         """Apply self-reflection adjustment to MAX_POSITION_RISK_PCT."""

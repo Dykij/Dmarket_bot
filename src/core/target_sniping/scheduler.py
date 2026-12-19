@@ -196,16 +196,7 @@ class _SchedulerMixin:
                     # Self-reflection (every SELF_REFLECTION_INTERVAL cycles)
                     try:
                         reflection = await self.self_reflection.maybe_run_reflection(cycle_count)
-                        if reflection is not None and reflection.confidence > 0.3:
-                            new_spread = self.self_reflection.get_adjusted_spread(
-                                Config.MIN_SPREAD_PCT, reflection
-                            )
-                            if new_spread != Config.MIN_SPREAD_PCT:
-                                logger.info(
-                                    f"[{Config.BOT_VERSION}] Self-reflection: MIN_SPREAD_PCT "
-                                    f"{Config.MIN_SPREAD_PCT:.2f}% -> {new_spread:.2f}%"
-                                )
-                                Config.MIN_SPREAD_PCT = new_spread
+                        self.self_reflection.apply_spread_adjustment(reflection)
                     except Exception as e:
                         logger.debug(f"[{Config.BOT_VERSION}] self_reflection error: {e}")
 

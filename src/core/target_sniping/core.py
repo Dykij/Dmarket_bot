@@ -112,12 +112,9 @@ class SnipingLoop(  # type: ignore[misc]
 
     async def get_min_profit_margin(self) -> float:
         """Dynamic margin: base * event multiplier + volatility regime adjustment."""
-        base = Config.MIN_SPREAD_PCT
-        reflection = self.self_reflection._cached_result
-        adjusted = self.self_reflection.get_adjusted_spread(base, reflection)
+        # MIN_SPREAD_PCT already includes the self-reflection adjustment (scheduler.py)
         vol_adj = await self.self_reflection.get_volatility_regime_adjustment()
-        adjusted += vol_adj
-        adjusted = max(1.0, adjusted)
+        adjusted = max(1.0, Config.MIN_SPREAD_PCT + vol_adj)
         return (adjusted / 100.0) * event_shield.get_margin_multiplier()
 
     async def run_cycle(self, game_id: str) -> None:
