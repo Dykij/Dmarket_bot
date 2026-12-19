@@ -218,6 +218,8 @@ src/
 backtest/                          # Offline backtest v2 harness (no network, 11 files + keys/)
 ├── __init__.py
 ├── fake_client.py                 # Strict offline DMarket client + _FeesMixin
+├── decision_log_buffer.py         # decision_logs written once per tick (result-preserving)
+├── hmm_native.py, hmm_rs/hmm.rs   # HMM calibration in Rust, M1-ALL only (result-preserving)
 ├── snapshots.py                   # snap_*/ticks_* csv.gz loader, episodes, git dataset id
 ├── engine.py                      # Tick loop, exits before run_cycle, equity/DD tracking
 ├── history_index.py               # O6: in-memory price_history index (result-preserving)
@@ -388,6 +390,18 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 - **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:101-122`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
 
 ### Ускорение: индекс истории цен (O6)
+
+### Ускорение: пакетная запись `decision_logs`
+
+- `BacktestConfig.batch_decision_log` (по умолчанию `False`); `backtest/run_one.py` всегда передаёт `True`. `DecisionLogBuffer` (`backtest/decision_log_buffer.py`) на время прогона подменяет `price_db.log_decision`: строки копятся в памяти и пишутся одним commit в конце тика, остаток — при снятии подмены, в том числе после исключения. Бот пишет по-прежнему: один commit на строку. Тесты: `tests/backtest/test_decision_log_buffer.py`.
+
+### Ускорение: БД без потоков
+
+- `BacktestConfig.inline_db` (по умолчанию `False`); `backtest/run_one.py` всегда передаёт `True`. На время прогона `price_db.run_in_thread` выполняет запрос сразу, под тем же `_db_lock`, без пула потоков; после прогона, в том числе после исключения, подмена снимается. Бот работает через пул по-прежнему. Тесты: `tests/backtest/test_inline_db.py`.
+
+### Ускорение: HMM на Rust
+
+- `BacktestConfig.native_hmm` (по умолчанию `False`); `backtest/run_one.py` передаёт `True` только для `M1-ALL` и `M1-ALLC`. `backtest/hmm_native.py` на время прогона заменяет `HMMRegimeDetector.calibrate` версией из `backtest/hmm_rs/hmm.rs` (один файл без зависимостей, команда сборки — в docstring `hmm_native.py`). Библиотеки нет — работает Python, в логе предупреждение. Перед установкой обе версии сверяются побитово, при расхождении прогон останавливается. При правке `hmm_regime.py` менять и `hmm.rs`. Бот и `src/` Rust не используют. Тесты: `tests/backtest/test_hmm_native.py` (без `rustc` пропускаются).
 
 - `BacktestConfig.history_index` (по умолчанию `False`); `backtest/run_one.py` всегда передаёт `history_index=True`. На время прогона `HistoryIndex` (`backtest/history_index.py`) подменяет у экземпляра `price_db` три метода: `record_prices_batch` (запись в SQLite + в копию), `get_recent_prices` (из копии под `_db_lock`), `cleanup_old_prices` (удаление в SQLite + в копии); после прогона подмена снимается. Остальные чтения `price_history` идут в SQLite; `src/` не изменён. В результат пишутся `history_index` и `history_index_ties` (число равных меток времени у одного названия; ожидается 0).
 - **Ранее:** в режимах M1 каждый тик `PumpDetector.check_price` (`src/risk/pump_detector.py:226`) читал `get_recent_prices(title, days=2)` из SQLite для всех 300 названий (`cycle_orchestrator.py:333-337`); профиль P1 (py-spy, 2026-12-07): ≈ 61% времени, ≈ 2.8 с на торговый тик, прогноз прогона M1 ≈ 6.3 ч → заменено 2026-12-08 (запись `CHANGELOG.md` «Backtest: in-memory price_history index (O6)»). **Причина:** лимит 6 ч на job GitHub Actions и оговорка O6 (ускорения только в `backtest/`, только сохраняющие результат). Тесты: `tests/backtest/test_history_index.py` (совпадение с SQL на случайных последовательностях, в т.ч. с равными метками; JSON прогона M1 с индексом и без — одинаков).

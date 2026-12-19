@@ -143,6 +143,16 @@ jobs:
           PYEOF
           "$V" -c "import platform, sqlite3; print('python', platform.python_version(), 'sqlite', sqlite3.sqlite_version)"
           test -z "$(git status --porcelain)"
+      - name: Build the Rust HMM and compare it with Python
+        if: startsWith(env.CELL, 'M1-ALL')
+        run: |
+          rustc --version
+          mkdir -p backtest/hmm_rs/target
+          rustc --edition 2021 -O -C panic=abort -C strip=symbols --crate-type cdylib \
+            -o backtest/hmm_rs/target/libhmm.so backtest/hmm_rs/hmm.rs
+          DMARKET_DATA_DIR=$(mktemp -d) DRY_RUN=true "$RUNNER_TEMP/venv/bin/python" -B -c \
+            "from backtest.hmm_native import load; load().check(); print('rust hmm: identical')"
+          test -z "$(git status --porcelain)"
       - name: Fetch synthetic data repository
         if: env.KIND == 'synth'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

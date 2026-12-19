@@ -231,6 +231,9 @@ def run_isolated(
             mode=mode,
             config_overrides=dict(DECK_PROFILE_2026_12_06),
             history_index=True,
+            batch_decision_log=True,
+            inline_db=True,
+            native_hmm=mode in ALGO_MODES,  # the only modes that train the HMM
             buy_inverted=buy_inverted,
         )
         sleep_tracker = SleepTracker(

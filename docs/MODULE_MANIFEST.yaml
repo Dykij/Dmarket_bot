@@ -140,9 +140,11 @@ active:
   - src/utils/config_watcher.py
   - src/utils/database.py
   - src/utils/decimal_helpers.py
+  - backtest/decision_log_buffer.py
   - src/utils/exceptions.py
   - src/utils/health_server.py
   - src/utils/logging_setup.py
+  - backtest/hmm_native.py
   - src/utils/query_profiler.py
   - src/utils/vault.py
   - src/utils/vault_client.py

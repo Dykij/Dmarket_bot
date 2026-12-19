@@ -160,20 +160,18 @@ def validate_volatility(
         return
 
     prices = [float(p) for p in recent_prices]
-    for idx, p in enumerate(prices):
-        _require_finite(**{f"recent_prices[{idx}]": p})
+    # Labels are built only for a bad series: a 14-day history has ~4000 prices per call.
+    if not all(map(math.isfinite, prices)):
+        for idx, p in enumerate(prices):
+            _require_finite(**{f"recent_prices[{idx}]": p})
 
-    returns = []
-    for i in range(1, len(prices)):
-        if prices[i - 1] > 0:
-            ret = (prices[i] - prices[i - 1]) / prices[i - 1]
-            returns.append(ret)
+    returns = [(cur - prev) / prev for prev, cur in zip(prices, prices[1:]) if prev > 0]
 
     if len(returns) < 2:
         return
 
     mean_return = sum(returns) / len(returns)
-    variance = sum((r - mean_return) ** 2 for r in returns) / (len(returns) - 1)
+    variance = sum([(r - mean_return) ** 2 for r in returns]) / (len(returns) - 1)
     std_dev = math.sqrt(variance)
 
     if std_dev > max_std_dev_pct:

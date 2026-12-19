@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import src.config as cfg_mod
+from backtest.decision_log_buffer import DecisionLogBuffer
 from backtest.fake_client import FakeDMarketClient, TickQuote
 from backtest.history_index import HistoryIndex
+from backtest.hmm_native import load as load_native_hmm
 from backtest.reason_summary import (  # noqa: F401
     _collect_reason_summaries,
     _collect_risk_block_reasons,
@@ -61,6 +63,9 @@ class BacktestConfig:
     config_overrides: dict[str, Any] = field(default_factory=dict)
     history_index: bool = False  # O6: in-memory price_history index (result-preserving)
     buy_inverted: bool = True  # O3; False = O3b, no offer on inverted ticks
+    batch_decision_log: bool = False  # one decision_logs commit per tick (result-preserving)
+    inline_db: bool = False  # price_db.run_in_thread without the thread pool (result-preserving)
+    native_hmm: bool = False  # Rust HMM calibration if built, see hmm_native.py (result-preserving)
 
 
 # O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
@@ -202,6 +207,11 @@ def _install_loop_overrides(loop: SnipingLoop, stub_notifier: StubNotifier) -> N
         loop.pump_detector.notifier = stub_notifier
 
 
+async def _run_db_inline(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    """Stand-in for price_db.run_in_thread: same lock, no thread switch (nothing else runs here)."""
+    return price_db._run_locked(fn, *args, **kwargs)
+
+
 def _compute_cash_balance(start_balance: float) -> float:
     """D8: cash = start - sum(buy_price of every bought row) + sum(sold (sell_price - fee_paid)).
 
@@ -296,9 +306,17 @@ async def run_backtest(
     max_drawdown = 0.0
     final_equity = bt_cfg.start_balance_usd
 
+    native_hmm = load_native_hmm() if bt_cfg.native_hmm else None
+    if native_hmm is not None:
+        native_hmm.install()
     history_index = HistoryIndex(price_db) if bt_cfg.history_index else None
     if history_index is not None:
         history_index.install()
+    decision_log = DecisionLogBuffer(price_db) if bt_cfg.batch_decision_log else None
+    if decision_log is not None:
+        decision_log.install()
+    if bt_cfg.inline_db:
+        price_db.run_in_thread = _run_db_inline  # type: ignore[method-assign]
 
     try:
         for tick_ts, quotes in timeline:
@@ -393,6 +411,8 @@ async def run_backtest(
             if dd > max_drawdown:
                 max_drawdown = dd
             final_equity = equity
+            if decision_log is not None:
+                decision_log.flush()
         risk_state = loop.risk.get_state()
         decision_skip_reasons, missed_opportunity_reasons, risk_event_types = _collect_reason_summaries()
         risk_block_reasons = _collect_risk_block_reasons()
@@ -423,6 +443,10 @@ async def run_backtest(
                     "no_valid_tick": True,
                 })
     finally:
+        if native_hmm is not None:
+            native_hmm.uninstall()
+        if bt_cfg.inline_db:
+            price_db.__dict__.pop("run_in_thread", None)
         if history_index is not None:
             history_index.uninstall()
         sniping_logger.removeHandler(vel_handler)
@@ -430,6 +454,8 @@ async def run_backtest(
         clock.clear()
         execution_mod._get_notifier = orig_get_notifier
         _restore_config_attrs(orig_cfg)
+        if decision_log is not None:
+            decision_log.uninstall()
 
     buy_turnover = sum(b["buy_price"] for b in buy_trades)
     sell_turnover = sum(t["sell_price"] for t in closed_trades)
