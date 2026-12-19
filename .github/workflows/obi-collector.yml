@@ -6,7 +6,7 @@ on:
       ref:
         description: "Коммит или тег с кодом сборщика (для пробного запуска укажи хеш)"
         required: true
-        default: "collect-v1"
+        default: "collect-v2"
       duration_min:
         description: "Сколько минут собирать (5..345)"
         required: true
@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 355
     env:
       PYTHONUNBUFFERED: "1"
+      DATA_BRANCH: data-v2  # collector 1.3: no P2P asks, kept apart from `data`
       DURATION_MIN: ${{ github.event.inputs.duration_min || '345' }}
       RUN_LABEL: run${{ github.run_id }}-a${{ github.run_attempt }}
     steps:
@@ -45,7 +46,7 @@ jobs:
       - name: Checkout collector code
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.ref || 'collect-v1' }}
+          ref: ${{ github.event.inputs.ref || 'collect-v2' }}
           path: code
           persist-credentials: false
 
