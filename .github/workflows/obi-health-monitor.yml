@@ -1,6 +1,6 @@
 name: OBI health monitor
 
-# Только чтение ветки data: ничего не пишет в репозиторий, к торговле не относится.
+# Только чтение ветки data-v2: ничего не пишет в репозиторий, к торговле не относится.
 # Тревога раз в 6 ч (молчит, если всё в норме) + полный отчёт раз в 2 дня (он же признак,
 # что сам монитор жив: нет отчёта дольше ~2,5 суток -- монитор сломан).
 on:
@@ -54,7 +54,7 @@ jobs:
       - name: Checkout data branch
         uses: actions/checkout@v4
         with:
-          ref: data
+          ref: data-v2
           path: data
           fetch-depth: 1
           persist-credentials: false

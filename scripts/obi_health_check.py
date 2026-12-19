@@ -30,11 +30,11 @@ import sys
 import time
 from datetime import datetime, timezone
 
-# ---- зафиксированные параметры теста (collect-v1) ----
-WINDOW_START = datetime(2026, 10, 8, 12, 47, 54, tzinfo=timezone.utc)
-MIN_RUN_ID = 37779348705
-TEST_END = datetime(2026, 11, 19, tzinfo=timezone.utc)
-CODE = "1e7e8daee0bfdee22b3097058fb83fd7a83e49ba"
+# ---- зафиксированные параметры теста (collect-v2) ----
+WINDOW_START = datetime(2026, 12, 19, tzinfo=timezone.utc)
+MIN_RUN_ID = 1  # в ветке data-v2 только запуски collect-v2
+TEST_END = datetime(2027, 1, 31, tzinfo=timezone.utc)
+CODE = "ac2c0cf97b65d33c150ac0ec7fc9066098e62a39"
 TITLES = "980c94fead67eaf9ce8059b061afad6399ea55d602181d326003f05e87a2f523"
 STEP = 300
 EXPECTED_N = 300
@@ -45,6 +45,7 @@ MAX_GAP_MIN = 120  # дыра в данных дольше 2 ч
 MAX_AGE_H = 8.0  # последний тик старше 8 ч (норма до ~6,6 ч между концами запусков)
 MIN_COVERAGE_PCT = 90.0  # покрытие сетки ниже 90%
 MAX_CROSSED_PCT = 5.0  # доля ask<bid выше 5% (на 2026-10-10 было 1,30%)
+MAX_NO_ASK_PCT = 20.0  # без P2P-лотов у части названий витрина бывает пустой
 UNRELIABLE_BID_SHARE = 0.20  # правило проекта: >=20% снимков ask<bid -> «bid ненадёжен»
 
 
@@ -133,14 +134,14 @@ def main():
         recent_by_run[m["run_id"]] = rec
         try:
             if m.get("commit") != CODE:
-                flags.append("КОММИТ≠collect-v1")
+                flags.append("КОММИТ≠collect-v2")
             if m.get("titles_sha256") != TITLES:
                 flags.append("СПИСОК≠frozen")
             if m.get("exit_code") != 0:
                 flags.append(f"exit={m.get('exit_code')}")
             if m.get("end_utc") is None:
                 flags.append("нет end_utc")
-            if str(m.get("version")) != "1.2":
+            if str(m.get("version")) != "1.3":
                 flags.append(f"версия={m.get('version')}")
             ok_ticks = sum(1 for t in ticks if t["status"] == "ok")
             if len(snap) != ok_ticks * EXPECTED_N:
@@ -218,8 +219,9 @@ def main():
         )
     if coverage < MIN_COVERAGE_PCT:
         alerts.append(f"покрытие {coverage:.2f}% < {MIN_COVERAGE_PCT:g}%")
-    if zero_recent > 0:
-        alerts.append(f"строк без цены/ask<=0: {zero_recent}")
+    no_ask_pct = 100.0 * zero / max(rows_total, 1)
+    if zero_recent > 0 and no_ask_pct > MAX_NO_ASK_PCT:
+        alerts.append(f"строк без цены {no_ask_pct:.2f}% > {MAX_NO_ASK_PCT:g}%")
     if crossed_pct > MAX_CROSSED_PCT:
         alerts.append(f"ask<bid {crossed_pct:.2f}% > {MAX_CROSSED_PCT:g}%")
 
