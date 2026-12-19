@@ -5,11 +5,16 @@
   snap_<TAG>.csv   tick_ts, recv_ts, name, best_ask, best_bid, ask_count, bid_count (одна строка = название в узле сетки)
   ticks_<TAG>.csv  tick_ts, start_ts, dur_s, expected, returned, chunks_ok, chunks_failed, status, error
   run_<TAG>.json   метаданные запуска: версия, коммит, sha256 списка, интервал, время начала/конца, код выхода
+  sales_<TAG>.csv  name, date, price, type: сделки last-sales за SALES_LOOKBACK до запуска; соседние запуски
+                   перекрываются, повторы убирает читатель. Одинаковые строки внутри запуска - разные сделки
+                   (редко - повтор на стыке страниц, если в этот момент прошла новая сделка)
+  fees_<TAG>.json  сниженные комиссии на момент запуска и итог выгрузки сделок (ошибки, обрезанные названия)
 
 Узлы сетки кратны INTERVAL по часам (UTC epoch), поэтому каденс фиксирован; опоздавшие узлы пропускаются и
 помечаются в ticks (status=skipped). SIGTERM/SIGINT: дописать и выйти с кодом 0.
 Коды выхода: 0 штатно, 2 ошибка авторизации (401/403), 3 слишком много пустых тиков подряд, 4 ошибка запуска.
-Запросы: только POST /marketplace-api/v1/aggregated-prices (чтение). Ключи не печатаются и не пишутся.
+Запросы (только чтение): POST /marketplace-api/v1/aggregated-prices, GET /trade-aggregator/v1/last-sales,
+GET /exchange/v1/customized-fees. Ключи не печатаются и не пишутся.
 Режимы: обычный запуск, --selftest (без сети и без бота).
 """
 
@@ -37,6 +42,11 @@ REPO = Path(
 )  # корень репозитория
 CHUNK = 100
 MAX_EMPTY_TICKS = 12  # подряд пустых тиков до выхода с кодом 3 (при 5 минутах это час)
+SALES_PAGE = 20  # максимум API
+SALES_MAX_PAGES = 10  # на одно название: всплеск в тысячи сделок не должен занять весь запуск
+SALES_PAUSE = 1.0  # секунд между запросами
+SALES_LOOKBACK = 24 * 3600  # запуски раз в 6 часов: три пропущенных подряд не оставят дыры
+SALES_HEADER = ["name", "date", "price", "type"]
 SNAP_HEADER = ["tick_ts", "recv_ts", "name", "best_ask", "best_bid", "ask_count", "bid_count"]
 TICK_HEADER = [
     "tick_ts",
@@ -189,7 +199,7 @@ async def run(
                         _num(next_tick),
                         round(start, 3),
                         e["title"],
-                        e["best_ask"],
+                        e["best_ask"] or 0.0,  # no offers: snapshots keep 0.0, as before
                         e["best_bid"],
                         e["ask_count"],
                         e["bid_count"],
@@ -256,6 +266,61 @@ async def run(
     return code
 
 
+async def recent_sales(fetch_sales, title, since, pause):
+    """(сделки названия новее since, True если обрезано по SALES_MAX_PAGES)."""
+    rows = []
+    for page in range(SALES_MAX_PAGES):
+        sales = await fetch_sales(title, page * SALES_PAGE)
+        await asyncio.sleep(pause)
+        rows += [
+            [title, int(s["date"]), s["price"], s["txOperationType"]]
+            for s in sales
+            if int(s["date"]) >= since
+        ]
+        if len(sales) < SALES_PAGE or int(sales[-1]["date"]) < since:
+            return rows, False
+    return rows, True
+
+
+async def collect_extra(
+    fetch_sales, fetch_fees, titles, out_dir, tag, now=time.time, pause=SALES_PAUSE, log=print
+):
+    """Комиссии и сделки один раз за запуск. Сбой пишется в fees_*.json и не мешает снимкам."""
+    out_dir = Path(out_dir)
+    since = now() - SALES_LOOKBACK
+    extra = {"start_ts": int(now()), "since_ts": int(since), "fees": None, "fees_error": "",
+             "titles_ok": 0, "sales": 0, "truncated": [], "errors": {}, "complete": False}
+    try:
+        try:
+            extra["fees"] = await fetch_fees()
+        except Exception as e:  # noqa: BLE001 - без комиссий сделки всё равно нужны
+            extra["fees_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        with open(out_dir / f"sales_{tag}.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(SALES_HEADER)
+            for title in titles:
+                try:
+                    rows, cut = await recent_sales(fetch_sales, title, since, pause)
+                except Exception as e:  # noqa: BLE001 - сбой одного названия не останавливает остальные
+                    extra["errors"][title] = f"{type(e).__name__}: {str(e)[:120]}"
+                    if getattr(e, "status", None) in (401, 403):
+                        break
+                    continue
+                w.writerows(rows)
+                f.flush()
+                extra["titles_ok"] += 1
+                extra["sales"] += len(rows)
+                if cut:
+                    extra["truncated"].append(title)
+            else:
+                extra["complete"] = not extra["errors"]
+    finally:
+        _write_json(out_dir / f"fees_{tag}.json", extra)
+    log(f"сделки: {extra['sales']}, названий {extra['titles_ok']}/{len(titles)}, "
+        f"ошибок {len(extra['errors'])}, обрезано {len(extra['truncated'])}; "
+        f"комиссии: {extra['fees_error'] or 'ok'}")
+
+
 def make_real_fetcher():
     """Ключи берутся из окружения (Actions) или из .env репозитория (локально) ДО импорта бота."""
     tmp = tempfile.TemporaryDirectory(prefix="obi_collector_data_")
@@ -288,7 +353,20 @@ def make_real_fetcher():
             body={"limit": 100, "filter": {"game": game_id, "titles": ch, "includeP2p": INCLUDE_P2P}},
         )
 
-    return client, fetch_chunk, parse_aggregated_prices_from_dict, tmp
+    async def fetch_sales(title, offset):
+        answer = await client.make_request(
+            "GET",
+            "/trade-aggregator/v1/last-sales",
+            params={"gameId": game_id, "title": title, "limit": str(SALES_PAGE), "offset": str(offset)},
+        )
+        if "sales" not in answer:  # ответ без поля - это ошибка, а не «сделок нет»
+            raise ValueError(f"unexpected answer: {str(answer)[:100]}")
+        return answer["sales"] or []
+
+    async def fetch_fees():
+        return await client.get_customized_fees_all(game_id)
+
+    return client, fetch_chunk, parse_aggregated_prices_from_dict, tmp, fetch_sales, fetch_fees
 
 
 async def amain(a):
@@ -296,12 +374,14 @@ async def amain(a):
     if not titles:
         sys.exit("СТОП: пустой список названий")
     tag = a.label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    client, fetch_chunk, parse, tmp = make_real_fetcher()
+    client, fetch_chunk, parse, tmp, fetch_sales, fetch_fees = make_real_fetcher()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for s in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(s, stop.set)
     print(f"сбор: {len(titles)} названий, интервал {a.interval}s, тег {tag}, sha списка {sha[:12]}")
+    Path(a.out_dir).mkdir(parents=True, exist_ok=True)
+    extra = asyncio.create_task(collect_extra(fetch_sales, fetch_fees, titles, a.out_dir, tag))
     try:
         return await run(
             fetch_chunk,
@@ -316,6 +396,10 @@ async def amain(a):
             stop,
         )
     finally:
+        extra.cancel()  # короткий запуск: то, что успело, уже на диске, complete=false
+        for result in await asyncio.gather(extra, return_exceptions=True):
+            if isinstance(result, Exception):
+                print(f"сделки и комиссии не записаны: {type(result).__name__}: {str(result)[:120]}")
         await client.close()
         tmp.cleanup()
 

@@ -41,11 +41,11 @@ case "$cmd" in
     mkdir -p "$dest"
     shopt -s nullglob
     n=0
-    for f in "$raw"/snap_*.csv "$raw"/ticks_*.csv; do
+    for f in "$raw"/snap_*.csv "$raw"/ticks_*.csv "$raw"/sales_*.csv; do
       gzip -9 -c "$f" > "$dest/$(basename "$f").gz"
       n=$((n + 1))
     done
-    for f in "$raw"/run_*.json; do
+    for f in "$raw"/run_*.json "$raw"/fees_*.json; do
       cp "$f" "$dest/"
       n=$((n + 1))
     done
