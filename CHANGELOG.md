@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-19 — Self-reflection no longer accumulates its MIN_SPREAD_PCT adjustment (spread-runaway) (`69f495d1`) — NOT for deploy before a full backtest
+- **Before:** `scheduler.py` added the cached adjustment to the already adjusted `Config.MIN_SPREAD_PCT` every cycle: thirty cycles after the first analysis of ten trades 1.5% became 63.5% (slightly losing) or -29.5% (winning). `get_min_profit_margin` (`core.py`) added the same adjustment once more.
+- **After:** `SelfReflectionEngine.apply_spread_adjustment` sets the configured value plus the adjustment (-1..+2), at least 0; a value reloaded from `.env` becomes the new base; `get_min_profit_margin` does not add it again. The size of the adjustment (Sharpe × √252, minimum 10 rows) is unchanged.
+- **How:** `src/analytics/self_reflection.py`, `src/core/target_sniping/{scheduler,core}.py`; +6 tests (`tests/unit/test_self_reflection_spread.py`).
+- **Why:** owner decision 2026-12-19 («исправь разгон MIN_SPREAD_PCT, остальное отложи до сборщика 1.3»). Report: `claude-workspace/reports/2026-12-19-formulas-arxiv.md`.
+- **Verification:** `2272 passed, 1 warning in 47.48s` and the isolation test alone `1 passed`; ruff `All checks passed!`; basedpyright on the changed files 0 errors. The backtest does not model self-reflection, so only the tests cover this change. Not checked: the live bot.
+
+### 2026-12-19 — Backtest speed-up: batched decision log, no DB threads, HMM in Rust (backtest-speed) (`56d060ef`)
+- **Before:** every `decision_logs` row was its own SQLite commit, every `price_db` call went through a thread pool, and M1-ALL trained the HMM in Python (448 s on a short synthetic run).
+- **After:** one commit per tick (`decision_log_buffer.py`), DB calls run inline (`inline_db`), HMM calibration runs in Rust for M1-ALL/M1-ALLC (`hmm_native.py`, `hmm_rs/hmm.rs`) after a bit-exact comparison with Python; without the library Python is used with a warning. The same M1-ALL run takes 23 s. `validate_volatility` builds its labels only for a series with NaN/Inf. The bot does not use Rust. Docs: `docs/ARCHITECTURE.md`, `docs/MODULE_MANIFEST.yaml`.
+- **How:** `backtest/`, `src/risk/price_validator.py`, `.github/workflows/backtest-matrix.yml`; +10 tests in three new files.
+- **Why:** owner decisions 2026-12-18 and 2026-12-19 («начать с шагов 1 и 2», «начни шаг 3»). Reports: `claude-workspace/reports/2026-12-18-backtest-speed-audit.md`, `2026-12-19-hmm-rust.md`.
+- **Verification:** M1 and M1-ALL result JSON identical to the old code on synthetic data; full suite on a clean export of this commit: `1 failed, 2284 passed`, the failure is the isolation test, which needs a git repository and also fails on the export of `aac8e2d3`. Not run: the new step on GitHub; a full M1-ALL still does not fit the 6 h limit (about 13 h estimated).
+
 ### 2026-12-17 — Reverted sales, unanswered buys, offer search, stop-loss against the ask (accounting-stoploss) — NOT for deploy before a full backtest
 - **Before:** a sale reverted after `trade_protected` kept its profit; a buy without an answer left an item with price 0 that was never sold; a `phantom` item that came back was ignored; offers were read without price order and the pre-buy check looked at 5 of them; the stop-loss compared the buy price with the best bid, so the ordinary bid/ask gap fired it and the item was dumped at the bid.
 - **After:** sold rows are watched for 14 days and a revert removes the profit and alerts the owner; an unanswered buy is stored as `pending` with its price and spend; returned items go back to `idle`; title searches ask for the cheapest first, match the exact title and skip locked or restricted offers; the stop-loss fires on a 5% drop of the ask (same threshold) and offers the item one cent under the ask, never below a 15% loss after the fee (`STOP_LOSS_MAX_LOSS_PCT`); repricing lowers such an offer only to that limit while the market is down. Ordinary offers keep the +1% floor.
