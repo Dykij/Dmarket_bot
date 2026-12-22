@@ -121,8 +121,14 @@ def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float
     return None if quote is None else (end, quote[1] * (1 - rules.fee), False)
 
 
-def simulate(item: Item, start: float, end: float, rules: Rules) -> tuple[int, list[Deal]]:
-    """One item in hand at a time; orders are placed in [start, end). Returns (orders, deals)."""
+def simulate(
+    item: Item, start: float, end: float, rules: Rules, unresolved: list | None = None
+) -> tuple[int, list[Deal]]:
+    """One item in hand at a time; orders are placed in [start, end). Returns (orders, deals).
+
+    unresolved, if given, collects (title, bought, paid) of purchases whose result is not known by the
+    end of the snapshots (censored); they are not in deals.
+    """
     orders, deals, now = 0, [], start
     need = 2 if rules.careful else 1
     while now < end:
@@ -144,6 +150,8 @@ def simulate(item: Item, start: float, end: float, rules: Rules) -> tuple[int, l
             continue
         result = _sell(item, paid, bought + rules.lock_days * DAY, rules)
         if result is None:
+            if unresolved is not None:
+                unresolved.append((item.title, bought, paid))
             break
         closed, received, sold = result
         deals.append(Deal(item.title, ordered, bought, closed, paid, received, sold))

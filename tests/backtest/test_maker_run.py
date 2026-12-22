@@ -6,7 +6,7 @@ import csv
 import gzip
 from pathlib import Path
 
-from backtest.collected_data import CollectedSalesIndex, SaleRow, build_sales_index
+from backtest.collected_data import SaleRow, build_sales_index
 from backtest.maker_run import load_quotes, run_maker
 
 DAY = 86400
@@ -71,3 +71,33 @@ def test_careful_needs_two_fills_so_one_target_trade_gives_no_deal(tmp_path: Pat
     )])
     out = run_maker(tmp_path, index, min_run_id=37779348705, careful=True, fee=0.10)
     assert out["deals"] == 0
+
+
+def test_four_cases_hand_computed(tmp_path: Path):
+    """Profit, loss, unfilled order, censored purchase; numbers computed by hand (fee 10%)."""
+    day = 86400
+    rows = []
+    for d in range(46):
+        t = T0 + d * day
+        for name in ("X", "Y", "Z", "W"):
+            ask, bid = 10.0, 8.0
+            if name == "Y" and d >= 8:
+                ask, bid = 7.0, 6.5
+            rows.append({"tick_ts": t, "recv_ts": 0, "name": name, "best_ask": ask, "best_bid": bid,
+                         "ask_count": 5, "bid_count": 5})
+    _write_snap(tmp_path, rows)
+    index = build_sales_index([(T0 + 46 * day, "r1", [
+        SaleRow("X", T0 + day + 3600, 8.00, "Target"),
+        SaleRow("X", T0 + 8 * day + 7200, 9.99, "Offer"),
+        SaleRow("Y", T0 + day + 3600, 8.00, "Target"),
+        SaleRow("Y", T0 + 8 * day + 7200, 7.60, "Offer"),
+        SaleRow("W", T0 + 38 * day + 3600, 8.00, "Target"),
+    ], None)])
+    out = run_maker(tmp_path, index, min_run_id=37779348705, careful=False, fee=0.10)
+    assert out["deals"] == 2                      # X and Y; Z never filled, W censored
+    assert out["unresolved_purchases"] == 1       # W: bought on day 38, no exit inside the data
+    assert out["unsold_deals"] == 0
+    assert abs(out["mean_return"] - (9.99 * 0.9 / 8.01 - 1 - 0.15) / 2) < 1e-9
+    assert out["orders"] == 43                    # X 14 + Y 1 + Z 15 + W 13, counted by hand
+    careful = run_maker(tmp_path, index, min_run_id=37779348705, careful=True, fee=0.10)
+    assert careful["deals"] == 0                  # careful needs two target fills; there is one

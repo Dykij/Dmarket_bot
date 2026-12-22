@@ -73,9 +73,9 @@ def run_maker(
     if not all_t:
         return {"titles": 0, "deals": 0, "quotes": qstats}
     start, end = float(min(a[0] for a in all_t)), float(max(a[-1] for a in all_t))
-    deals, orders = [], 0
+    deals, orders, unresolved = [], 0, []
     for item in items(quotes, trades):
-        n_orders, d = simulate(item, start, end, rules)
+        n_orders, d = simulate(item, start, end, rules, unresolved)
         orders += n_orders
         deals.extend(d)
     returns = [d.ret for d in deals]
@@ -87,6 +87,7 @@ def run_maker(
         "orders": orders,
         "deals": len(deals),
         "unsold_deals": sum(1 for d in deals if not d.sold),
+        "unresolved_purchases": len(unresolved),
         "mean_return": float(np.mean(returns)) if returns else None,
         "ci95_titles": bootstrap_ci(deals),
         "window_days": (end - start) / 86400,
