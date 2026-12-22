@@ -204,13 +204,21 @@ class TestSellRiskGate:
         mock_state = MagicMock()
         mock_state.sniping_loop = mock_loop
 
-        # Just verify the freeze message is NOT sent — the sell itself may fail
-        # (no real API), but the risk gate should pass through.
-        with patch.dict("src.telegram.control_bot.state.__dict__", {"state": mock_state}):
+        # The risk gate must pass through to the sell. The API and the pipeline are
+        # stubbed: the test must not depend on the shared DB or on the network.
+        pipeline = MagicMock()
+        pipeline.sell_inventory_items = AsyncMock(return_value=[])
+        client_cm = AsyncMock()
+        client_cm.__aenter__.return_value = MagicMock()
+        with (
+            patch.dict("src.telegram.control_bot.state.__dict__", {"state": mock_state}),
+            patch("src.telegram.control_bot.commands.views.dmarket_client", return_value=client_cm),
+            patch("src.core.resale_pipeline.ResalePipeline", return_value=pipeline) as pipe_cls,
+        ):
             from src.telegram.control_bot.commands.views import cmd_sell_top
-            # The function will proceed past risk gate, then fail on dmarket_client
-            # (which is OK — we just verify it didn't hit the freeze path)
             await cmd_sell_top(mock_message)
+        pipe_cls.assert_called_once()
+        pipeline.sell_inventory_items.assert_awaited_once()
 
         calls_text = str(mock_message.answer.call_args_list)
         assert "Drawdown Freeze" not in calls_text
