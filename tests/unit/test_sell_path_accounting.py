@@ -12,6 +12,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+# Imported before any fixture patches price_db: SnipingLoop() imports this module lazily,
+# and a first import inside the patch window keeps the fixture DB after teardown.
+import src.analytics.self_reflection  # noqa: F401
 from src.config import Config
 from src.core.resale_pipeline import ResalePipeline
 from src.core.target_sniping.core import SnipingLoop
@@ -21,6 +24,7 @@ from src.risk.liquidity_manager import LiquidityManager
 
 PRICE_DB_USERS = (
     "src.db.price_history",
+    "src.analytics.self_reflection",
     "src.core.resale_pipeline",
     "src.core.target_sniping.resale",
     "src.core.target_sniping.resale_dry",
