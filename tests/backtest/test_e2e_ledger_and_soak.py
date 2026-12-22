@@ -33,9 +33,14 @@ async def test_stub_cycle_ledger_and_no_double_buy() -> None:
         expected = trade["sell_price"] - trade["fee"] - trade["buy_price"]
         assert trade["pnl"] == pytest.approx(expected, abs=TOL)
 
-    assert res["open_positions_count"] == 0
+    # Cash = start + realized P&L - cost of positions still held at the end of the timeline.
+    # (The timeline may end with positions open; the batch-sale variant leaves more of them.)
     realized = sum(t["pnl"] for t in res["closed_trades"])
-    assert res["final_cash_usd"] == pytest.approx(res["start_balance_usd"] + realized, abs=1e-3)
+    held_cost = sum(p["buy_price"] for p in res["open_positions"])
+    assert res["open_positions_count"] == len(res["open_positions"])
+    assert res["final_cash_usd"] == pytest.approx(
+        res["start_balance_usd"] + realized - held_cost, abs=1e-3
+    )
     assert res["daily_realized_pnl"] == pytest.approx(realized, abs=1e-3)
 
 
