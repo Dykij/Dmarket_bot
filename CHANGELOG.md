@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Backtest: the signal without a capital limit, return against the market (bt-signal)
+- **Before:** the only test was the wallet ($43 or $1000), its result the mean dollar profit with one flat fee. `run_matrix` did not pass the collected sales and fees, and its window ended on 2026-11-19, so the collection of 2026-12-19 gave no ticks.
+- **After:** cell `M1_SIGNAL` lets every signal be bought; `backtest/signal_metrics.py` gives the excess over the market (M1) and the net return (M2) by title with a verdict; `--dataset data-v2` has its own window, warm-up and collected files; `backtest/price_dispersion.py` estimates sigma and rho from prices. Without the new options every run is as before.
+- **How:** `engine.NO_CAPITAL_CONFIG`, `matrix_config.DATASETS`, `collected_data.load_collected_dir(visibility=)`; +55 tests in `tests/backtest/` (`test_no_capital_limit`, `test_signal_metrics`, `test_run_matrix_collected`, `test_price_dispersion`).
+- **Why:** at $43 the wallet stops most trades, so it cannot tell a good signal from a bad one.
+- **Not done:** no run on collected data; `.github/workflows/backtest-matrix.yml` still points to the first dataset.
+
+### 2026-12-22 — Alerts about a wrong buy time and an unknown liquidation outcome (unknown-outcomes)
+- **Before:** the stop-loss skipped an item with an unreadable buy time silently; a lost answer during emergency liquidation was reported as "Complete, $0".
+- **After:** both are reported in Telegram. What is sold and when does not change.
+- **How:** `src/core/target_sniping/position_guard.py`, `src/telegram/control_bot/commands/control.py`; +13 tests (`tests/unit/test_unknown_outcomes_are_reported.py`). Also: a junk entry in `customized-fees` no longer drops the whole list (`src/utils/fee_schedule.py`), `Retry-After: inf` is ignored (`backoff.py`).
+
 ### 2026-12-22 — TWAP and `check_price_drop` removed (dead-signals)
 - **Before:** `src/strategies/twap.py` split a purchase of 5+ equal items into parts; `PumpDetector.check_price_drop` flagged a title when its lowest ask fell by 10% in an hour and advised to cancel buy orders. Nothing in the trading cycle called either of them.
 - **After:** both are deleted together with their tests and the unused `is_dump_flagged`. Trading does not change.
