@@ -82,8 +82,8 @@ class ProfitTrackerDB:
             )
         logger.info(f"Profit Tracker DB initialized at {self.db_path}")
 
-    @_locked
     @with_db_retry(operation_name="profit_tracker.record_trade")
+    @_locked
     def record_trade(self, item_name: str, buy_price: Decimal, sell_price: Decimal, fee_rate: Decimal):
         """Record a completed round-trip trade."""
         fee_amount = sell_price * fee_rate
@@ -107,8 +107,8 @@ class ProfitTrackerDB:
 
         logger.info(f"✅ Trade Recorded [{item_name}]: PnL = ${net_profit:.2f}")
 
-    @_locked
     @with_db_retry(operation_name="profit_tracker.record_buy")
+    @_locked
     def record_buy(self, item_name: str, buy_price: float, offer_id: str = "") -> int:
         """Record a buy event. Returns the open_positions row id."""
         with self.conn:
@@ -120,8 +120,8 @@ class ProfitTrackerDB:
         logger.info(f"[TRADE-HISTORY] BUY {item_name} @ ${buy_price:.2f} (pos_id={row_id})")
         return row_id
 
-    @_locked
     @with_db_retry(operation_name="profit_tracker.record_sell")
+    @_locked
     def record_sell(self, item_name: str, sell_price: float, fee_rate: float = 0.05) -> dict:
         """Record a sell event. Links to earliest open buy, calculates profit.
         Returns dict with buy_price, net_profit, hold_days, or error."""
@@ -185,8 +185,8 @@ class ProfitTrackerDB:
             "hold_days": hold_days,
         }
 
-    @_locked
     @with_db_retry(operation_name="profit_tracker.record_revert")
+    @_locked
     def record_revert(self, item_name: str, sell_price: float) -> bool:
         """Undo the latest record_sell of this item at this price: the sale was reverted.
 

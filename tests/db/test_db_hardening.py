@@ -196,7 +196,7 @@ def test_db_backup_writes_two_verified_copies_and_rotates(data_dir: Path) -> Non
         db.add_virtual_item("AK", 1.0)
         dest = data_dir / "bk"
         for _ in range(3):
-            paths = db.backup(dest_dir=dest, keep=2)
+            paths = db.backup(dest_dir=dest, state_keep=2, history_keep=2, min_age_hours=0)
         assert len(paths) == 2
         for p in paths:
             backup_mod.verify(p)

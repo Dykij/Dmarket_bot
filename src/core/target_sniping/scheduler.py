@@ -310,7 +310,8 @@ class _SchedulerMixin:
             # of raw .db files (in /tmp, unchecked return codes, force-push).
             try:
                 paths = await asyncio.get_running_loop().run_in_executor(None, price_db.backup)
-                logger.info(f"[STATE-BACKUP] verified copies: {', '.join(p.name for p in paths)}")
+                names = ", ".join(p.name for p in paths) or "none, today's copies exist"
+                logger.info(f"[STATE-BACKUP] verified copies: {names}")
             except Exception as e:
                 logger.error(f"[STATE-BACKUP] backup FAILED: {e}")
 

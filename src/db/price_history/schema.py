@@ -15,7 +15,7 @@ logger = logging.getLogger("PriceHistoryDB")
 # reversible migration step. Old rows are never deleted or rewritten by a migration.
 STATE_SCHEMA_VERSION = 2   # 1: base tables, 2: virtual_inventory columns added by ALTER
 HISTORY_SCHEMA_VERSION = 4  # 1: base tables, 3: trade_history.side, 4: unique index (or skipped)
-PRE_MIGRATION_KEEP = 5      # pre-migration copies kept per database
+PRE_MIGRATION_KEEP = 3      # pre-migration copies kept per database
 
 
 def _user_tables(conn: sqlite3.Connection) -> int:
@@ -432,7 +432,15 @@ class _SchemaMixin:
         """
         if _user_tables(conn) == 0 or _schema_version(conn) >= target_version:
             return
-        path = snapshot_connection(
-            conn, default_backup_dir(), stem, "pre-migration", keep=PRE_MIGRATION_KEEP
-        )
+        try:
+            path = snapshot_connection(
+                conn, default_backup_dir(), stem, "pre-migration", keep=PRE_MIGRATION_KEEP
+            )
+        except (OSError, sqlite3.Error) as e:
+            # No copy, no migration: the schema stays as it was and the start stops with a reason.
+            raise RuntimeError(
+                f"Перед миграцией {stem} нужна копия, но её не удалось записать: {e}. Миграция не "
+                "начата, данные целы. Освободите место или укажите другую папку до запуска: "
+                "export DMARKET_BACKUP_DIR=/путь/к/папке"
+            ) from e
         logger.warning(f"[DB] pre-migration copy of {stem}: {path}")
