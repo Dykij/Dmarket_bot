@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — An unreadable risk state really blocks buys (risk-safe-mode)
+- **Before:** when `risk_manager_state` could not be read, the bot logged "SAFE MODE", but the first `pre_trade_check` reset both flags and allowed the buy with an unknown drawdown peak and daily loss; at the end of the cycle zeros were saved over the state.
+- **After:** buys stay blocked until the state is read. It is read again once per cycle and is never overwritten in the meantime.
+- **How:** `src/risk/{risk_state_store,risk_manager}.py`; +3 tests (`tests/unit/test_unreadable_risk_state.py`).
+- **Why:** the documented safe mode (P1-22) did nothing.
+- **Verification:** 2 of the 3 tests fail on the old code, all pass on the new one.
+
 ### 2026-12-22 — DRY_RUN: simulated trades move the cash of the cycle (dry-cash)
 - **Before:** in DRY_RUN the balance is the real one and never moves, but open items were added to it: a simulated $4 buy raised the equity from 43 to 47 and its profitable sale dropped it back to 43. The drop read as an 8.5% drawdown and the 5% soft halt blocked every later buy; the peak is saved, so a restart did not help.
 - **After:** `CycleOrchestrator._cycle_balance` adds the simulated buys and sales to the real balance (`get_simulated_cash_delta`), so the equity changes only by the realized profit. PROD and the backtest (its client moves its own cash) are unchanged; limits and thresholds are unchanged.

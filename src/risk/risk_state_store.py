@@ -14,6 +14,8 @@ class _RiskStateStoreMixin:
     # Set by RiskManager.__init__
     _today: str
     _current_date: Any
+    # True: the saved state could not be read. Buys are blocked and nothing is saved over it.
+    _state_restore_failed: bool = False
 
     # ----------------------------------------------------------------
     # State Persistence (survives restarts for 24/7 operation)
@@ -21,6 +23,11 @@ class _RiskStateStoreMixin:
     def save_state_to_db(self) -> None:
         """Persist critical risk state to SQLite scanning_state table.
         Call periodically (e.g. every cycle) to survive unexpected restarts."""
+        if self._state_restore_failed:
+            # Once per cycle: read it again (the DB may have been locked) instead of overwriting
+            # the peak, wins and losses with zeros
+            self.restore_state_from_db()
+            return
         try:
             import json
 
@@ -51,9 +58,13 @@ class _RiskStateStoreMixin:
 
             from src.db.price_history import price_db
             raw = price_db.get_state("risk_manager_state")
-            if not raw:
+            state = json.loads(raw) if raw else None
+            if self._state_restore_failed:  # a repeated attempt has read it: leave the safe mode
+                self._state_restore_failed = False
+                self._drawdown_freeze_active = False
+                self._soft_halt_active = False
+            if state is None:
                 return
-            state = json.loads(raw)
             # Only restore if same day — otherwise daily counters should reset
             today = self._current_date()
             saved_today = state.get("today", "")
@@ -92,6 +103,10 @@ class _RiskStateStoreMixin:
         except Exception as e:
             # P1-22: State restore failure → activate safe mode to prevent trading without risk limits
             logger.error(f"[RiskManager] CRITICAL: restore_state_from_db failed: {e}", exc_info=True)
+            self._state_restore_failed = True
             self._drawdown_freeze_active = True
             self._soft_halt_active = True
-            logger.error("[RiskManager] SAFE MODE: drawdown freeze + soft halt activated due to state restore failure")
+            logger.error(
+                "[RiskManager] SAFE MODE: no buys until the saved risk state can be read "
+                "(key 'risk_manager_state' of the state DB)"
+            )

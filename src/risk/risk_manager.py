@@ -201,6 +201,16 @@ class RiskManager(_RiskStateStoreMixin):
         self._maybe_roll_day()
         self._update_equity(current_equity_usd)
 
+        # 0. The saved state could not be read: the drawdown peak and today's loss are unknown.
+        # The flags alone did not block anything, the checks below reset them.
+        if self._state_restore_failed:
+            self._daily_blocked += 1
+            return PreTradeCheck(
+                allowed=False,
+                reason="Safe mode: the saved risk state could not be read",
+                triggered_halt=True,
+            )
+
         # 1. Pump-detector blacklist check (v12.6)
         if self.pump_detector is not None and item_title:
             if self.pump_detector.is_blacklisted(item_title):
