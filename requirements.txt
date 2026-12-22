@@ -2,7 +2,7 @@
 # Импорты src/ (AST, 2026-12-11) и их транзитивные зависимости; точные версии = backtest/requirements-bt.lock.
 # Инструменты разработки, тестов и документации — requirements-dev.txt.
 aiofiles==25.1.0
-aiogram==3.29.0
+aiogram==3.29.1
 aiohappyeyeballs==2.6.2
 aiohttp==3.14.4
 aiosignal==1.4.0

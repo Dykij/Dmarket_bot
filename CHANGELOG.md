@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — aiogram 3.29.0 → 3.29.1 (aiogram-3291)
+- **Before:** `requirements.txt` pinned 3.29.0, which its authors withdrew from PyPI ("Severe slowdown on parsing nested RichBlock entities").
+- **After:** 3.29.1, the next release; `requirements.in` excludes 3.29.0. `backtest/requirements-bt.lock` has the same version (`test_bt_lock.py` compares them). No other package changes.
+
 ### 2026-12-22 — Unused modules removed (dead-modules)
 - **Before:** 39 files (4591 lines) that the bot never used: 24 could not be reached from `python -m src` or `python -m src.telegram.control_bot`, 15 were imported by package `__init__` files or by an uncalled method, but never called.
 - **After:** removed, no replacement: `src/analytics/{price_analytics,backtester,historical_data}/`, `src/analysis/backtest/`, `src/models/`, `src/monitoring/`, `src/strategies/`, `src/api/{candle_builder,exceptions,health}.py`, `src/risk/incident_manager.py`, `src/utils/{database,query_profiler}.py`, `src/telegram/control_bot/error_handling.py`, `src/core/{application,app_initialization,app_lifecycle,app_notifications,app_recovery,app_signals}.py`, and `ResalePipeline._get_turnover_penalty`. The backtester in use is `backtest/`.
@@ -18,7 +22,7 @@ All notable changes to this project will be documented in this file.
 - **Before:** `/panic` sent a message first, so with Telegram unreachable the bot was not stopped and the offers were not cancelled; the STOP button failed the same way on a late press. Two `/liquidate` dialogs, or `/sell` pressed twice, sold in parallel. An alert was lost on a network error, a 5xx, or while the circuit breaker was open, and five 429 answers opened the breaker. The control bot exited when it started without network, lost an answer refused with 429, and answered in groups. `/shadow` showed zeros as if they were results.
 - **After:** PANIC and STOP act whatever Telegram answers; one sale at a time (`SALE_LOCK`), and a sell press that Telegram calls too old is not executed; alerts wait in the queue and are sent again; the start waits for the network; 429 is waited for (up to 30 s); private chat only; unknown commands, outdated buttons and too long item names get an answer; `/shadow` says that it has no data and left the menu. The daily report no longer takes an unknown balance for the minimum. Trading rules, thresholds and DRY_RUN do not change.
 - **How:** `src/telegram/notifier.py`, `src/telegram_reporter.py`, `src/telegram/control_bot/` (`resilience.py`: `tell`, `ack`, `press_is_fresh`, `show_result`, `SALE_LOCK`; `bot.py`: `RetryAfterMiddleware`, `_drop_old_updates`; `/sell` and SELL-TOP share `views.sell_top`). Tests: `test_telegram_control_reliability.py`, `test_telegram_notifier_reliability.py`; two old tests adjusted.
-- **Not done:** `/shadow` is not connected to the trading loop; `error_handling.py` is not used by the bot; `aiogram==3.29.0` is yanked on PyPI.
+- **Not done:** `/shadow` is not connected to the trading loop; `error_handling.py` is not used by the bot.
 
 ### 2026-12-22 — Backtest: the signal without a capital limit, return against the market (bt-signal)
 - **Before:** the only test was the wallet ($43 or $1000), its result the mean dollar profit with one flat fee. `run_matrix` did not pass the collected sales and fees, and its window ended on 2026-11-19, so the collection of 2026-12-19 gave no ticks.

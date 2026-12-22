@@ -1,7 +1,7 @@
 # Core Dependencies (Updated: June 2026)
 # NOTE: Codebase uses aiogram 3.x (NOT python-telegram-bot).
 # The bot module imports `from aiogram import Bot, Dispatcher`.
-aiogram>=3.10.0                    # Async Telegram Bot framework (3.28.2 installed)
+aiogram>=3.10.0,!=3.29.0           # Async Telegram Bot framework (3.29.0 is yanked on PyPI)
 python-dotenv>=1.1.0               # .env loader
 httpx>=0.28.0                      # HTTP/2 client
 requests>=2.32.0                   # Sync HTTP fallback
