@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Logged and reported metrics (metrics)
+- **Before:** the first scan of a title after every start logged its whole OBI as `ofi`; `hold_days` mixed UTC with local time (+2..3 h in Kyiv); Sortino was NaN with one losing trade and huge with equal losses; the HMM audit line always printed `n_states=?`.
+- **After:** the first `ofi` is 0 (as in `demand_strategy.py`); `hold_days` is counted in UTC; Sortino uses the target downside deviation over all trades; the audit line prints the number of states.
+- **How:** `src/core/target_sniping/{cycle_orchestrator,microstructure_pipeline}.py`, `src/db/profit_tracker.py`, `src/analytics/self_reflection.py`; +5 tests (`tests/unit/test_reported_metrics.py`).
+- **Why:** logs for later analysis and Telegram reports; none of these values is used in a buy or sell decision. Old rows of `decision_logs` keep the wrong first `ofi`. Sortino: https://rpc.cfainstitute.org/-/media/documents/code/gips/the-sortino-ratio.pdf
+- **Verification:** the 5 tests fail on the old code and pass on the new one.
+
 ### 2026-12-22 — A reverted sale leaves the Kelly statistics (revert-stats)
 - **Before:** a reverted sale took back the profit and the trade history row, but stayed a win in `RiskManager` (win rate, average win): the gap noted on 2026-12-17.
 - **After:** `undo_sale_statistics` removes it from the wins or losses and from the averages. The daily PnL works as before; a reverted loss still does not widen the daily limit.

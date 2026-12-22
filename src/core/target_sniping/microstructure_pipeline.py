@@ -260,16 +260,11 @@ def run_microstructure_pipeline(
                 result.hmm_regime = hmm_result.most_likely_state
 
                 # AUDIT: Log all regime detections for transition matrix calibration
-                _n_states = (
-                    len(hmm_result.state_probs)
-                    if hasattr(hmm_result, "state_probs")
-                    else "?"
-                )
                 logger.info(
                     f"[HMM AUDIT] {title}: "
                     f"regime={hmm_result.most_likely_state}, "
                     f"conf={hmm_result.state_confidence:.3f}, "
-                    f"n_states={_n_states}, "
+                    f"n_states={len(hmm_result.state_probabilities)}, "
                     f"returns={len(log_returns)}"
                 )
 

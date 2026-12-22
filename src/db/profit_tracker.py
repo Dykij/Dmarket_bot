@@ -2,7 +2,7 @@ import contextlib
 import logging
 import sqlite3
 from src.db.sqlite_helpers import apply_sqlite_pragmas
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from src.db.db_retry import with_db_retry
@@ -131,8 +131,9 @@ class ProfitTrackerDB:
 
         # Calculate hold days
         try:
-            buy_dt = datetime.fromisoformat(buy_date)
-            hold_days = (datetime.now() - buy_dt).total_seconds() / 86400
+            # CURRENT_TIMESTAMP is UTC: local now() added the timezone offset to every hold time
+            buy_dt = datetime.fromisoformat(buy_date).replace(tzinfo=timezone.utc)
+            hold_days = (datetime.now(timezone.utc) - buy_dt).total_seconds() / 86400
         except (ValueError, TypeError):
             hold_days = 0.0
 

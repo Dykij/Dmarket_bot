@@ -199,11 +199,10 @@ class SelfReflectionEngine:
         result.sharpe_ratio = float((mean_ret / std_dev) * math.sqrt(252))
 
         # --- Sortino Ratio (only downside deviation) ---
-        downside_returns = ret_arr[ret_arr < 0]
-        if len(downside_returns) > 0:
-            downside_std = np.std(downside_returns, ddof=1)
-            if downside_std < 1e-10:
-                downside_std = 1e-10
+        # Target downside deviation with target 0 over ALL trades (Sortino). The deviation of the
+        # losing trades alone was NaN for one loss and near zero for equal losses.
+        downside_std = math.sqrt(float(np.mean(np.minimum(ret_arr, 0.0) ** 2)))
+        if downside_std > 0:
             result.sortino_ratio = float((mean_ret / downside_std) * math.sqrt(252))
         else:
             result.sortino_ratio = float('inf') if mean_ret > 0 else 0.0

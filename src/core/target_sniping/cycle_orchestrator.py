@@ -171,7 +171,9 @@ class CycleOrchestrator:
                 if best_bid <= 0 or best_ask <= 0:
                     continue
                 _obi_norm = normalized_obi(bid_count, ask_count)
-                _prev_obi = self._obi_cache.get(title, 0.0)
+                # No flow is known on the first scan of a title: comparing with 0.0 logged the
+                # whole OBI as its change after every restart (demand_strategy.py: same rule).
+                _prev_obi = self._obi_cache.get(title, _obi_norm)
                 _ofi_val = ofi_func(_obi_norm, _prev_obi)
                 self._obi_cache[title] = _obi_norm
                 if len(self._obi_cache) > 500:
