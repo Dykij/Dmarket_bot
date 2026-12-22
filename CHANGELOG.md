@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Dependencies without known vulnerabilities (deps-security)
+- **Before:** 4 known vulnerabilities in `requirements.txt` (3 of them in orjson, which has no fixed release) and 155 in `backtest/requirements-bt.lock`, almost all in development packages that nothing imports.
+- **After:** 1 in each file: Pillow 13.0.0, `ImageMath` (moderate, no fixed release). Pillow is needed by matplotlib; the bot does not call `ImageMath`.
+- **How:** orjson is out of the code: msgspec encodes and decodes as before, the standard library is the fallback. 97 unused packages leave the lock and `requirements-dev.txt`; packaging, pyjwt, virtualenv, filelock, platformdirs, python-discovery and distlib are newer; all other versions stay. `test_bt_lock.py` now requires the lock and the requirement files to name the same packages. `make safety` runs pip-audit; `make docs` is removed (`docs/source` does not exist). Trading rules and thresholds do not change.
+
 ### 2026-12-22 — Telegram: START and STOP under STATUS log who pressed them (telegram-admin-id)
 - **Before:** the log had the id of the bot itself: under a button `callback.message` is the bot's own message.
 - **After:** the id of the person who pressed. `control.start_bot` and `control.stop_bot` take it from the caller; answers do not change.

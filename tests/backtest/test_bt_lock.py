@@ -29,9 +29,9 @@ def _lock() -> dict[str, str]:
 
 
 def test_lock_is_exact_and_covers_requirements() -> None:
-    """Каждая строка — точная версия; все пакеты requirements*.txt есть в lock, точные пины совпадают."""
+    """Каждая строка — точная версия; набор пакетов lock = requirements*.txt, точные пины совпадают."""
     pins = _lock()
-    assert len(pins) == 210
+    required: set[str] = set()
     for req_file in ("requirements.txt", "requirements-dev.txt"):
         for raw in (REPO_ROOT / req_file).read_text(encoding="utf-8").splitlines():
             line = raw.split("#", 1)[0].strip()
@@ -44,7 +44,9 @@ def test_lock_is_exact_and_covers_requirements() -> None:
             assert m, line
             name = _norm(m.group(1))
             assert name in pins, f"{req_file}: {name} not in lock"
+            required.add(name)
             if m.group(3) == "==":
                 assert pins[name] == m.group(4), (
                     f"{req_file}: {name} {m.group(4)} != lock {pins[name]}"
                 )
+    assert set(pins) == required, f"only in lock: {sorted(set(pins) - required)}"

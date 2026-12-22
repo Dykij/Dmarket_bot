@@ -60,7 +60,7 @@ NC := \033[0m  # No Color
 # PHONY TARGETS (предотвращает конфликты с файлами)
 # ============================================================================
 
-.PHONY: help install dev clean lint format test test-cov coverage docs run \
+.PHONY: help install dev clean lint format test test-cov coverage run \
         check-types qa docker-build docker-run docker-stop pre-commit setup \
         all fix check check-format test-fast docker-logs pre-push update-deps \
         security-check bandit safety debug-fast lint-fast types-fast test-core debug-full \
@@ -102,7 +102,6 @@ help:
 	@echo Разработка:
 	@echo   run            - Запустить бота
 	@echo   clean          - Очистить временные файлы
-	@echo   docs           - Сгенерировать документацию
 	@echo   pre-commit     - Установить pre-commit хуки
 	@echo   update-deps    - Обновить зависимости
 	@cmd /c echo.
@@ -207,7 +206,7 @@ bandit: $(VENV)
 # Проверка уязвимостей зависимостей
 safety: $(VENV)
 	@echo Проверка уязвимостей зависимостей...
-	@$(VENV_PYTHON) -m safety check --json
+	@uvx pip-audit --disable-pip --no-deps -r backtest/requirements-bt.lock
 
 # Полная проверка безопасности
 security-check: bandit safety
@@ -269,11 +268,6 @@ test-module: $(VENV)
 run: $(VENV)
 	@echo Запуск бота...
 	@$(VENV_PYTHON) -m src.main
-
-# Генерация документации
-docs: $(VENV)
-	@echo Генерация документации...
-	@$(VENV_PYTHON) -m sphinx -b html docs/source docs/build/html
 
 # Обновление зависимостей
 update-deps: $(VENV)
@@ -341,7 +335,7 @@ docker-logs:
 # ============================================================================
 
 # Полная проверка + сборка
-all: clean qa docs docker-build
+all: clean qa docker-build
 	@cmd /c echo.
 	@echo Все задачи выполнены успешно!
 

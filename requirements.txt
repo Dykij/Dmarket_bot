@@ -24,8 +24,7 @@ matplotlib==3.11.0
 msgspec==0.21.1
 multidict==6.9.1
 numpy==2.4.6
-orjson==3.11.9
-packaging==26.2
+packaging==26.4
 pillow==13.0.0
 prometheus-client==0.25.0
 propcache==0.5.2

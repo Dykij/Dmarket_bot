@@ -4,15 +4,6 @@ from src.utils.units import cents_to_usd
 
 import structlog
 
-# v15.2: orjson is 5-10x faster than stdlib json for parsing
-try:
-    import orjson
-    def _loads(s: str | bytes) -> Any:
-        return orjson.loads(s)
-except ImportError:
-    def _loads(s: str | bytes) -> Any:
-        return json.loads(s)
-
 try:
     import pandera as pa
     HAS_PANDERA = True
@@ -39,7 +30,7 @@ if HAS_PANDERA:
 
 def parse_aggregated_prices(raw_json: str) -> list[dict[str, Any]]:
     """
-    Parse DMarket aggregated-prices response (Python; orjson when available).
+    Parse DMarket aggregated-prices response (Python).
 
     Input: JSON from POST /marketplace-api/v1/aggregated-prices
     Response format: {"aggregatedPrices": [{title, orderBestPrice, offerBestPrice, ...}, ...]}
@@ -51,7 +42,7 @@ def parse_aggregated_prices(raw_json: str) -> list[dict[str, Any]]:
     # Python parser
     result: list[dict[str, Any]] = []
     try:
-        data = _loads(raw_json)
+        data = json.loads(raw_json)
         entries = data.get("aggregatedPrices", [])
         for entry in entries:
             title = entry.get("title", "")
