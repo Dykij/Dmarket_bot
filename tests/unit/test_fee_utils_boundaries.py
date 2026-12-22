@@ -49,3 +49,20 @@ async def test_failed_refresh_is_retried_after_exactly_the_retry_interval(monkey
     monkeypatch.setattr(clock, "now_ts", lambda: NOW + fee_utils._RETRY_SECONDS)
     await refresh_fee_schedule(client, "a8db")
     assert client.get_customized_fees_all.await_count == 2, "retry must not wait longer"
+
+
+def test_junk_entry_in_reduced_fees_keeps_the_rest_of_the_schedule() -> None:
+    """Found by fuzzing: a null entry used to raise and drop the whole refresh."""
+    from src.utils.fee_schedule import parse_customized_fees as parse
+
+    resp = {
+        "defaultFee": {"minAmount": 1, "fraction": "0.1"},
+        "reducedFees": [
+            None,
+            "junk",
+            {"title": "Good", "fraction": "0.02", "minPrice": 0, "maxPrice": 9999, "expiresAt": 9_999_999_999},
+        ],
+    }
+    set_fee_schedule(parse(resp))
+    assert get_sell_fee_rate("Good", 10.0, at=NOW) == pytest.approx(0.02)
+    assert get_sell_fee_rate("Other", 10.0, at=NOW) == pytest.approx(0.1)

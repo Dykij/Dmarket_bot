@@ -48,11 +48,15 @@ class FeeSchedule:
 def parse_customized_fees(resp: dict[str, Any]) -> FeeSchedule:
     """Parse raw GET /exchange/v1/customized-fees JSON into a FeeSchedule."""
     default_raw = resp.get("defaultFee") or {}
+    if not isinstance(default_raw, dict):
+        default_raw = {}  # junk default: fraction 0 falls back to the unknown rate
     default_fraction = float(default_raw.get("fraction", 0.0))
     min_amount = int(default_raw.get("minAmount", 0))
 
     reduced: dict[str, list[ReducedFee]] = {}
     for item in resp.get("reducedFees") or []:
+        if not isinstance(item, dict):
+            continue  # a junk entry costs that title its reduced fee, not the whole schedule
         title = item.get("title")
         if not title:
             continue
