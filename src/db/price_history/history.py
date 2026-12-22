@@ -272,6 +272,18 @@ class _HistoryMixin:
         ]
         if not rows:
             return 0
+        if not getattr(self, "_trade_unique_ok", True):
+            # No unique index (duplicates were found at start-up): insert only rows that are
+            # not there yet. The side of an existing row is not filled in this path.
+            with self.history_conn:
+                self.history_conn.executemany(
+                    "INSERT INTO trade_history (hash_name, price, trade_date, recorded_at, side) "
+                    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS ("
+                    "SELECT 1 FROM trade_history WHERE hash_name = ? AND price = ? "
+                    "AND trade_date IS ?)",
+                    [(n, p, d, ts, sd, n, p, d) for (n, p, d, ts, sd) in rows],
+                )
+            return len(rows)
         with self.history_conn:
             self.history_conn.executemany(
                 "INSERT INTO trade_history "

@@ -1,6 +1,8 @@
 import contextlib
+import functools
 import logging
 import sqlite3
+import threading
 from src.db.sqlite_helpers import apply_sqlite_pragmas
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -10,8 +12,19 @@ from src.utils.data_dir import get_data_dir
 
 logger = logging.getLogger("ProfitTracker")
 
+
+def _locked(func):
+    """Hold the instance lock for the whole call. Callers run in asyncio.to_thread workers,
+    and one sqlite3 connection must not run two multi-statement transactions at once."""
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return func(self, *args, **kwargs)
+    return wrapper
+
 class ProfitTrackerDB:
     def __init__(self, db_path: str = "dmarket_trading.db"):
+        self._lock = threading.RLock()
         self.db_path = get_data_dir() / db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(
@@ -69,6 +82,7 @@ class ProfitTrackerDB:
             )
         logger.info(f"Profit Tracker DB initialized at {self.db_path}")
 
+    @_locked
     @with_db_retry(operation_name="profit_tracker.record_trade")
     def record_trade(self, item_name: str, buy_price: Decimal, sell_price: Decimal, fee_rate: Decimal):
         """Record a completed round-trip trade."""
@@ -93,6 +107,7 @@ class ProfitTrackerDB:
 
         logger.info(f"✅ Trade Recorded [{item_name}]: PnL = ${net_profit:.2f}")
 
+    @_locked
     @with_db_retry(operation_name="profit_tracker.record_buy")
     def record_buy(self, item_name: str, buy_price: float, offer_id: str = "") -> int:
         """Record a buy event. Returns the open_positions row id."""
@@ -105,6 +120,7 @@ class ProfitTrackerDB:
         logger.info(f"[TRADE-HISTORY] BUY {item_name} @ ${buy_price:.2f} (pos_id={row_id})")
         return row_id
 
+    @_locked
     @with_db_retry(operation_name="profit_tracker.record_sell")
     def record_sell(self, item_name: str, sell_price: float, fee_rate: float = 0.05) -> dict:
         """Record a sell event. Links to earliest open buy, calculates profit.
@@ -169,6 +185,7 @@ class ProfitTrackerDB:
             "hold_days": hold_days,
         }
 
+    @_locked
     @with_db_retry(operation_name="profit_tracker.record_revert")
     def record_revert(self, item_name: str, sell_price: float) -> bool:
         """Undo the latest record_sell of this item at this price: the sale was reverted.
@@ -197,6 +214,7 @@ class ProfitTrackerDB:
         logger.info(f"[TRADE-HISTORY] REVERT {item_name}: ${trade['net_profit']:+.2f} taken back")
         return True
 
+    @_locked
     def get_recent_trades(self, item_name: str | None = None, days: int = 30) -> list[dict]:
         """Get recent trades, newest first: for one title, or for all titles when it is None."""
         cutoff = datetime.now().date().isoformat()
@@ -208,6 +226,7 @@ class ProfitTrackerDB:
         ''', (item_name, item_name, cutoff, days)).fetchall()
         return [dict(r) for r in rows]
 
+    @_locked
     def close(self):
         """v12.8: Clean shutdown with WAL checkpoint."""
         if self.conn:

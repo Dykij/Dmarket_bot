@@ -66,8 +66,8 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
         is_dry = Config.DRY_RUN
 
         # Report on trade-lock status
-        all_idle = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
-        unlocked_idle = price_db.get_virtual_inventory(status="idle", only_unlocked=True)
+        all_idle = await price_db.run_in_thread(price_db.get_virtual_inventory, status="idle", only_unlocked=False)
+        unlocked_idle = await price_db.run_in_thread(price_db.get_virtual_inventory, status="idle", only_unlocked=True)
         locked_count = len(all_idle) - len(unlocked_idle)
 
         if locked_count > 0:

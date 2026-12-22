@@ -345,15 +345,20 @@ class TestWithDbRetryRealSqliteContention:
             other_thread_started.wait()
             time.sleep(0.05)  # ensure the other thread is in BEGIN IMMEDIATE
 
-            # Now the decorator-protected write
+            # Now the decorator-protected write, on its OWN connection: a commit on the
+            # shared `conn` would end the other thread's BEGIN IMMEDIATE transaction
+            # (that caused "cannot commit - no transaction is active" in the other thread).
+            writer = sqlite3.connect(db_path, timeout=0.1)
+
             @with_db_retry(max_attempts=10, base_delay=0.05, max_delay=0.2)
             def write_via_decorator():
-                conn.execute("INSERT INTO kv VALUES (?, ?)", ("from_decorator", 42))
-                conn.commit()
+                writer.execute("INSERT INTO kv VALUES (?, ?)", ("from_decorator", 42))
+                writer.commit()
 
             # This should retry until the other thread releases
             write_via_decorator()
             other.join()
+            writer.close()
 
             # Verify the value was written
             row = conn.execute(

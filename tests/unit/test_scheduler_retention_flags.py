@@ -1,4 +1,4 @@
-"""F2.3: сроки очистки берутся из env (не ниже 7 дней), git-бэкап состояния выключен по умолчанию."""
+"""F2.3: сроки очистки берутся из env (не ниже 7 дней); бэкап состояния — локальный, без git."""
 from pathlib import Path
 
 import pytest
@@ -26,23 +26,15 @@ def test_retention_is_clamped_or_falls_back(monkeypatch, raw, expected):
     assert sch._retention_days("PRICE_RETENTION_DAYS", 30) == expected
 
 
-def test_git_backup_off_by_default(monkeypatch):
-    monkeypatch.delenv("STATE_BACKUP_GIT_ENABLED", raising=False)
-    assert sch._state_backup_git_enabled() is False
-
-
-@pytest.mark.parametrize(
-    "raw,expected",
-    [("true", True), ("1", True), ("yes", True), ("false", False), ("0", False), ("", False)],
-)
-def test_git_backup_flag_values(monkeypatch, raw, expected):
-    monkeypatch.setenv("STATE_BACKUP_GIT_ENABLED", raw)
-    assert sch._state_backup_git_enabled() is expected
+def test_state_backup_is_local_and_verified_not_git():
+    """The backup goes through price_db.backup (backup API); no git push, no /tmp worktree."""
+    assert "price_db.backup" in SRC
+    assert "git push" not in SRC and "--force" not in SRC
+    assert "/tmp/dmarket-dryrun-state-worktree" not in SRC
 
 
 def test_maintenance_loop_uses_the_helpers():
     assert 'cleanup_old_prices, days=_retention_days("PRICE_RETENTION_DAYS", 30)' in SRC
     assert 'cleanup_old_trades, days=_retention_days("TRADE_RETENTION_DAYS", 90)' in SRC
-    assert "if _state_backup_git_enabled():" in SRC
     assert "cleanup_old_prices, days=30)" not in SRC
     assert "cleanup_old_trades, days=90)" not in SRC

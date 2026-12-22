@@ -51,7 +51,8 @@ def test_second_start_changes_nothing(data_dir: Path) -> None:
         second.close()
 
 
-def test_duplicate_trades_are_merged(data_dir: Path) -> None:
+def test_duplicate_trades_are_kept_not_deleted(data_dir: Path) -> None:
+    """Old duplicate sales are history: start-up keeps every row (no DELETE on the live DB)."""
     db = PriceHistoryDB()
     db.history_conn.execute("DROP INDEX idx_trade_unique")
     for price, date in ((10.0, "d1"), (10.0, "d1"), (11.0, "d1")):
@@ -63,6 +64,6 @@ def test_duplicate_trades_are_merged(data_dir: Path) -> None:
     again = PriceHistoryDB()
     try:
         rows = again.history_conn.execute("SELECT price FROM trade_history ORDER BY price").fetchall()
-        assert [r["price"] for r in rows] == [10.0, 11.0]
+        assert [r["price"] for r in rows] == [10.0, 10.0, 11.0]
     finally:
         again.close()

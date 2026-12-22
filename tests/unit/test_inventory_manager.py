@@ -138,6 +138,8 @@ class TestMarkItemPurchased:
     def test_marks_purchased(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             manager.mark_item_purchased("AK-47", 10.0, "item_001")
             mock_db.add_virtual_item.assert_called_once()
             mock_db.record_placed_target.assert_called_once_with("item_001", "AK-47", 10.0)
@@ -145,6 +147,8 @@ class TestMarkItemPurchased:
     def test_marks_purchased_no_id(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             manager.mark_item_purchased("AK-47", 10.0)
             mock_db.add_virtual_item.assert_called_once()
             mock_db.record_placed_target.assert_not_called()
@@ -155,6 +159,8 @@ class TestMarkItemListed:
     def test_marks_listed(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             manager.mark_item_listed(1, 15.0)
             mock_db.update_virtual_status.assert_called_once_with(1, "selling")
 
@@ -164,6 +170,8 @@ class TestMarkItemSold:
     def test_marks_sold(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             manager.mark_item_sold(1, 15.0, 0.75)
             mock_db.record_virtual_sale.assert_called_once_with(1, 15.0, 0.75)
 
@@ -174,6 +182,8 @@ class TestIsItemPurchased:
     async def test_returns_true(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.run_in_thread = AsyncMock(return_value=True)
             assert await manager.is_item_purchased("item_001") is True
 
@@ -181,6 +191,8 @@ class TestIsItemPurchased:
     async def test_returns_false(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.run_in_thread = AsyncMock(return_value=False)
             assert await manager.is_item_purchased("item_001") is False
 
@@ -190,6 +202,8 @@ class TestGetPortfolioSummary:
     def test_returns_summary(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_total_equity.return_value = {
                 "cash": 50.0, "assets": 30.0, "total": 80.0,
             }
@@ -211,6 +225,8 @@ class TestCheckHeldItemsPrices:
     async def test_empty_returns_empty(self):
         manager, _ = _make_manager()
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_virtual_inventory.return_value = []
             result = await manager.check_held_items_prices()
         assert result == []
@@ -221,6 +237,8 @@ class TestCheckHeldItemsPrices:
         items = [{"hash_name": "AK-47", "buy_price": 10.0, "status": "idle", "acquired_at": 1000.0}]
         agg_prices = {"AK-47": {"best_bid": 15.0, "best_ask": 16.0}}
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_virtual_inventory.return_value = items
             result = await manager.check_held_items_prices(agg_prices=agg_prices)
 
@@ -293,6 +311,8 @@ class TestCheckHeldItemsPricesExtended:
         items = [{"hash_name": "AK-47", "buy_price": 10.0, "status": "idle", "acquired_at": 1000.0}]
 
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_virtual_inventory.return_value = items
             result = await manager.check_held_items_prices()
 
@@ -306,6 +326,8 @@ class TestCheckHeldItemsPricesExtended:
         agg_prices = {"AK-47": {"best_bid": 15.0, "best_ask": 16.0}}
 
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_virtual_inventory.return_value = items
             result = await manager.check_held_items_prices(agg_prices=agg_prices)
 
@@ -320,6 +342,8 @@ class TestCheckHeldItemsPricesExtended:
         agg_prices = {"AK-47": {"best_bid": 15.0, "best_ask": 16.0}}
 
         with patch("src.inventory_manager.price_db") as mock_db:
+            # run_in_thread executes the call it is given (the real method runs off the loop)
+            mock_db.run_in_thread = AsyncMock(side_effect=lambda fn, *a, **k: fn(*a, **k))
             mock_db.get_virtual_inventory.return_value = items
             result = await manager.check_held_items_prices(agg_prices=agg_prices)
 

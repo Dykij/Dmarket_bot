@@ -243,7 +243,7 @@ class InventoryManager:
         Check DMarket prices for all held items.
         Returns list of items with current market value.
         """
-        items = price_db.get_virtual_inventory(status='idle', only_unlocked=False)
+        items = await price_db.run_in_thread(price_db.get_virtual_inventory, status='idle', only_unlocked=False)
         if not items:
             return []
 

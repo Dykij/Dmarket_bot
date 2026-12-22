@@ -3,12 +3,39 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 import sqlite3
+import time
+from pathlib import Path
 
-from src.db.sqlite_helpers import apply_sqlite_pragmas
+from src.db.backup import default_backup_dir, snapshot_connection
 
 logger = logging.getLogger("PriceHistoryDB")
+
+# Schema versions recorded in each DB's schema_version table. Bump only with a new, additive,
+# reversible migration step. Old rows are never deleted or rewritten by a migration.
+STATE_SCHEMA_VERSION = 2   # 1: base tables, 2: virtual_inventory columns added by ALTER
+HISTORY_SCHEMA_VERSION = 4  # 1: base tables, 3: trade_history.side, 4: unique index (or skipped)
+PRE_MIGRATION_KEEP = 5      # pre-migration copies kept per database
+
+
+def _user_tables(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%' AND name <> 'schema_version'"
+    ).fetchone()[0]
+
+
+def _schema_version(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()
+    return int(row[0])
+
+
+def _record_version(conn: sqlite3.Connection, version: int, description: str) -> None:
+    """Idempotent: a version already recorded keeps its first applied_at."""
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version, description, applied_at) VALUES (?, ?, ?)",
+        (version, description, time.time()),
+    )
 
 
 class _SchemaMixin:
@@ -41,7 +68,14 @@ class _SchemaMixin:
             row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
             return row[0] if row and row[0] else 0
 
+        # Migrations run in one transaction per DB: a crash or error part-way leaves the old
+        # schema, and the next start runs the whole migration again.
+        self._trade_unique_ok = True
+        self._pre_migration_backup(self.state_conn, "dmarket_state", STATE_SCHEMA_VERSION)
+        self._pre_migration_backup(self.history_conn, "dmarket_history", HISTORY_SCHEMA_VERSION)
+
         # --- STATE DB (OLTP) ---
+        self.state_conn.execute("BEGIN IMMEDIATE")
         with self.state_conn:
             self.state_conn.execute(
                 """
@@ -292,18 +326,13 @@ class _SchemaMixin:
                 "CREATE INDEX IF NOT EXISTS idx_pump_expires ON pump_blacklist(expires_at)"
             )
 
-            # v12.8: Optimization Pragmas for State (OLTP). The state
-            # DB is the hot path — concurrent writes from the sniping
-            # loop, the daily-briefing scheduler, and the oracle cache
-            # refresh can collide. WAL mode lets readers proceed
-            # without blocking writers, and synchronous=normal trades
-            # a tiny durability risk for a big write-throughput win
-            # (the bot's worst-case loss is a missed oracle
-            # observation, not data corruption — the WAL is still
-            # crash-safe on power loss).
-            apply_sqlite_pragmas(self.state_conn)
+            # Journal mode and busy_timeout are set in PriceHistoryDB.__init__ (outside any
+            # transaction; "PRAGMA journal_mode" cannot run inside one).
+            _record_version(self.state_conn, 1, "base tables")
+            _record_version(self.state_conn, 2, "virtual_inventory columns (ALTER ADD COLUMN)")
 
         # --- HISTORY DB (OLAP) ---
+        self.history_conn.execute("BEGIN IMMEDIATE")
         with self.history_conn:
             self.history_conn.execute(
                 """
@@ -351,39 +380,37 @@ class _SchemaMixin:
             }
             if "side" not in trade_cols:
                 self.history_conn.execute("ALTER TABLE trade_history ADD COLUMN side INTEGER")
+            _record_version(self.history_conn, 1, "base tables")
+            _record_version(self.history_conn, 3, "trade_history.side")
             self.history_conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_trade_name ON trade_history(hash_name)"
             )
             self.history_conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_trade_time ON trade_history(recorded_at)"
             )
-            # Create unique index; if duplicates already exist (from sandbox runs),
-            # deduplicate by keeping only the earliest id per (name, price, date) group.
+            # Unique index for the upsert in save_trades_batch. Old duplicate rows are NOT deleted:
+            # they are history (the Deck DB keeps its pre-2026 rows). If duplicates block the
+            # index, it is skipped, the duplicates are counted and logged, and save_trades_batch
+            # falls back to an insert that checks for an existing row.
             try:
                 self.history_conn.execute(
                     "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_unique "
                     "ON trade_history(hash_name, price, trade_date)"
                 )
+                _record_version(self.history_conn, 4, "trade_history unique index")
             except sqlite3.IntegrityError:
-                self.history_conn.execute(
-                    "DELETE FROM trade_history WHERE id NOT IN ("
-                    "  SELECT MIN(id) FROM trade_history "
-                    "  GROUP BY COALESCE(hash_name,''), price, COALESCE(trade_date,'')"
-                    ")"
+                (groups,) = self.history_conn.execute(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM trade_history "
+                    "GROUP BY hash_name, price, trade_date HAVING COUNT(*) > 1)"
+                ).fetchone()
+                self._trade_unique_ok = False
+                logger.error(
+                    f"[DB] trade_history has {groups} duplicate (name, price, date) groups: "
+                    "unique index NOT created, no rows deleted. Resolve them by hand (see DB notes)."
                 )
-                self.history_conn.commit()
-                self.history_conn.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_unique "
-                    "ON trade_history(hash_name, price, trade_date)"
-                )
+                _record_version(self.history_conn, 4, f"unique index skipped: {groups} duplicate groups")
 
-            # Optimization Pragmas for History (Analytical heavy).
-            # WAL mode lets readers proceed without blocking writers,
-            # and synchronous=normal trades a tiny durability risk for
-            # a big write-throughput win (bot's worst-case loss is a
-            # missed oracle observation, not data corruption — the WAL
-            # is still crash-safe on power loss).
-            apply_sqlite_pragmas(self.history_conn)
+            # Pragmas (WAL, busy_timeout) are set in __init__, outside the transaction.
 
         logger.info(
             f"💾 Engine v8.0 Bifurcation: State@{self.state_path.name}, "
@@ -397,3 +424,15 @@ class _SchemaMixin:
         whitelisted column names and types in __init__, not from user input.
         """
         self.state_conn.execute(sql)
+
+    def _pre_migration_backup(self, conn: sqlite3.Connection, stem: str, target_version: int) -> None:
+        """Before a pending migration touches a DB that already has data, save a verified copy.
+
+        A brand-new (empty) file is not copied. A DB already at ``target_version`` is not copied.
+        """
+        if _user_tables(conn) == 0 or _schema_version(conn) >= target_version:
+            return
+        path = snapshot_connection(
+            conn, default_backup_dir(), stem, "pre-migration", keep=PRE_MIGRATION_KEEP
+        )
+        logger.warning(f"[DB] pre-migration copy of {stem}: {path}")

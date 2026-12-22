@@ -29,6 +29,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -36,6 +37,7 @@ from src.db.db_lock import with_db_lock
 from src.db.price_history.schema import (
     _SchemaMixin,
 )
+from src.db.backup import default_backup_dir, snapshot
 from src.db.sqlite_helpers import apply_sqlite_pragmas
 from src.utils.data_dir import get_data_dir
 
@@ -71,6 +73,7 @@ class PriceHistoryDB(_SchemaMixin, _HistoryMixin,
         state_db: str = "dmarket_state.db",
         history_db: str = "dmarket_history.db",
     ) -> None:
+        self._closed = False
         # v12.8: Resolve data_dir from project ROOT, not from src/.
         # File path: src/db/price_history/core.py → 4 .parent levels
         # to reach the project root. (Previous: 3 .parent levels = src/,
@@ -193,8 +196,26 @@ class PriceHistoryDB(_SchemaMixin, _HistoryMixin,
             finally:
                 cursor.close()
 
+    def backup(self, dest_dir: Any = None, keep: int = 14) -> list:
+        """Verified, consistent copies of both DBs (state and history), newest ``keep`` kept.
+
+        Takes a file-level snapshot through the SQLite backup API on its own read connection.
+        WAL readers do not block the writers, so this does NOT hold ``_db_lock``.
+        """
+        dest = dest_dir or default_backup_dir()
+        return [
+            snapshot(self.state_path, Path(dest), "daily", keep=keep),
+            snapshot(self.history_path, Path(dest), "daily", keep=keep),
+        ]
+
     def close(self) -> None:
+        """Checkpoint and close both connections. Safe to call more than once."""
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        atexit.unregister(self.close)
         for conn in (self.state_conn, self.history_conn):
             with contextlib.suppress(Exception):
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            with contextlib.suppress(Exception):
                 conn.close()

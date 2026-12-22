@@ -77,7 +77,7 @@ async def test_filter_passes_oldest_first_to_pipeline_and_kelly() -> None:
 
     async def _run_in_thread(fn, *args, **kwargs):
         # execute only the history read; every other DB call keeps the fixture's False
-        if fn is mock_db.get_recent_prices:
+        if fn in (mock_db.get_recent_prices, mock_db.get_virtual_inventory):
             return fn(*args, **kwargs)
         return False
 
