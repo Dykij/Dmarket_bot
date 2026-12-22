@@ -186,6 +186,9 @@ def run_isolated(
     buy_inverted: bool = True,
     collected_dir: Path | None = None,
     no_capital_limit: bool = False,
+    window_start_ts: int | None = None,
+    window_end_ts: int | None = None,
+    visibility: str = "end",
 ) -> dict[str, Any]:
     """Run one backtest in an isolated temporary directory without touching repo data/."""
     repo_root = Path(__file__).resolve().parent.parent
@@ -220,9 +223,11 @@ def run_isolated(
         timeline = load_snapshots_from_dir(
             snapshots_dir,
             min_run_id=min_run_id,
-            start_ts=DEFAULT_WINDOW_START_TS,
-            end_ts=DEFAULT_WINDOW_END_TS,
+            start_ts=DEFAULT_WINDOW_START_TS if window_start_ts is None else window_start_ts,
+            end_ts=DEFAULT_WINDOW_END_TS if window_end_ts is None else window_end_ts,
         )
+        if not timeline:
+            raise SystemExit("No ticks inside the window: check --min-run-id and the window of this dataset")
         title_inversion_share, title_tick_count = _compute_title_inversion_stats(timeline)
         from backtest.collected_data import load_collected_dir
 
@@ -241,7 +246,9 @@ def run_isolated(
             buy_inverted=buy_inverted,
             no_capital_limit=no_capital_limit,
             collected=(
-                load_collected_dir(collected_dir, min_run_id=min_run_id)[:2] if collected_dir else None
+                load_collected_dir(collected_dir, min_run_id=min_run_id, visibility=visibility)[:2]
+                if collected_dir
+                else None
             ),
         )
         sleep_tracker = SleepTracker(
@@ -316,6 +323,10 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Signal test: money rules never decide (engine.NO_CAPITAL_CONFIG). Excludes --start-balance.",
     )
+    parser.add_argument("--window-start-ts", type=int, default=None, help="Default: the first dataset")
+    parser.add_argument("--window-end-ts", type=int, default=None, help="Default: the first dataset")
+    parser.add_argument("--visibility", choices=["end", "start"], default="end",
+                        help="When collected sales and fees become known: end or start of their run")
     args = parser.parse_args(argv)
     if args.no_capital_limit == (args.start_balance is not None):
         parser.error("give either --start-balance or --no-capital-limit")
@@ -336,6 +347,9 @@ def main(argv: list[str] | None = None) -> int:
         buy_inverted=not args.no_buy_inverted,
         collected_dir=args.collected_dir,
         no_capital_limit=args.no_capital_limit,
+        window_start_ts=args.window_start_ts,
+        window_end_ts=args.window_end_ts,
+        visibility=args.visibility,
     )
     return 0
 

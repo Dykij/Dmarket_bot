@@ -141,7 +141,7 @@ class FeesTimeline:
         return self._entries[i - 1][1]
 
 
-def _run_end_epoch(text: str) -> int:
+def _epoch(text: str) -> int:
     return int(datetime.fromisoformat(text).timestamp())
 
 
@@ -158,8 +158,15 @@ def load_collected_dir(
     root: Path,
     min_run_id: int,
     min_duration_s: float = 20700.0,  # 345 min: the regular collector run; shorter runs are pilots
+    visibility: str = "end",
 ) -> tuple[CollectedSalesIndex, FeesTimeline, dict[str, int]]:
-    """Read every run under `root` (files only, no network). Returns index, fees timeline and counters."""
+    """Read every run under `root` (files only, no network). Returns index, fees timeline and counters.
+
+    visibility "end" (main): known when the run that collected it ended. "start" (sensitivity): known
+    when that run started; a sale is still never visible before its own date.
+    """
+    if visibility not in ("end", "start"):
+        raise ValueError(f"visibility must be 'end' or 'start', not {visibility!r}")
     stats = Counter()
     runs: list[tuple[int, str, list[SaleRow], dict[str, Any] | None]] = []
     fees_entries: list[tuple[int, dict[str, Any]]] = []
@@ -176,7 +183,7 @@ def load_collected_dir(
             stats["runs_skipped_short"] += 1
             continue
         tag = meta["tag"]
-        end_ts = _run_end_epoch(meta["end_utc"])
+        known_at = _epoch(meta[f"{visibility}_utc"])
         folder = run_json.parent
         lines = _read_sales_file(folder / f"sales_{tag}.csv.gz", folder / f"sales_{tag}.csv")
         if lines is None:
@@ -191,12 +198,12 @@ def load_collected_dir(
             fees_doc = json.loads(fees_path.read_text(encoding="utf-8"))
             if not fees_doc.get("fees_error") and isinstance(fees_doc.get("fees"), dict):
                 fees_payload = fees_doc["fees"]
-                fees_entries.append((end_ts, fees_payload))
+                fees_entries.append((known_at, fees_payload))
             else:
                 stats["fees_unusable"] += 1
         else:
             stats["fees_missing"] += 1
-        runs.append((end_ts, tag, rows, fees_payload))
+        runs.append((known_at, tag, rows, fees_payload))
         stats["runs_used"] += 1
         stats["sales_rows_read"] += len(rows)
     return build_sales_index(runs), FeesTimeline(fees_entries), dict(stats)

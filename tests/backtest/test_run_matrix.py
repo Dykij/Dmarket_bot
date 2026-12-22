@@ -444,7 +444,8 @@ def test_stage2_tags_and_extra_cell_are_single_cell_only(tmp_path: Path) -> None
     from backtest.run_matrix import CELL_TAGS, CELLS, EXTRA_CELLS, main
 
     assert len(CELLS) == 8 and "M1-ALL_1000" not in CELLS
-    assert EXTRA_CELLS == {"M1-ALL_1000": ("M1-ALL", 1000.0)}
+    assert EXTRA_CELLS == {"M1-ALL_1000": ("M1-ALL", 1000.0), "M1_SIGNAL": ("M1", None)}
+    assert not set(EXTRA_CELLS) & set(CELLS)
     assert {"bt-s2-before", "bt-s2-after"} <= set(CELL_TAGS)
     # without --cell a stage-2 tag is rejected by the gate (rc=2), nothing is written
     rc = main([
