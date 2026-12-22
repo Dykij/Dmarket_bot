@@ -54,21 +54,21 @@ router = Router(name="telegram-control-callbacks")
 @router.callback_query(MenuCallback.filter(F.action == "start"))
 @safe_call
 async def cb_start(callback: types.CallbackQuery):
-    """Handle start button — delegates to cmd_start_bot."""
+    """Handle start button — the same as /start_bot."""
     await ack(callback)
-    from .commands.control import cmd_start_bot
+    from .commands.control import start_bot
     if callback.message and isinstance(callback.message, types.Message):
-        await cmd_start_bot(callback.message)
+        await start_bot(callback.message, callback.from_user.id)
 
 
 @router.callback_query(MenuCallback.filter(F.action == "stop"))
 @safe_call
 async def cb_stop(callback: types.CallbackQuery):
-    """Handle stop button — delegates to cmd_stop_bot."""
+    """Handle stop button — the same as /stop_bot."""
     await ack(callback)
-    from .commands.control import cmd_stop_bot
+    from .commands.control import stop_bot
     if callback.message and isinstance(callback.message, types.Message):
-        await cmd_stop_bot(callback.message)
+        await stop_bot(callback.message, callback.from_user.id)
 
 
 @router.callback_query(MenuCallback.filter(F.action == "balance"))

@@ -40,6 +40,11 @@ router = Router(name="telegram-control-control")
 @router.message(F.text == BTN_START)
 @safe_call
 async def cmd_start_bot(message):
+    await start_bot(message, message.from_user.id)
+
+
+async def start_bot(message: types.Message, user_id: int) -> None:
+    """Start the loop. ``user_id``: who pressed; under a button ``message`` is the bot's own."""
     started = await state.start()
     if not started:
         await message.answer("⚠️ *Bot is already running!*\nUse /stop\\_bot to stop.")
@@ -52,13 +57,18 @@ async def cmd_start_bot(message):
         f"Scan interval: {Config.SCAN_INTERVAL}s\n\n"
         f"Use 📊 STATUS to monitor progress."
     )
-    logger.info(f"Bot started by admin {message.from_user.id}")
+    logger.info(f"Bot started by admin {user_id}")
 
 
 @router.message(Command("stop_bot"))
 @router.message(F.text == BTN_STOP)
 @safe_call
 async def cmd_stop_bot(message):
+    await stop_bot(message, message.from_user.id)
+
+
+async def stop_bot(message: types.Message, user_id: int) -> None:
+    """Stop the loop. ``user_id``: see start_bot."""
     stopped = await state.stop()
     if not stopped:
         await message.answer("⚠️ *Bot is not running.*")
@@ -67,7 +77,7 @@ async def cmd_stop_bot(message):
         "🛑 *Bot STOPPED.*\n\n"
         "Active orders remain on DMarket (cancel manually if needed)."
     )
-    logger.info(f"Bot stopped by admin {message.from_user.id}")
+    logger.info(f"Bot stopped by admin {user_id}")
 
 
 @router.message(Command("panic"))

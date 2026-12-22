@@ -231,3 +231,13 @@ async def test_crashed_loop_can_be_stopped_and_started(crashed) -> None:
     await _wait_for_crash(crashed.state)
     assert await crashed.state.stop() is True
     assert crashed.state.client is None
+
+
+@pytest.mark.parametrize("action", ["start", "stop"])
+async def test_the_log_names_who_pressed_start_or_stop(chat: Chatting, monkeypatch, caplog, action) -> None:
+    """Under STATUS ``callback.message`` is the bot's own message: its author is not the admin."""
+    for name in ("start", "stop"):
+        monkeypatch.setattr(_state_module().state, name, AsyncMock(return_value=True))
+    caplog.set_level("INFO", logger="TelegramControl.commands.control")
+    await chat.press(MenuCallback(action=action).pack())
+    assert [r.message for r in caplog.records if " by admin " in r.message][0].endswith(f"by admin {ADMIN}")

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Telegram: START and STOP under STATUS log who pressed them (telegram-admin-id)
+- **Before:** the log had the id of the bot itself: under a button `callback.message` is the bot's own message.
+- **After:** the id of the person who pressed. `control.start_bot` and `control.stop_bot` take it from the caller; answers do not change.
+
+### 2026-12-22 — Telegram: ➕ ЕЩЁ and a confirmation for SELL-TOP (telegram-buttons)
+- **After:** the ➕ ЕЩЁ button opens Chart, P&L, Shadow, Help and Liquidate…; SELL-TOP, `/sell` and the old `menu:sell_top` button list items only after ✅. Tests: `test_telegram_more_buttons.py`.
+
 ### 2026-12-22 — `python -m src` stops on Ctrl+C and SIGTERM (graceful-stop)
 - **Before:** both signals were only written to the log. The handler asked for `asyncio.current_task()`, which is None while the loop sleeps, so nothing was cancelled; `SnipingLoop.start()` also swallows a cancellation, and the scanner then began a new loop. The bot had to be killed, and `bot.lock` was already deleted, so a second bot could start next to it.
 - **After:** the signal cancels the main task, the background tasks and the client are closed, the process ends with code 0, and `bot.lock` is deleted last. A repeated signal does not interrupt the shutdown.
