@@ -40,7 +40,7 @@ async def set_commands(bot: Bot) -> None:
         types.BotCommand(command="portfolio", description="💼 Portfolio overview"),
         types.BotCommand(command="daily", description="📅 Daily briefing"),
         types.BotCommand(command="analyze", description="🧠 Strategy analysis"),
-        types.BotCommand(command="sell", description="🔍 Sell top-5 idle items"),
+        types.BotCommand(command="sell", description="🔍 Sell top-5 idle items (asks first)"),
         types.BotCommand(command="sell_item", description="🎯 Sell one item (incl. ⭐)"),
         types.BotCommand(command="liquidate", description="💧 Sell ALL unlocked items (asks first)"),
         types.BotCommand(command="prices", description="📊 Held items (buy price)"),

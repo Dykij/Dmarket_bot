@@ -32,6 +32,7 @@ LIQUIDATED = {
     "skipped_no_price": 0, "exclusive": 0, "unknown": [],
 }
 YES = ConfirmCallback(action="yes", context="liquidate").pack()
+SELL_YES = ConfirmCallback(action="yes", context="sell_top").pack()
 
 
 def _refuse(chat: Chatting, monkeypatch, *kinds: type, error, times: int = 10**6) -> list[str]:  # noqa: F811
@@ -131,8 +132,11 @@ async def test_sell_top_pressed_twice_sells_once(chat, monkeypatch) -> None:  # 
     monkeypatch.setattr(control.state, "sniping_loop", None)
     monkeypatch.setattr(ResalePipeline, "__init__", lambda self, _client: None)
     monkeypatch.setattr(ResalePipeline, "sell_inventory_items", sell)
-    button = MenuCallback(action="sell_top").pack()
-    await asyncio.gather(chat.say("/sell"), chat.press(button), chat.say("/sell"))
+    await asyncio.gather(
+        chat.say("/sell"), chat.press(MenuCallback(action="sell_top").pack()), chat.say("/sell"),
+    )
+    assert runs == []  # each of them only asks
+    await asyncio.gather(chat.press(SELL_YES, message_id=1), chat.press(SELL_YES, message_id=2))
     assert runs == [5]
 
 
@@ -259,7 +263,7 @@ def test_bot_is_created_with_the_429_middleware(monkeypatch) -> None:
     assert any(isinstance(m, bot_mod.RetryAfterMiddleware) for m in bot.session.middleware)
 
 
-@pytest.mark.parametrize("data", [YES, SellItemCallback(action="yes", row_id=1).pack(), "menu:sell_top"])
+@pytest.mark.parametrize("data", [YES, SellItemCallback(action="yes", row_id=1).pack(), SELL_YES])
 async def test_a_late_press_does_not_sell(chat, monkeypatch, data) -> None:  # noqa: F811
     monkeypatch.setattr(control.state, "client", MagicMock())
     monkeypatch.setattr(control.state, "sniping_loop", None)

@@ -19,7 +19,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from .callback_data import MenuCallback
+from .callback_data import ConfirmCallback, MenuCallback
 
 logger = logging.getLogger("TelegramControl.keyboards")
 
@@ -42,6 +42,7 @@ BTN_PRICES = "📊 PRICES"
 BTN_TEST = "🧪 TEST"
 BTN_CLOCK = "🕐 CLOCK"
 BTN_REFRESH = "🔄 REFRESH"
+BTN_MORE = "➕ ЕЩЁ"  # opens get_inline_more_kb: commands that had no button
 
 # ============================================================
 # Inline keyboard callback_data constants (legacy, kept for compat)
@@ -65,7 +66,7 @@ CB_NOOP = "noop"
 def get_main_keyboard() -> ReplyKeyboardMarkup:
     """Main reply keyboard — always visible at the bottom of the chat.
 
-    Layout (8 rows, 2 cols):
+    Layout (9 rows, 2 cols):
       1. 🚀 START     │ 🛑 STOP
       2. 💰 BALANCE   │ 📊 STATUS
       3. 📦 INVENTORY │ 📈 PROFITS
@@ -74,6 +75,7 @@ def get_main_keyboard() -> ReplyKeyboardMarkup:
       6. 📊 PRICES    │ 🧪 TEST
       7. 🕐 CLOCK     │ 🔄 REFRESH
       8. 🔥 PANIC     │ ⚙️ SETTINGS
+      9. ➕ ЕЩЁ
     """
     kb = ReplyKeyboardMarkup(
         keyboard=[
@@ -85,12 +87,42 @@ def get_main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=BTN_PRICES), KeyboardButton(text=BTN_TEST)],
             [KeyboardButton(text=BTN_CLOCK), KeyboardButton(text=BTN_REFRESH)],
             [KeyboardButton(text=BTN_PANIC), KeyboardButton(text=BTN_SETTINGS)],
+            [KeyboardButton(text=BTN_MORE)],
         ],
         resize_keyboard=True,
         input_field_placeholder="Choose action or /help",
     )
-    logger.debug("Main keyboard created: 16 buttons, 8 rows")
+    logger.debug("Main keyboard created: 17 buttons, 9 rows")
     return kb
+
+
+def get_inline_more_kb() -> InlineKeyboardMarkup:
+    """Commands without a button of the main keyboard. Liquidate only opens its confirmation."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="📈 Chart", callback_data=MenuCallback(action="chart").pack()),
+            InlineKeyboardButton(text="📊 P&L", callback_data=MenuCallback(action="pnl").pack()),
+        ],
+        [
+            InlineKeyboardButton(text="🕶️ Shadow", callback_data=MenuCallback(action="shadow").pack()),
+            InlineKeyboardButton(text="🆘 Help", callback_data=MenuCallback(action="help").pack()),
+        ],
+        [InlineKeyboardButton(text="💧 Liquidate…", callback_data=MenuCallback(action="liquidate").pack())],
+    ])
+
+
+def get_confirm_sell_top_kb() -> InlineKeyboardMarkup:
+    """Confirmation of SELL-TOP and /sell: nothing is listed before «Yes»."""
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="✅ Yes, list up to 5",
+            callback_data=ConfirmCallback(action="yes", context="sell_top").pack(),
+        ),
+        InlineKeyboardButton(
+            text="❌ Cancel",
+            callback_data=ConfirmCallback(action="no", context="sell_top").pack(),
+        ),
+    ]])
 
 
 def get_inline_status_kb(is_running: bool) -> InlineKeyboardMarkup:

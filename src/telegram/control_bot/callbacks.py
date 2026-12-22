@@ -7,13 +7,15 @@ v13.2: Added portfolio, daily, analyze, sell_top callbacks with logging.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiogram import F, Router, types
 
 from src.db.price_history import price_db
 
-from .callback_data import MenuCallback
-from .commands.views import build_daily_text, sell_top
+from .callback_data import ConfirmCallback, MenuCallback
+from .commands.views import SELL_TOP_CONFIRM, build_daily_text, sell_blocked_text, sell_top
 from .formatters import (
     format_analysis,
     format_balance,
@@ -23,6 +25,7 @@ from .formatters import (
     format_status,
 )
 from .keyboards import (
+    get_confirm_sell_top_kb,
     get_inline_analyze_kb,
     get_inline_balance_kb,
     get_inline_daily_kb,
@@ -172,18 +175,70 @@ async def cb_analyze(callback: types.CallbackQuery):
 @router.callback_query(MenuCallback.filter(F.action == "sell_top"))
 @safe_call
 async def cb_sell_top(callback: types.CallbackQuery):
+    """A sell_top button of an older message: it asks first, like SELL-TOP and /sell."""
     if callback.message is None or not isinstance(callback.message, types.Message):
         await callback.answer()
         return
     logger.info("cb_sell_top triggered")
+    await ack(callback)
+    blocked = sell_blocked_text()
+    if blocked:
+        await edit_text(callback.message, blocked)
+        return
+    await edit_text(callback.message, SELL_TOP_CONFIRM, get_confirm_sell_top_kb())
+
+
+@router.callback_query(ConfirmCallback.filter((F.action == "yes") & (F.context == "sell_top")))
+@safe_call
+async def cb_sell_top_confirm(callback: types.CallbackQuery):
+    """«Yes» of the SELL-TOP confirmation: list up to 5 idle items."""
+    if callback.message is None or not isinstance(callback.message, types.Message):
+        await callback.answer()
+        return
+    logger.info("cb_sell_top_confirm by user %s", callback.from_user.id)
     if not await press_is_fresh(callback):
         return
-    await tell(edit_text(callback.message, "🔍 Finding items to sell..."))
+    await tell(edit_text(callback.message, "🔍 Finding items to sell..."))  # also removes the buttons
     try:
         await show_result(callback.message, await sell_top())
     except Exception as e:
-        logger.exception("cb_sell_top error: %s", e)
+        logger.exception("cb_sell_top_confirm error: %s", e)
         await edit_text(callback.message, "❌ Sell failed. Check logs.")
+
+
+@router.callback_query(ConfirmCallback.filter((F.action == "no") & (F.context == "sell_top")))
+@safe_call
+async def cb_sell_top_cancel(callback: types.CallbackQuery):
+    await ack(callback)
+    if callback.message is not None and isinstance(callback.message, types.Message):
+        await edit_text(callback.message, "❌ SELL-TOP cancelled.")
+
+
+# ============================================================
+# ➕ ЕЩЁ menu: each button runs the command of the same name in the chat
+# ============================================================
+def _more_command(name: str) -> Callable[[types.Message], Awaitable[Any]]:
+    """The handler of a command of the ➕ menu (imported late: commands import this module's peers)."""
+    from .commands import control, lifecycle, views
+
+    return {
+        "chart": views.cmd_chart,
+        "pnl": views.cmd_pnl_chart,
+        "shadow": views.cmd_shadow,
+        "help": lifecycle.cmd_help,
+        "liquidate": control.cmd_liquidate,  # shows its own confirmation, sells nothing by itself
+    }[name]
+
+
+@router.callback_query(MenuCallback.filter(F.action.in_({"chart", "pnl", "shadow", "help", "liquidate"})))
+@safe_call
+async def cb_more(callback: types.CallbackQuery, callback_data: MenuCallback):
+    if callback.message is None or not isinstance(callback.message, types.Message):
+        await callback.answer()
+        return
+    logger.info("cb_more %s by user %s", callback_data.action, callback.from_user.id)
+    await ack(callback)
+    await _more_command(callback_data.action)(callback.message)
 
 
 @router.callback_query(MenuCallback.filter(F.action == "refresh_status"))

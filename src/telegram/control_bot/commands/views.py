@@ -30,13 +30,16 @@ from ..formatters import (
 from ..keyboards import (
     BTN_ANALYZE,
     BTN_DAILY,
+    BTN_MORE,
     BTN_PORTFOLIO,
     BTN_PRICES,
     BTN_SELL_TOP,
+    get_confirm_sell_top_kb,
     get_inline_analyze_kb,
     get_inline_balance_kb,
     get_inline_daily_kb,
     get_inline_inventory_kb,
+    get_inline_more_kb,
     get_inline_portfolio_kb,
     get_inline_profits_kb,
     get_inline_status_kb,
@@ -170,20 +173,34 @@ async def cmd_analyze(message):
 # ============================================================
 # Sell-Top
 # ============================================================
-async def sell_top() -> str:
-    """List up to 5 idle items and return the text to show. Used by /sell and the SELL-TOP button."""
-    # P1 FIX: Check risk gates before selling (same as main pipeline)
+SELL_TOP_CONFIRM = (
+    "🔍 *SELL-TOP*\n\n"
+    "List up to 5 idle items for sale at the current prices?\n"
+    "Exclusive items are not listed."
+)
+
+
+def sell_blocked_text() -> str | None:
+    """The drawdown-freeze notice when selling is blocked, None otherwise (same gate as main pipeline)."""
     risk = getattr(state.sniping_loop, "risk", None) if state.sniping_loop else None
-    if risk is not None:
-        risk_state = risk.get_state()
-        # Block if drawdown freeze is active — same gate as main pipeline
-        if risk_state.drawdown_freeze_active:
-            return (
-                "⚠️ *Drawdown Freeze Active*\n\n"
-                f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
-                "Selling is blocked during drawdown recovery.\n"
-                "The bot will auto-sell when recovery threshold is reached."
-            )
+    if risk is None:
+        return None
+    risk_state = risk.get_state()
+    if not risk_state.drawdown_freeze_active:
+        return None
+    return (
+        "⚠️ *Drawdown Freeze Active*\n\n"
+        f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
+        "Selling is blocked during drawdown recovery.\n"
+        "The bot will auto-sell when recovery threshold is reached."
+    )
+
+
+async def sell_top() -> str:
+    """List up to 5 idle items and return the text to show. Runs after «Yes» of the SELL-TOP confirmation."""
+    blocked = sell_blocked_text()  # checked again: the freeze may start while the dialog is open
+    if blocked:
+        return blocked
     if SALE_LOCK.locked():
         return SALE_RUNNING
     from src.core.resale_pipeline import ResalePipeline
@@ -200,9 +217,20 @@ async def sell_top() -> str:
 @router.message(F.text == BTN_SELL_TOP)
 @safe_call
 async def cmd_sell_top(message):
+    """Ask first: the button lists real items, a stray press must not sell (owner decision 2026-12-22)."""
     logger.info("cmd_sell_top by user %s", message.from_user.id)
+    blocked = sell_blocked_text()
+    if blocked:
+        await message.answer(blocked)
+        return
+    await message.answer(SELL_TOP_CONFIRM, reply_markup=get_confirm_sell_top_kb())
 
-    await message.answer(await sell_top())
+
+@router.message(F.text == BTN_MORE)
+@safe_call
+async def cmd_more(message):
+    """The ➕ button: commands that have no button of their own."""
+    await message.answer("➕ *More actions*", reply_markup=get_inline_more_kb())
 
 
 # ============================================================
