@@ -16,9 +16,11 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from aiogram import types
+from aiogram.exceptions import TelegramBadRequest
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
+from src.core.cash import with_simulated_trades
 
 logger = logging.getLogger("TelegramControl.resilience")
 
@@ -66,6 +68,17 @@ def safe_call(func: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
             except Exception:
                 logger.exception("Failed to send error message to user")
     return wrapper
+
+
+async def edit_text(
+    message: types.Message, text: str, reply_markup: types.InlineKeyboardMarkup | None = None
+) -> None:
+    """Replace the text of the bot's message; Telegram refuses an edit that changes nothing."""
+    try:
+        await message.edit_text(text, reply_markup=reply_markup)
+    except TelegramBadRequest as e:
+        if "message is not modified" not in e.message:
+            raise
 
 
 async def retry_async(
@@ -146,28 +159,33 @@ async def dmarket_client():
             logger.exception("Error closing DMarket client")
 
 
+async def fetch_equity() -> tuple[float, dict[str, float]]:
+    """(balance reported by DMarket, equity). In DRY_RUN the equity counts the simulated trades."""
+    from src.db.price_history import price_db
+
+    async with dmarket_client() as client:
+        balance = float(await retry_async(lambda: client.get_real_balance(), operation="balance"))
+        cash = await with_simulated_trades(client, balance)
+        equity = await price_db.run_in_thread(price_db.get_total_equity, cash)
+        return balance, equity
+
+
 async def fetch_balance_data() -> dict | None:
     """Fetch balance + equity from DMarket API. Shared by callbacks and views.
 
     Returns dict with cash_str/avail_str/frozen_str/locked_str/total_str,
     or None on failure. Used by /status, STATUS button, and cb_refresh_status.
     """
-    from src.db.price_history import price_db
     try:
-        async with dmarket_client() as client:
-            balance = await retry_async(
-                lambda: client.get_real_balance(),
-                operation="fetch_balance_data",
-            )
-            equity = price_db.get_total_equity(balance)
-            frozen = equity.get("frozen", 0)
-            return {
-                "cash_str": f"${equity['cash']:.2f}",
-                "avail_str": f"${equity['available']:.2f}",
-                "frozen_str": f"${frozen:.2f}" if frozen > 0 else "",
-                "locked_str": f"${equity['assets']:.2f} ({equity['count']} items)",
-                "total_str": f"${equity['total']:.2f}",
-            }
+        _, equity = await fetch_equity()
     except Exception as e:
-        logger.debug("fetch_balance_data failed: %s", e)
+        logger.warning("fetch_balance_data failed: %s", e)
         return None
+    frozen = equity.get("frozen", 0)
+    return {
+        "cash_str": f"${equity['cash']:.2f}",
+        "avail_str": f"${equity['available']:.2f}",
+        "frozen_str": f"${frozen:.2f}" if frozen > 0 else "",
+        "locked_str": f"${equity['assets']:.2f} ({equity['count']} items)",
+        "total_str": f"${equity['total']:.2f}",
+    }

@@ -16,6 +16,8 @@ from aiogram.filters import Command
 from src.db.price_history import price_db
 
 from ..formatters import (
+    code_md,
+    format_analysis,
     format_balance,
     format_daily_summary,
     format_inventory_summary,
@@ -37,7 +39,7 @@ from ..keyboards import (
     get_inline_profits_kb,
     get_inline_status_kb,
 )
-from ..resilience import dmarket_client, fetch_balance_data, retry_async, safe_call
+from ..resilience import dmarket_client, fetch_balance_data, fetch_equity, safe_call
 from ..state import state
 
 logger = logging.getLogger("TelegramControl.commands.views")
@@ -52,18 +54,8 @@ router = Router(name="telegram-control-views")
 @safe_call
 async def cmd_balance(message):
     logger.info("cmd_balance by user %s", message.from_user.id)
-    async with dmarket_client() as client:
-        balance = await retry_async(
-            lambda: client.get_real_balance(),
-            operation="balance",
-        )
-        equity = price_db.get_total_equity(balance)
-        await message.answer(
-            format_balance(balance, equity),
-            reply_markup=get_inline_balance_kb(),
-        )
-        logger.debug("cmd_balance ok — cash=%.2f available=%.2f frozen=%.2f",
-                      balance, equity["available"], equity.get("frozen", 0))
+    balance, equity = await fetch_equity()
+    await message.answer(format_balance(balance, equity), reply_markup=get_inline_balance_kb())
 
 
 @router.message(Command("status"))
@@ -75,7 +67,7 @@ async def cmd_status(message):
     is_running = st["is_running"]
     balance_data = await fetch_balance_data()
     await message.answer(
-        format_status(is_running, balance_data),
+        format_status(is_running, balance_data, crashed=st["crashed"]),
         reply_markup=get_inline_status_kb(is_running),
     )
     logger.debug("cmd_status ok — running=%s", is_running)
@@ -119,7 +111,7 @@ async def cmd_profits(message):
 @safe_call
 async def cmd_portfolio(message):
     logger.info("cmd_portfolio by user %s", message.from_user.id)
-    equity = price_db.get_total_equity(0.0)
+    _, equity = await fetch_equity()
     sold = price_db.get_virtual_inventory(status="sold")
     await message.answer(
         format_portfolio_summary(equity, sold),
@@ -129,26 +121,29 @@ async def cmd_portfolio(message):
                   equity["total"], equity.get("frozen", 0))
 
 
+async def build_daily_text() -> str:
+    """Daily briefing for /daily and btn:daily; without DMarket the equity is N/A."""
+    sold_today = price_db.get_recent_sales(time.time() - 86400)
+    profits = [it["profit"] or 0 for it in sold_today]
+    equity = price_db.get_total_equity(0.0)
+    total = None
+    try:
+        _, equity = await fetch_equity()
+        total = equity["total"]
+    except Exception as e:
+        logger.warning("daily: balance is not available: %s", e)
+    return format_daily_summary(
+        sum(profits), len(profits), sum(p > 0 for p in profits),
+        total, equity["assets"], equity.get("frozen", 0),
+    )
+
+
 @router.message(Command("daily"))
 @router.message(F.text == BTN_DAILY)
 @safe_call
 async def cmd_daily(message):
     logger.info("cmd_daily by user %s", message.from_user.id)
-    now = time.time()
-    day_start = now - 86400
-    sold_today = price_db.get_recent_sales(day_start)
-    today_pnl = sum(it["profit"] or 0 for it in sold_today)
-    today_trades = len(sold_today)
-    today_wins = sum(1 for it in sold_today if (it["profit"] or 0) > 0)
-    equity = price_db.get_total_equity(0.0)
-    await message.answer(
-        format_daily_summary(today_pnl, today_trades, today_wins,
-                             equity["total"], equity["assets"],
-                             equity.get("frozen", 0)),
-        reply_markup=get_inline_daily_kb(),
-    )
-    logger.debug("cmd_daily ok — pnl=%.2f trades=%d frozen=%.2f",
-                  today_pnl, today_trades, equity.get("frozen", 0))
+    await message.answer(await build_daily_text(), reply_markup=get_inline_daily_kb())
 
 
 @router.message(Command("analyze"))
@@ -158,21 +153,7 @@ async def cmd_analyze(message):
     logger.info("cmd_analyze by user %s", message.from_user.id)
     from src.analytics.self_reflection import self_reflection
     report = await self_reflection.analyze_recent_trades()
-    if report:
-        text = (
-            f"🧠 *Strategy Analysis*\n\n"
-            f"Sharpe: {getattr(report, 'sharpe_ratio', 0):.2f}\n"
-            f"Sortino: {getattr(report, 'sortino_ratio', 0):.2f}\n"
-            f"Max Drawdown: {getattr(report, 'max_drawdown_pct', 0):.1f}%\n"
-            f"Win Rate: {getattr(report, 'win_rate', 0):.1f}%\n"
-            f"Total Trades: {getattr(report, 'total_trades', 0)}\n"
-            f"Avg Profit/Trade: {getattr(report, 'avg_profit', 0):+.2f}\n\n"
-            f"Recommendations:\n{getattr(report, 'recommendations', 'None')}\n\n"
-            f"_Minimum 10 trades for adjustments._"
-        )
-    else:
-        text = "🧠 *Strategy Analysis* — Not enough trade data yet.\nMinimum 10 trades required."
-    await message.answer(text, reply_markup=get_inline_analyze_kb())
+    await message.answer(format_analysis(report), reply_markup=get_inline_analyze_kb())
     logger.debug("cmd_analyze ok — report=%s", bool(report))
 
 
@@ -228,7 +209,7 @@ async def cmd_prices(message):
     for it in list(idle)[:10]:
         title = it["hash_name"]
         buy_price = it.get("buy_price", 0)
-        text += f"`{title[:30]}`\n  Buy: ${buy_price:.2f}\n"
+        text += f"{code_md(title[:30])}\n  Buy: ${buy_price:.2f}\n"
     await message.answer(text)
     logger.debug("cmd_prices ok — listed %d items", len(idle[:10]))
 

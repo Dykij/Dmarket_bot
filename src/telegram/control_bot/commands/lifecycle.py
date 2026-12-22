@@ -14,6 +14,7 @@ from aiogram.filters import Command
 from src.config import Config
 from src.utils.fee_utils import get_sell_fee_rate
 
+from ..formatters import escape_md
 from ..keyboards import get_main_keyboard
 from ..resilience import safe_call
 
@@ -28,7 +29,6 @@ router = Router(name="telegram-control-lifecycle")
 @safe_call
 async def cmd_start(message):
     mode = "🧪 SIMULATION (DRY_RUN)" if Config.DRY_RUN else "💸 LIVE TRADING"
-    from ..formatters import escape_md
     text = (
         f"🤖 *DMarket Sniper — Control Center*\n\n"
         f"📌 *Mode:* {escape_md(mode)}\n"
@@ -60,7 +60,7 @@ async def cmd_help(message):
         "📋 /portfolio — Portfolio overview\n"
         "🧠 /analyze — Strategy analysis\n"
         "📊 /prices — Held items (buy price)\n"
-        "📈 /chart — Price chart\n"
+        "📈 /chart — Equity chart\n"
         "📊 /pnl — P&L chart\n"
         "🕶️ /shadow — Shadow trading status\n\n"
         "*Actions:*\n"
@@ -69,6 +69,8 @@ async def cmd_help(message):
         "🎯 /sell\\_item — Sell one item (incl. ⭐)\n"
         "🔄 /refresh — Refresh clock sync + caches\n"
         "⏰ /clock — View clock sync status\n"
+        "⚙️ /settings — Current configuration\n"
+        "✖️ /cancel — Leave the /test dialog\n"
     )
     await message.answer(text, reply_markup=get_main_keyboard())
 
@@ -86,7 +88,7 @@ async def cmd_settings(message):
         f"   Max position: {Config.MAX_POSITION_RISK_PCT}%\n"
         f"   Max inventory: {Config.MAX_OPEN_INVENTORY} items\n\n"
         f"*Strategy:*\n"
-        f"   Active: {Config.ACTIVE_STRATEGY}\n"
+        f"   Active: {escape_md(Config.ACTIVE_STRATEGY)}\n"
         f"   Game: {Config.GAME_ID}\n"
         f"   Default fee: {get_sell_fee_rate()*100:.1f}%\n\n"
         f"*v12.2 Defenses:*\n"
@@ -95,6 +97,6 @@ async def cmd_settings(message):
         f"   Min sales (liquidity): {Config.MIN_TOTAL_SALES}\n\n"
         f"*Mode:*\n"
         f"   DRY\\_RUN: `{Config.DRY_RUN}` {'🧪' if Config.DRY_RUN else '💸'}\n\n"
-        f"💡 *Edit src/config.py to change settings, then restart bot.*"
+        f"💡 *Edit .env to change settings, then restart bot.*"
     )
     await message.answer(text, reply_markup=get_main_keyboard())

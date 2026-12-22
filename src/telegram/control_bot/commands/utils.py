@@ -29,10 +29,11 @@ router = Router(name="telegram-control-utils")
 @safe_call
 async def cmd_clock(message):
     cs = clock_sync.get_status()
+    ago = cs["last_sync_ago_seconds"]
     text = (
         f"🕐 *Clock Sync Status*\n\n"
         f"   Offset: `{cs['offset_seconds']}s`\n"
-        f"   Last sync: `{cs['last_sync_ago_seconds']}s ago`\n"
+        f"   Last sync: `{'never' if ago is None else f'{ago}s ago'}`\n"
         f"   Sync count: `{cs['sync_count']}`\n"
         f"   Drift warnings: `{cs['drift_warnings']}`\n"
         f"   Needs refresh: `{cs['needs_refresh']}`\n"

@@ -19,10 +19,11 @@ from aiogram.fsm.state import State, StatesGroup
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
 from src.core.target_sniping.item_utils import get_item_title
+from src.core.target_sniping.scanner import CHEAPEST_FIRST
 from src.utils.fee_utils import get_total_fee_rate, sale_time_after_lock
 from src.utils.units import cents_to_usd
 
-from ..formatters import escape_md
+from ..formatters import code_md
 from ..keyboards import BTN_TEST, get_main_keyboard
 from ..resilience import retry_async, safe_call
 
@@ -44,7 +45,7 @@ class TestItemFSM(StatesGroup):
 # ============================================================
 @router.message(Command("test"))
 @safe_call
-async def cmd_test(message, state_fsm: FSMContext | None = None):
+async def cmd_test(message, state: FSMContext | None = None):
     """If called with /test <item>, run it; otherwise enter FSM to ask for name."""
     if message.text and message.text.startswith("/test"):
         args = message.text.split(maxsplit=1)
@@ -55,8 +56,8 @@ async def cmd_test(message, state_fsm: FSMContext | None = None):
                 "Example: `/test AK-47 | Redline (Field-Tested)`\n\n"
                 "Or just send me the item name:"
             )
-            if state_fsm:
-                await state_fsm.set_state(TestItemFSM.waiting_for_item)
+            if state:
+                await state.set_state(TestItemFSM.waiting_for_item)
             return
         item_name = args[1].strip()
     else:
@@ -66,53 +67,56 @@ async def cmd_test(message, state_fsm: FSMContext | None = None):
             "Send me the item name to test, e.g.:\n"
             "`AK-47 | Redline (Field-Tested)`"
         )
-        if state_fsm:
-            await state_fsm.set_state(TestItemFSM.waiting_for_item)
+        if state:
+            await state.set_state(TestItemFSM.waiting_for_item)
         return
 
     await _do_test(message, item_name)
 
 @router.message(F.text == BTN_TEST)
 @safe_call
-async def cmd_test_btn(message, state_fsm: FSMContext):
+async def cmd_test_btn(message, state: FSMContext):
     """Button handler — enter FSM immediately."""
     await message.answer(
         "🧪 *Test Arbitrage*\n\n"
         "Send me the item name to test, e.g.:\n"
         "`AK-47 | Redline (Field-Tested)`"
     )
-    await state_fsm.set_state(TestItemFSM.waiting_for_item)
+    await state.set_state(TestItemFSM.waiting_for_item)
 
 
-@router.message(TestItemFSM.waiting_for_item)
+@router.message(Command("cancel"))
 @safe_call
-async def cmd_test_receive(message, state_fsm: FSMContext):
+async def cmd_cancel(message, state: FSMContext):
+    await state.clear()
+    await message.answer("✅ Cancelled.", reply_markup=get_main_keyboard())
+
+
+# Commands go to their own handlers, not into the dialog
+@router.message(TestItemFSM.waiting_for_item, ~F.text.startswith("/"))
+@safe_call
+async def cmd_test_receive(message, state: FSMContext):
     """Receive item name after the user pressed the button or /test without args."""
     item_name = (message.text or "").strip()
     if not item_name:
         await message.answer("❌ Empty item name. Send me the name or /cancel.")
         return
-    await state_fsm.clear()
+    await state.clear()
     await _do_test(message, item_name)
-
-
-@router.message(Command("cancel"))
-@safe_call
-async def cmd_cancel(message, state_fsm: FSMContext):
-    await state_fsm.clear()
-    await message.answer("✅ Cancelled.", reply_markup=get_main_keyboard())
 
 
 async def _do_test(message, item_name: str) -> None:
     """Run the actual arbitrage test (DMarket data only)."""
-    safe_name = escape_md(item_name)
-    await message.answer(f"⏳ Testing `{safe_name}`...")
+    safe_name = code_md(item_name)
+    await message.answer(f"⏳ Testing {safe_name}...")
 
     from ..resilience import get_dmarket_secret
     client = DMarketAPIClient(Config.PUBLIC_KEY, get_dmarket_secret())  # type: ignore[arg-type]
     try:
         market = await retry_async(
-            lambda: client.get_market_items_v2(Config.GAME_ID, limit=100),
+            lambda: client.get_market_items_v2(
+                Config.GAME_ID, limit=100, title=item_name, **CHEAPEST_FIRST
+            ),
             operation="test.market",
         )
         found = next(
@@ -126,9 +130,10 @@ async def _do_test(message, item_name: str) -> None:
         )
 
         if not found:
-            await message.answer(f"❌ `{safe_name}` not found on DMarket.")
+            await message.answer(f"❌ {safe_name} not found on DMarket.")
             return
 
+        item_name = get_item_title(found)  # the exact spelling: prices are keyed by it
         dm_price = cents_to_usd(found.get("priceCents", 0) or found.get("price", {}).get("USD", 0))
         agg = await retry_async(
             lambda: client.get_aggregated_prices(Config.GAME_ID, [item_name]),
@@ -141,7 +146,7 @@ async def _do_test(message, item_name: str) -> None:
         spread = ((best_bid - best_ask) / best_ask * 100) if best_ask > 0 else 0
 
         text = (
-            f"🧪 *Arbitrage Test:* `{safe_name}`\n\n"
+            f"🧪 *Arbitrage Test:* {safe_name}\n\n"
             f"📉 *DMarket:*\n"
             f"   Cheapest listing: `${dm_price:.2f}`\n"
             f"   Best ask: `${best_ask:.2f}`\n"

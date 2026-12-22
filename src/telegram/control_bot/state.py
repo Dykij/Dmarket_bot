@@ -15,7 +15,6 @@ Imported as: from src.telegram.control_bot import state, is_admin, BotState, _TO
 """
 
 import asyncio
-import contextlib
 import logging
 import os
 
@@ -101,6 +100,23 @@ def is_admin(user_id: int) -> bool:
     return user_id in _ADMIN_IDS
 
 
+def _report_loop_end(task: asyncio.Task) -> None:
+    """Tell the admin that the loop died: until then STATUS showed RUNNING."""
+    if task.cancelled() or (error := task.exception()) is None:
+        return
+    logger.error("Sniping loop crashed", exc_info=error)
+    from src.telegram.notifier import notifier
+
+    alert = asyncio.get_running_loop().create_task(
+        notifier.crash(f"Sniping loop stopped: {type(error).__name__}. Details are in the log.")
+    )
+    _ALERTS.add(alert)
+    alert.add_done_callback(_ALERTS.discard)
+
+
+_ALERTS: set[asyncio.Task] = set()
+
+
 # ============================================================
 # BotState — thread-safe state container
 # ============================================================
@@ -127,12 +143,15 @@ class BotState:
         """Start the sniping loop. Returns True if started, False if already running."""
         async with self.lock:
             if self.is_running:
-                return False
+                if not self._crashed():
+                    return False
+                await self._release()
             from .resilience import get_dmarket_secret
             self.client = DMarketAPIClient(Config.PUBLIC_KEY, get_dmarket_secret())
             self.sniping_loop = SnipingLoop(client=self.client)
             self.is_running = True
             self.sniping_task = asyncio.create_task(self.sniping_loop.start())
+            self.sniping_task.add_done_callback(_report_loop_end)
             return True
 
     async def stop(self) -> bool:
@@ -140,26 +159,40 @@ class BotState:
         async with self.lock:
             if not self.is_running:
                 return False
-            self.is_running = False
-            if self.sniping_task:
-                self.sniping_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self.sniping_task
-                self.sniping_task = None
-            if self.client:
-                try:
-                    await self.client.close()
-                except Exception:
-                    logger.exception("Error closing client")
-                self.client = None
-            self.sniping_loop = None
+            await self._release()
             return True
+
+    def _crashed(self) -> bool:
+        """The loop ended by itself (it never returns while it works)."""
+        return self.is_running and self.sniping_task is not None and self.sniping_task.done()
+
+    async def _release(self) -> None:
+        """Stop the task and close the client. The caller holds the lock."""
+        self.is_running = False
+        if self.sniping_task:
+            self.sniping_task.cancel()
+            try:
+                await self.sniping_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                # A loop that had crashed used to break /stop_bot and /panic here
+                logger.exception("The sniping loop had ended with an error")
+            self.sniping_task = None
+        if self.client:
+            try:
+                await self.client.close()
+            except Exception:
+                logger.exception("Error closing client")
+            self.client = None
+        self.sniping_loop = None
 
     async def status(self) -> dict:
         """Return a snapshot of current state."""
         async with self.lock:
             return {
-                "is_running": self.is_running,
+                "is_running": self.is_running and not self._crashed(),
+                "crashed": self._crashed(),
                 "has_task": self.sniping_task is not None,
                 "has_client": self.client is not None,
             }

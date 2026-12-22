@@ -22,6 +22,7 @@ from src.telegram.control_bot.commands.panic_offers import (  # noqa: F401
 )
 
 from ..callback_data import ConfirmCallback
+from ..formatters import escape_md
 from ..keyboards import BTN_PANIC, BTN_START, BTN_STOP
 from ..resilience import safe_call
 from ..state import state
@@ -44,7 +45,7 @@ async def cmd_start_bot(message):
     mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE"
     await message.answer(
         f"✅ *Bot STARTED* in {mode} mode!\n\n"
-        f"Strategy: {Config.ACTIVE_STRATEGY}\n"
+        f"Strategy: {escape_md(Config.ACTIVE_STRATEGY)}\n"
         f"Game: {Config.GAME_ID}\n"
         f"Scan interval: {Config.SCAN_INTERVAL}s\n\n"
         f"Use 📊 STATUS to monitor progress."
@@ -158,7 +159,7 @@ async def cmd_panic(message):
 async def cmd_liquidate(message):
     """Show confirmation dialog before force-selling ALL unlocked inventory."""
     if state.client is None:
-        await message.answer("❌ Bot is not running. Start the bot first with /start_bot")
+        await message.answer("❌ Bot is not running. Start the bot first with /start\\_bot")
         return
 
     from src.core.target_sniping.position_guard import (
@@ -194,11 +195,11 @@ async def cmd_liquidate(message):
     ])
     await message.answer(
         f"⚠️ *LIQUIDATION CONFIRMATION*\n\n"
-        f"Items to sell: **{item_count}**\n"
+        f"Items to sell: *{item_count}*\n"
         f"Exclusive (keep-forever) included: {excl_count}\n"
-        f"Total cost basis: **${total_value:.2f}**\n\n"
+        f"Total cost basis: *${total_value:.2f}*\n\n"
         f"Items:\n{names_text}\n\n"
-        f"This will list ALL items at best bid. This action is **irreversible**.\n"
+        f"This will list ALL items at best bid. This action is *irreversible*.\n"
         f"Confirm?",
         reply_markup=kb,
     )

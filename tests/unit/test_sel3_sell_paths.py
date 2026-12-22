@@ -140,7 +140,7 @@ async def test_t3_cmd_liquidate_includes_all_candidates_and_exclusive(
 
     message.answer.assert_awaited_once()
     reply_text = message.answer.call_args.args[0]
-    assert "Items to sell: **4**" in reply_text
+    assert "Items to sell: *4*" in reply_text
     assert "Exclusive (keep-forever) included: 1" in reply_text
 
 

@@ -179,7 +179,7 @@ async def execute_sell_item(client: Any, row_id: int) -> dict[str, Any]:
 async def cmd_sell_item(message: types.Message) -> None:
     """List up to 20 unlocked idle items sorted by buy_price descending."""
     if state.client is None:
-        await message.answer("❌ Bot is not running. Start the bot first with /start_bot")
+        await message.answer("❌ Bot is not running. Start the bot first with /start\\_bot")
         return
 
     db = _price_history_mod.price_db
@@ -220,7 +220,7 @@ async def cb_sell_item_pick(
         return
 
     if state.client is None:
-        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start_bot")
+        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start\\_bot")
         await callback.answer()
         return
 
@@ -240,7 +240,7 @@ async def cb_sell_item_confirm(
         return
 
     if state.client is None:
-        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start_bot")
+        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start\\_bot")
         await callback.answer()
         return
 

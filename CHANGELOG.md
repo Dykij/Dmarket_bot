@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Telegram control bot: every command and button works (tg-control)
+- **Before:** `/status`, `/cancel` and the TEST button always answered "Internal error"; `/sell_item` and `/liquidate` did so while the bot was stopped. The second press of Refresh and the ANALYZE button failed. `/portfolio` and `/daily` counted the cash as $0, `/analyze` showed zeros, `/test` looked for the item among 100 random offers. PANIC pressed within 0.5 s after another command was dropped silently. A crashed sniping loop was shown as RUNNING and broke `/stop_bot`. Commands sent while the bot was offline ran after the start (up to 24 h later).
+- **After:** all of this works; STATUS shows CRASHED and the admin gets an alert; STOP and PANIC are never throttled; old updates are dropped at the start; `/liquidate`, `/chart`, `/pnl`, `/shadow`, `/cancel` are in the menu; the shutdown message is sent once and a polling crash gives a non-zero exit code. In DRY_RUN the balance, status, portfolio and daily briefing count the simulated trades (as the cycle does since dry-cash).
+- **How:** `src/telegram/control_bot/*`, `src/core/cash.py` (new, shared with `cycle_orchestrator.py`); +37 tests (`tests/unit/test_telegram_handlers.py`) that send updates through the real aiogram dispatcher to a double that refuses what Telegram refuses (`tests/unit/telegram_harness.py`).
+- **Why:** aiogram passes the dialog context by the name `state`, the handlers asked for `state_fsm`. The bot uses legacy Markdown, where only `_ * [` and the backtick are escaped and an unclosed `_` refuses the message: https://core.telegram.org/bots/api/formatting.md
+- **Verification:** 24 of the new tests fail on the old code, all pass on the new one. Not checked: a live chat.
+
 ### 2026-12-22 — Logged and reported metrics (metrics)
 - **Before:** the first scan of a title after every start logged its whole OBI as `ofi`; `hold_days` mixed UTC with local time (+2..3 h in Kyiv); Sortino was NaN with one losing trade and huge with equal losses; the HMM audit line always printed `n_states=?`.
 - **After:** the first `ofi` is 0 (as in `demand_strategy.py`); `hold_days` is counted in UTC; Sortino uses the target downside deviation over all trades; the audit line prints the number of states.

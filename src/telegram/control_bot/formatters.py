@@ -7,36 +7,51 @@ These are shared between `cmd_*` and `cb_*` handlers to avoid duplication
 v13.2: Added funds hold display, portfolio formatting, daily summary.
 """
 
+from __future__ import annotations
+
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from src.config import Config
 from src.core.target_sniping.resale_constants import LIST_MIN_MARGIN_PCT
 from src.utils.clock_sync import clock_sync
 from src.utils.fee_utils import get_sell_fee_rate
 
+if TYPE_CHECKING:
+    from src.analytics.self_reflection import ReflectionResult
+
 logger = logging.getLogger("TelegramControl.formatters")
 
 
 def escape_md(text: str) -> str:
-    """Escape Telegram MarkdownV2 special characters in user-supplied text.
+    """Escape user text for the legacy Markdown mode (the bot's default parse mode).
 
-    Full list from Telegram docs (v10.1):
-    '_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!'
+    Only these four characters are escaped there, and only outside of an entity
+    (https://core.telegram.org/bots/api/formatting.md); any other backslash is shown as is.
     """
-    for ch in ("_", "*", "[", "]", "(", ")", "~", "`", ">", "#", "+", "-", "=", "|", "{", "}", ".", "!"):
+    for ch in ("_", "*", "`", "["):
         text = text.replace(ch, "\\" + ch)
     return text
 
 
+def code_md(text: str) -> str:
+    """User text for a `code` span: nothing can be escaped inside an entity."""
+    return "`" + text.replace("`", "'") + "`"
+
+
 def format_balance(balance: float, equity: dict) -> str:
-    """Format the balance text shown in /balance and btn:balance."""
+    """Format the balance text shown in /balance and btn:balance.
+
+    balance is what DMarket reports; equity["cash"] also counts the simulated trades of DRY_RUN.
+    """
+    simulated = "" if abs(equity["cash"] - balance) < 0.005 else f"\n🏦 On DMarket now: `${balance:.2f}`"
     frozen_str = ""
     if equity.get("frozen", 0) > 0:
         frozen_str = f"\n🔒 *Frozen (TP holds):* `${equity['frozen']:.2f}`"
     return (
         f"💰 *DMarket Balance*\n\n"
-        f"💵 Cash: `${equity['cash']:.2f}`\n"
+        f"💵 Cash: `${equity['cash']:.2f}`{simulated}\n"
         f"💵 Available: `${equity['available']:.2f}`{frozen_str}\n"
         f"📦 Locked in items: `${equity['assets']:.2f}` ({equity['count']} items)\n"
         f"💎 *Total Equity:* `${equity['total']:.2f}`"
@@ -46,9 +61,12 @@ def format_balance(balance: float, equity: dict) -> str:
 def format_status(
     is_running: bool,
     balance_data: dict | None = None,
+    crashed: bool = False,
 ) -> str:
     """Format the status text shown in /status and btn:refresh_status."""
     state_str = "🟢 RUNNING" if is_running else "🔴 STOPPED"
+    if crashed:
+        state_str = "💥 CRASHED, press START to run it again (details in the log)"
     mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE TRADING"
 
     if balance_data is None:
@@ -83,7 +101,7 @@ def format_status(
         f"💳 *v14.4 Balance-Aware:*\n"
         f"   Reserve: ${Config.BALANCE_RESERVE_USD:.2f}\n"
         f"   Kelly fraction: {Config.KELLY_FRACTION:.0%} Half Kelly\n"
-        f"   Dynamic max item: {Config.MAX_SNIPING_PRICE_FLOOR:.0f}—{Config.MAX_SNIPING_PRICE_BALANCE_FRACTION:.0%}×eff_balance\n"
+        f"   Dynamic max item: {Config.MAX_SNIPING_PRICE_FLOOR:.0f}—{Config.MAX_SNIPING_PRICE_BALANCE_FRACTION:.0%}×effective balance\n"
         f"   Lock-aware cap: {Config.LOCK_AWARE_LIQUID_FRACTION:.0%} liquid\n"
         f"   Velocity min: {f'{Config.CAPITAL_VELOCITY_MIN}x/wk' if Config.CAPITAL_VELOCITY_ENABLED else 'off'}\n\n"
         f"🕐 *Clock Sync:*\n"
@@ -135,7 +153,7 @@ def format_inventory_summary(
                 obi = it.get("obi_score", 0) or 0
                 hold = it.get("hold_days", 0) or 0
                 demand_info = f" [Q={q:.1f} OBI={obi:.2f} {hold:.1f}d]"
-            text += f"  {status_emoji} `{it['hash_name'][:30]}` — ${it['buy_price']:.2f}{exclusive_mark}{demand_info}\n"
+            text += f"  {status_emoji} {code_md(it['hash_name'][:30])} — ${it['buy_price']:.2f}{exclusive_mark}{demand_info}\n"
 
     return text
 
@@ -208,18 +226,39 @@ def format_daily_summary(
     today_pnl: float,
     today_trades: int,
     today_wins: int,
-    total_equity: float,
+    total_equity: float | None,
     inventory_value: float,
     frozen: float = 0.0,
 ) -> str:
     """Format daily briefing shown in /daily and btn:daily."""
     win_rate = (today_wins / today_trades * 100) if today_trades > 0 else 0
     frozen_line = f"\n🔒 Frozen funds: `${frozen:.2f}`" if frozen > 0 else ""
+    total = "N/A" if total_equity is None else f"${total_equity:.2f}"
     return (
         f"📅 *Daily Briefing*\n\n"
         f"📈 Today's P&L: `${today_pnl:+.2f}`\n"
         f"🔄 Trades today: {today_trades} (win: {today_wins}, {win_rate:.0f}%)\n"
         f"━━━━━━━━━━━━━━\n"
-        f"💰 Total Equity: `${total_equity:.2f}`\n"
+        f"💰 Total Equity: `{total}`\n"
         f"📦 Inventory Value: `${inventory_value:.2f}`{frozen_line}\n"
+    )
+
+
+def format_analysis(report: ReflectionResult | None) -> str:
+    """Format the strategy analysis shown in /analyze and btn:analyze."""
+    if report is None or report.confidence <= 0:
+        return (
+            "🧠 *Strategy Analysis* — Not enough trade data yet.\n"
+            f"Minimum {Config.MIN_TRADES_FOR_ADJUSTMENT} trades required."
+        )
+    return (
+        f"🧠 *Strategy Analysis*\n\n"
+        f"Sharpe: {report.sharpe_ratio:.2f}\n"
+        f"Sortino: {report.sortino_ratio:.2f}\n"
+        f"Max Drawdown: {report.max_drawdown:.1%} (sum of trade returns)\n"
+        f"Win Rate: {report.win_rate:.1%}\n"
+        f"Total Trades: {report.total_trades_analyzed}\n"
+        f"Avg Profit/Trade: ${report.avg_profit_per_trade:+.2f}\n"
+        f"Confidence: {report.confidence:.0%}\n\n"
+        f"Suggested spread change: {report.recommended_spread_adjustment:+.2f}%"
     )

@@ -112,8 +112,6 @@ from .keyboards import (
 
 # --- Lifecycle ---
 from .lifecycle import (
-    _graceful_shutdown,
-    _install_signal_handlers,
     on_shutdown,
     on_startup,
     set_commands,
@@ -162,7 +160,6 @@ __all__ = [
     # Filters
     "on_router_error", "reject_non_admin", "reject_non_admin_callback",
     # Lifecycle
-    "_graceful_shutdown", "_install_signal_handlers",
     "on_shutdown", "on_startup", "set_commands",
     # Bot
     "_lazy_bot", "create_bot", "main", "master_router", "router",

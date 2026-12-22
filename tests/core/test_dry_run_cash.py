@@ -12,7 +12,7 @@ import pytest
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
-from src.core.target_sniping import cycle_orchestrator as orch_mod
+from src.core import cash as cash_mod
 from src.core.target_sniping.cycle_orchestrator import CycleOrchestrator
 from src.db.price_history.core import PriceHistoryDB
 from src.risk.risk_manager import RiskManager
@@ -30,7 +30,7 @@ class _RealBalanceClient:
 @pytest.fixture
 def db(tmp_path, monkeypatch):
     inst = PriceHistoryDB(state_db=str(tmp_path / "state.db"), history_db=str(tmp_path / "history.db"))
-    monkeypatch.setattr(orch_mod, "price_db", inst)
+    monkeypatch.setattr(cash_mod, "price_db", inst)
     monkeypatch.setattr(Config, "DRY_RUN", True)
     yield inst
     inst.close()

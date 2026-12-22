@@ -7,11 +7,12 @@ Allows the package to be executed directly. The actual `main()` is in
 """
 
 import asyncio
+import os
 import sys
 
 from src.utils.logging_setup import configure_logging
 
-configure_logging(component="control_bot")
+configure_logging(component="control_bot", log_file=os.getenv("TELEGRAM_BOT_LOG_FILE"))
 
 from .bot import main  # noqa: E402  # State setup
 

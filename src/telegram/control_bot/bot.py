@@ -6,7 +6,6 @@ bot.py — Main entry point: create bot/dispatcher, wire routers, run main().
 - main(): wires everything together, starts polling
 """
 
-import asyncio
 import logging
 import time
 
@@ -15,11 +14,12 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
+from .callback_data import MenuCallback
 from .callbacks import router as cb_router
 from .commands import router as cmds_router
 from .filters import router as filter_router
+from .keyboards import BTN_PANIC, BTN_STOP
 from .lifecycle import (
-    _install_signal_handlers,
     on_shutdown,
     on_startup,
     set_commands,
@@ -53,9 +53,12 @@ class ThrottlingMiddleware:
     throttling are in the highest-risk group for accidental DoS.
     Reddit 2025: 1600+ leaked AI agents had no rate limiting.
 
-    The per-user cooldown is Config-dependent so devs can loosen it
-    during testing.
+    Stopping always passes: PANIC pressed right after another button must not be lost.
     """
+
+    ALWAYS = frozenset(
+        {BTN_STOP, BTN_PANIC, "/stop_bot", "/panic", MenuCallback(action="stop").pack()}
+    )
 
     def __init__(self, rate_limit: float = 0.5) -> None:
         self.rate_limit = rate_limit
@@ -71,15 +74,18 @@ class ThrottlingMiddleware:
 
         if isinstance(event, (Message, CallbackQuery)):
             user_id = event.from_user.id if event.from_user else None
-            if user_id is not None:
+            asked = event.data if isinstance(event, CallbackQuery) else event.text
+            if user_id is not None and asked not in self.ALWAYS:
                 now = time.monotonic()
-                last = self._user_last.get(user_id, 0.0)
-                if now - last < self.rate_limit:
+                last = self._user_last.get(user_id)
+                if last is not None and now - last < self.rate_limit:
                     logger.debug(
                         f"Throttled user_id={user_id} "
                         f"({(now - last):.2f}s < {self.rate_limit}s)"
                     )
-                    return  # Drop the event silently — no feedback to spammer
+                    if isinstance(event, CallbackQuery):
+                        await event.answer("⏳ Too fast, press again")  # or the button keeps spinning
+                    return
                 self._user_last[user_id] = now
         return await handler(event, data)
 
@@ -146,7 +152,7 @@ def _lazy_bot() -> tuple[Bot, Dispatcher]:
 # Main entry point
 # ============================================================
 async def main() -> None:
-    """Main entry point: wire routers, install signal handlers, start polling."""
+    """Main entry point: wire routers, start polling (aiogram stops it on SIGINT/SIGTERM)."""
     logger.info("Telegram Control Bot starting...")
     if not _TOKEN:
         logger.error("Aborting: no TELEGRAM_BOT_TOKEN")
@@ -154,16 +160,21 @@ async def main() -> None:
 
     bot, dp = _lazy_bot()
     dp.include_router(master_router)
-    _install_signal_handlers(asyncio.get_running_loop(), bot, dp)
 
+    # Telegram keeps unread updates for 24 h: an old START, SELL or LIQUIDATE press must not run now.
+    # The call also removes a webhook, with which getUpdates does not work.
+    await bot.delete_webhook(drop_pending_updates=True)
     await set_commands(bot)
     await on_startup(bot)
     logger.info("Starting polling...")
     try:
         await dp.start_polling(
-            bot, allowed_updates=dp.resolve_used_update_types()
+            bot,
+            allowed_updates=dp.resolve_used_update_types(),
+            close_bot_session=False,  # on_shutdown still says goodbye and closes it
         )
-    except Exception as e:
-        logger.exception(f"Polling crashed: {e}")
+    except Exception:
+        logger.exception("Polling crashed")
+        raise  # a non-zero exit code for the launcher
     finally:
         await on_shutdown(bot)

@@ -47,8 +47,8 @@ router.include_router(lifecycle.router)
 router.include_router(control.router)
 router.include_router(views.router)
 router.include_router(sell_item.router)
-router.include_router(test.router)
 router.include_router(utils.router)
+router.include_router(test.router)  # last: its dialog takes any text
 
 __all__ = [
     "router",

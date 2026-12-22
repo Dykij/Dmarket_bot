@@ -20,6 +20,7 @@ import logging
 from typing import Any
 
 from src.config import Config
+from src.core.cash import get_account_cash
 from src.core.target_sniping.cycle_context import (
     CycleContext,  # noqa: F401
 )
@@ -66,16 +67,8 @@ class CycleOrchestrator:
         return age_sec <= max_age_sec
 
     async def _cycle_balance(self) -> float:
-        """Cash of the account; in DRY_RUN the simulated buys and sales are added to it.
-
-        The real balance does not move in DRY_RUN: every simulated buy raised the equity by its
-        price and every simulated sale dropped it by the same amount, and that drop looked like a
-        drawdown (43 -> 47 -> 43 = 8.5% >= soft halt 5%) and blocked all buys for good.
-        """
-        balance = float(await self.client.get_real_balance())
-        if Config.DRY_RUN and getattr(type(self.client), "BALANCE_IGNORES_SIMULATED_TRADES", False):
-            balance = max(0.0, balance + await price_db.run_in_thread(price_db.get_simulated_cash_delta))
-        return balance
+        """Cash of the account; in DRY_RUN the simulated trades are counted."""
+        return await get_account_cash(self.client)
 
     async def _stage_prepare(self, ctx: CycleContext) -> CycleContext:
         """Stage 1: Prepare cycle — counters, balance."""
@@ -482,6 +475,5 @@ class CycleOrchestrator:
             self._last_listings = len(ctx.items)
             self._last_candidates = len(ctx.instant_buys)
             self._last_drawdown = risk_state.current_drawdown_pct
-            self._last_429 = getattr(self.client, '_429_count', 0)
         except Exception:
             pass
