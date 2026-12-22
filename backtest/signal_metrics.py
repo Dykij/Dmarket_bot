@@ -1,0 +1,314 @@
+"""Signal test (a): is there an edge against the market (M1) and does it earn money (M2).
+
+One trade, bought at P and sold at S with the sell fee f:
+  net return     r = (S * (1 - f) - P) / P       the fee is subtracted here and only here
+  market return  m = mean over the OTHER titles of their price change between the two ticks
+  excess return  e = r - m
+M1 = mean of e and M2 = mean of r, first inside a title, then over the titles: a title is one
+observation however often it was traded. The market price of a title is the middle of its best ask
+and best bid; a title without a valid quote (ask >= bid > 0) at both ticks is left out, nothing is
+interpolated. Only prices enter m: no fee, no signal, no trades of the strategy.
+
+Intervals: bootstrap over titles, percentiles 2.5 and 97.5. Titles that move together carry less
+information, so the deviations are stretched by sqrt(1 + (n - 1) * rho); rho comes from
+backtest/price_dispersion.py, fixed before the first run. Without rho there is no verdict.
+
+Reads the JSON of run_one.py --no-capital-limit; nothing here trades or talks to the network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from backtest.metrics import BOOTSTRAP_B, BOOTSTRAP_SEED
+from backtest.snapshots import is_valid_quote
+
+METRICS: tuple[str, ...] = ("M1", "M2")
+# None = the collected fee of the title at the time of the sale (main result), else a flat rate.
+FEES: dict[str, float | None] = {"by_title": None, "flat_5pct": 0.05, "flat_2pct": 0.02}
+MAIN_FEE = "by_title"
+VISIBILITIES: tuple[str, ...] = ("end", "start")
+MAIN_VISIBILITY = "end"
+
+FDR_Q = 0.10
+MAX_CENSORED_SHARE = 0.30
+MIN_TITLES = 30
+MIN_MARKET_TITLES = 30
+BOT_SCAN_TITLES = 100  # Config.MAX_SCAN_TITLES: the live bot looks only at the cheapest 100
+
+YES, NO, UNKNOWN = "yes", "no", "not enough data"
+
+
+# --- one trade -------------------------------------------------------------------------------
+
+
+def net_return(trade: dict[str, Any], flat_fee: float | None = None) -> float:
+    fee = float(trade["fee_rate"]) if flat_fee is None else flat_fee
+    buy = float(trade["buy_price"])
+    return (float(trade["sell_price"]) * (1.0 - fee) - buy) / buy
+
+
+def excess_return(trade: dict[str, Any], flat_fee: float | None = None) -> float:
+    return net_return(trade, flat_fee) - float(trade["market_return"])
+
+
+def attach_market_returns(
+    closed_trades: list[dict[str, Any]],
+    timeline: Iterable[tuple[int, dict[str, Any]]],
+    min_titles: int = MIN_MARKET_TITLES,
+) -> None:
+    """Add market_return (None if fewer than min_titles titles have both quotes) and market_titles."""
+    needed = {int(t["acquired_at"]) for t in closed_trades} | {int(t["exit_ts"]) for t in closed_trades}
+    mids: dict[int, dict[str, float]] = {}
+    for tick_ts, quotes in timeline:
+        if tick_ts in needed:
+            mids[tick_ts] = {
+                title: (q.best_ask + q.best_bid) / 2.0
+                for title, q in quotes.items()
+                if is_valid_quote(q.best_ask, q.best_bid)
+            }
+    for trade in closed_trades:
+        start = mids.get(int(trade["acquired_at"]), {})
+        end = mids.get(int(trade["exit_ts"]), {})
+        changes = [end[t] / start[t] - 1.0 for t in start if t in end and t != trade["title"]]
+        trade["market_titles"] = len(changes)
+        trade["market_return"] = float(np.mean(changes)) if len(changes) >= max(1, min_titles) else None
+
+
+# --- one cell: metric x fee x visibility -----------------------------------------------------
+
+
+def _title_means(trades: list[dict[str, Any]], metric: str, flat_fee: float | None) -> dict[str, float]:
+    by_title: dict[str, list[float]] = {}
+    for t in trades:
+        if metric == "M1":
+            if t.get("market_return") is None:
+                continue
+            value = excess_return(t, flat_fee)
+        else:
+            value = net_return(t, flat_fee)
+        by_title.setdefault(str(t["title"]), []).append(value)
+    return {title: float(np.mean(v)) for title, v in sorted(by_title.items())}
+
+
+def _interval(
+    mean: float, boot: np.ndarray, stretch: float
+) -> dict[str, float]:
+    """95% interval and one-sided p-value (true mean <= 0) from stretched bootstrap means."""
+    wide = mean + (boot - mean) * stretch
+    low, high = np.percentile(wide, [2.5, 97.5], method="linear")
+    return {
+        "mean": round(mean, 6),
+        "ci_low": round(float(low), 6),
+        "ci_high": round(float(high), 6),
+        "p_value": round((1 + int(np.sum(wide <= 0.0))) / (len(wide) + 1), 6),
+    }
+
+
+def evaluate_metric(
+    trades: list[dict[str, Any]],
+    metric: str,
+    flat_fee: float | None,
+    *,
+    rho: float = 0.0,
+    n_boot: int = BOOTSTRAP_B,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    means = _title_means(trades, metric, flat_fee)
+    n = len(means)
+    cell: dict[str, Any] = {
+        "titles": n,
+        "trades": len(trades),
+        "trades_without_market": sum(1 for t in trades if t.get("market_return") is None),
+    }
+    if n == 0:
+        return {**cell, "n_eff": 0.0, "mean": None, "ci_low": None, "ci_high": None, "p_value": 1.0}
+    values = np.asarray(list(means.values()), dtype=np.float64)
+    design_effect = 1.0 + (n - 1) * max(0.0, rho)
+    rng = np.random.default_rng(seed)
+    boot = np.concatenate([  # in blocks: 10 000 x 300 indices at once are not needed
+        values[rng.integers(0, n, size=(min(1000, n_boot - done), n))].mean(axis=1)
+        for done in range(0, n_boot, 1000)
+    ])
+    return {
+        **cell,
+        "n_eff": round(n / design_effect, 6),
+        **_interval(float(values.mean()), boot, float(np.sqrt(design_effect))),
+    }
+
+
+def bootstrap_difference(
+    better: list[dict[str, Any]],
+    base: list[dict[str, Any]],
+    metric: str = "M1",
+    *,
+    rho: float = 0.0,
+    n_boot: int = BOOTSTRAP_B,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """Mean over titles of `better` minus `base`, main fee. Titles are resampled jointly for both."""
+    a, b = _title_means(better, metric, None), _title_means(base, metric, None)
+    titles = sorted(set(a) | set(b))
+    if not a or not b:
+        return {"titles": len(titles), "mean": None, "ci_low": None, "ci_high": None, "p_value": 1.0}
+    va = np.array([a.get(t, np.nan) for t in titles])
+    vb = np.array([b.get(t, np.nan) for t in titles])
+    rng = np.random.default_rng(seed)
+    boot = []
+    for _ in range(n_boot):
+        idx = rng.integers(0, len(titles), size=len(titles))
+        xa, xb = va[idx], vb[idx]
+        xa, xb = xa[~np.isnan(xa)], xb[~np.isnan(xb)]
+        if len(xa) and len(xb):
+            boot.append(xa.mean() - xb.mean())
+    stretch = float(np.sqrt(1.0 + (len(titles) - 1) * max(0.0, rho)))
+    return {
+        "titles": len(titles),
+        **_interval(float(np.nanmean(va) - np.nanmean(vb)), np.asarray(boot), stretch),
+    }
+
+
+# --- all cells together ----------------------------------------------------------------------
+
+
+def benjamini_hochberg(p_values: Sequence[float], q: float = FDR_Q) -> list[bool]:
+    """Which hypotheses are rejected while the expected share of false ones stays at most q."""
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    last = 0
+    for k, i in enumerate(order, start=1):
+        if p_values[i] <= q * k / m:
+            last = k
+    rejected = [False] * m
+    for i in order[:last]:
+        rejected[i] = True
+    return rejected
+
+
+def _cell_key(variant: str, visibility: str, fee: str, metric: str) -> str:
+    return f"{variant}|{visibility}|{fee}|{metric}"
+
+
+def _same_sign(cells: dict[str, dict[str, Any]], variant: str, metric: str) -> bool:
+    means = [cells[_cell_key(variant, v, f, metric)]["mean"] for v in VISIBILITIES for f in FEES]
+    return None not in means and (all(x > 0 for x in means) or all(x < 0 for x in means))
+
+
+def _verdict(
+    cells: dict[str, dict[str, Any]], variant: str, censored: dict[str, float], rho: float | None
+) -> dict[str, Any]:
+    m1 = cells[_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, "M1")]
+    m2 = cells[_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, "M2")]
+    why: list[str] = []
+    if rho is None:
+        why.append("rho is not given: the width of the intervals is unknown")
+    if m1["titles"] < MIN_TITLES:
+        why.append(f"titles with a market-relative result: {m1['titles']} < {MIN_TITLES}")
+    if max(censored.values()) > MAX_CENSORED_SHARE:
+        why.append(f"censored positions: {max(censored.values()):.1%} > {MAX_CENSORED_SHARE:.0%}")
+    if not why and not _same_sign(cells, variant, "M1"):
+        why.append("M1 changes its sign with the fee or the visibility rule")
+    if why:
+        return {"edge": UNKNOWN, "may_trade": NO, "why": why}
+    if m1["ci_low"] > 0 and m1["significant"]:
+        edge = YES
+    elif m1["ci_high"] < 0:
+        edge = NO
+    else:
+        return {"edge": UNKNOWN, "may_trade": NO, "why": ["the interval of M1 contains zero"]}
+    if edge == NO:
+        return {"edge": NO, "may_trade": NO, "why": ["M1 is below zero"]}
+    if m2["ci_low"] > 0 and m2["significant"] and _same_sign(cells, variant, "M2"):
+        return {"edge": YES, "may_trade": YES, "why": []}
+    return {"edge": YES, "may_trade": NO, "why": ["M2 is not reliably above zero"]}
+
+
+def _reachable(run: dict[str, Any]) -> list[dict[str, Any]]:
+    """Closed trades the live bot could have seen: among its 100 cheapest titles at the buy."""
+    rank = {b["row_id"]: b.get("scan_rank") for b in run.get("buy_trades", [])}
+    return [t for t in run["closed_trades"] if (rank.get(t.get("row_id")) or BOT_SCAN_TITLES + 1) <= BOT_SCAN_TITLES]
+
+
+def build_signal_report(
+    runs: dict[str, dict[str, dict[str, Any]]],
+    *,
+    rho: float | None,
+    n_boot: int = BOOTSTRAP_B,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """runs[variant][visibility] = result JSON of run_one.py --no-capital-limit."""
+    cells: dict[str, dict[str, Any]] = {}
+    censored: dict[str, dict[str, float]] = {}
+    reachable: dict[str, dict[str, Any]] = {}
+    boot = {"rho": rho or 0.0, "n_boot": n_boot, "seed": seed}
+    for variant, by_visibility in runs.items():
+        for visibility in VISIBILITIES:
+            run = by_visibility[visibility]
+            if run.get("no_capital_limit") is not True:
+                raise ValueError(f"{variant}/{visibility}: not a no_capital_limit run")
+            closed, open_n = run["closed_trades"], len(run["open_positions"])
+            total = len(closed) + open_n
+            censored.setdefault(variant, {})[visibility] = round(open_n / total, 6) if total else 0.0
+            for fee_name, fee in FEES.items():
+                for metric in METRICS:
+                    cells[_cell_key(variant, visibility, fee_name, metric)] = evaluate_metric(
+                        closed, metric, fee, **boot
+                    )
+        main_run = by_visibility[MAIN_VISIBILITY]
+        reachable[variant] = {m: evaluate_metric(_reachable(main_run), m, None, **boot) for m in METRICS}
+    keys = sorted(cells)
+    for key, rejected in zip(keys, benjamini_hochberg([cells[k]["p_value"] for k in keys]), strict=True):
+        cells[key]["significant"] = rejected
+    names = list(runs)
+    return {
+        "cells": cells,
+        "censored_share": censored,
+        "verdicts": {v: _verdict(cells, v, censored[v], rho) for v in names},
+        "difference_M1": {
+            f"{v} - {names[0]}": bootstrap_difference(
+                runs[v][MAIN_VISIBILITY]["closed_trades"],
+                runs[names[0]][MAIN_VISIBILITY]["closed_trades"],
+                **boot,
+            )
+            for v in names[1:]
+        },
+        "reachable_by_the_bot_descriptive": reachable,
+        "parameters": {
+            "rho": rho, "n_boot": n_boot, "seed": seed, "fdr_q": FDR_Q, "min_titles": MIN_TITLES,
+            "min_market_titles": MIN_MARKET_TITLES, "max_censored_share": MAX_CENSORED_SHARE,
+        },
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="M1 and M2 of the signal test from run_one.py results")
+    parser.add_argument("--run", action="append", required=True, metavar="VARIANT:VISIBILITY=RUN.json",
+                        help="e.g. A:end=a_end.json; each variant needs both 'end' and 'start'. The first is the base")
+    parser.add_argument("--rho", type=float, default=None, help="from price_dispersion.py; without it: no verdict")
+    parser.add_argument("--output-json", type=Path, required=True)
+    args = parser.parse_args(argv)
+    runs: dict[str, dict[str, dict[str, Any]]] = {}
+    for item in args.run:
+        name, _, path = item.partition("=")
+        variant, _, visibility = name.rpartition(":")
+        if not variant or visibility not in VISIBILITIES or not path:
+            parser.error(f"bad --run {item!r}")
+        runs.setdefault(variant, {})[visibility] = json.loads(Path(path).read_text(encoding="utf-8"))
+    for variant, by_visibility in runs.items():
+        if set(by_visibility) != set(VISIBILITIES):
+            parser.error(f"variant {variant!r} needs both visibilities {VISIBILITIES}")
+    report = build_signal_report(runs, rho=args.rho)
+    with open(args.output_json, "x", encoding="utf-8") as f:
+        f.write(json.dumps(report, sort_keys=True, indent=2))
+    print(json.dumps(report["verdicts"], sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

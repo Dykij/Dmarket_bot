@@ -254,6 +254,10 @@ def run_isolated(
             result = asyncio.run(run_backtest(timeline, bt_cfg, sleep_tracker=sleep_tracker))
         finally:
             sleep_tracker.uninstall()
+        if no_capital_limit:
+            from backtest.signal_metrics import attach_market_returns
+
+            attach_market_returns(result["closed_trades"], timeline)
         result.update(sleep_tracker.summary())
 
         # Re-verify after run_backtest (in case lazy imports touched vault/dotenv)
