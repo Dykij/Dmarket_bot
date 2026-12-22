@@ -22,6 +22,7 @@ fallback gateway support (trading.dmarket.com) to avoid global 429.
 
 from __future__ import annotations
 
+import math
 import asyncio
 import logging
 import random
@@ -282,11 +283,15 @@ def should_trip(status: int) -> bool:
 # =====================================================================
 
 def parse_retry_after(header_value: str) -> float | None:
-    """Parse Retry-After header (seconds or HTTP-date)."""
+    """Parse Retry-After header (seconds; HTTP-date is not parsed and gives None).
+
+    "inf" or "nan" give None: an infinite value would block every request for good.
+    """
     try:
-        return float(header_value)
+        value = float(header_value)
     except (ValueError, TypeError):
         return None
+    return value if math.isfinite(value) else None
 
 
 def extract_backoff_from_headers(headers: dict) -> tuple:
