@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — DRY_RUN: simulated trades move the cash of the cycle (dry-cash)
+- **Before:** in DRY_RUN the balance is the real one and never moves, but open items were added to it: a simulated $4 buy raised the equity from 43 to 47 and its profitable sale dropped it back to 43. The drop read as an 8.5% drawdown and the 5% soft halt blocked every later buy; the peak is saved, so a restart did not help.
+- **After:** `CycleOrchestrator._cycle_balance` adds the simulated buys and sales to the real balance (`get_simulated_cash_delta`), so the equity changes only by the realized profit. PROD and the backtest (its client moves its own cash) are unchanged; limits and thresholds are unchanged.
+- **How:** `src/core/target_sniping/cycle_orchestrator.py`, `src/db/price_history/inventory.py`, `src/api/dmarket_api_client/account.py`; +5 tests (`tests/core/test_dry_run_cash.py`).
+- **Why:** a DRY_RUN test would stop buying after its first simulated sale. Open items of old DRY runs in `virtual_inventory` now take simulated cash: check the table before a new run.
+- **Verification:** reproduced on the old code (43 → 47 → 43, `Soft-halt active (drawdown 8.5%)`), the tests pass on the new one. Not checked: a live DRY_RUN.
+
 ### 2026-12-19 — Collector records sales and fees; maker-scheme backtest; README matches the code (collector-13) (`ac2c0cf9`, `e579b3ab`, `3c490f9c`)
 - **Before:** collector 1.3 stored only order-book snapshots, so neither the fills nor the fee of a past day could be replayed; the scheme "buy with a target, sell from the showcase" had no backtest; README promised a 1-3 day hold, a 5% fee and a win rate above 55%.
 - **After:** every collector run also writes `sales_<TAG>.csv` (last 24 h of `last-sales`) and `fees_<TAG>.json` in a background task that cannot disturb the snapshots; `backtest/maker_scheme.py` fills orders from real trades, careful and optimistic; README describes the real fee, lock and stop-loss rules and the test results. Trading thresholds and formulas are unchanged.

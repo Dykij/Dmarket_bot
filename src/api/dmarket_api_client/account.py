@@ -63,6 +63,10 @@ class _AccountMixin:
     _cached_balance_ts: float = 0.0
     _BALANCE_CACHE_TTL: float = 300.0  # 5 minutes
 
+    # get_real_balance() asks DMarket even in DRY_RUN, so simulated buys and sales do not move it.
+    # CycleOrchestrator._cycle_balance adds them; the backtest client moves its own cash.
+    BALANCE_IGNORES_SIMULATED_TRADES: bool = True
+
     async def get_real_balance(self) -> float:
         """Fetches the current USD & DMC balance. Supports Real Balance in Dry Run.
 

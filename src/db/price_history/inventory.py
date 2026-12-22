@@ -123,6 +123,20 @@ class _InventoryMixin:
         }
 
     @with_db_lock
+    def get_simulated_cash_delta(self) -> float:
+        """How far the simulated trades moved the cash: paid for open items, received for sold ones.
+
+        The same rows as get_total_equity, so cash + open items = start balance + realized profit.
+        """
+        row = self.state_conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN status = 'sold' "
+            "THEN COALESCE(sell_price, 0) - COALESCE(fee_paid, 0) ELSE 0 END - buy_price), 0) AS delta "
+            "FROM virtual_inventory "
+            "WHERE status NOT IN ('phantom', 'failed', 'pending') AND COALESCE(rollback_refund, 0) = 0"
+        ).fetchone()
+        return float(row["delta"])
+
+    @with_db_lock
     def get_frozen_funds(self) -> float:
         """Total sell_price of sold items whose funds are still held (Trade Protection)."""
         now = clock.now_ts()

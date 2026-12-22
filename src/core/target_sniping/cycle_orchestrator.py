@@ -65,6 +65,18 @@ class CycleOrchestrator:
         age_sec = now - created
         return age_sec <= max_age_sec
 
+    async def _cycle_balance(self) -> float:
+        """Cash of the account; in DRY_RUN the simulated buys and sales are added to it.
+
+        The real balance does not move in DRY_RUN: every simulated buy raised the equity by its
+        price and every simulated sale dropped it by the same amount, and that drop looked like a
+        drawdown (43 -> 47 -> 43 = 8.5% >= soft halt 5%) and blocked all buys for good.
+        """
+        balance = float(await self.client.get_real_balance())
+        if Config.DRY_RUN and getattr(type(self.client), "BALANCE_IGNORES_SIMULATED_TRADES", False):
+            balance = max(0.0, balance + await price_db.run_in_thread(price_db.get_simulated_cash_delta))
+        return balance
+
     async def _stage_prepare(self, ctx: CycleContext) -> CycleContext:
         """Stage 1: Prepare cycle — counters, balance."""
         from src.utils.health_server import health_state
@@ -82,7 +94,7 @@ class CycleOrchestrator:
         if self.deep_scan_counter % 20 == 0:
             await self._sync_inventory_statuses(ctx.game_id)
 
-        ctx.current_balance = await self.client.get_real_balance()
+        ctx.current_balance = await CycleOrchestrator._cycle_balance(self)
         ctx.balance_before = ctx.current_balance
         ctx.effective_balance = max(0.0, ctx.current_balance - Config.BALANCE_RESERVE_USD)
         # Total equity for pre-trade drawdown checks: full cash (reserve included) +
@@ -394,7 +406,7 @@ class CycleOrchestrator:
 
         logger.info(f"[EXECUTE] {len(ctx.instant_buys)} candidates to buy")
         # v15.2: Re-check balance before execution batch
-        ctx.balance_during = await self.client.get_real_balance()
+        ctx.balance_during = await CycleOrchestrator._cycle_balance(self)
         effective_now = max(0.0, ctx.balance_during - Config.BALANCE_RESERVE_USD)
 
         try:
@@ -428,7 +440,7 @@ class CycleOrchestrator:
 
         # v15.2: Balance check AFTER sells
         try:
-            ctx.balance_after = await self.client.get_real_balance()
+            ctx.balance_after = await CycleOrchestrator._cycle_balance(self)
             ctx.total_earned = max(0.0, ctx.balance_after - ctx.balance_before + ctx.total_spent)
 
             if ctx.total_spent > 0 or ctx.total_earned > 0:
