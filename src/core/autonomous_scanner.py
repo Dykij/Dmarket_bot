@@ -181,6 +181,10 @@ async def run_autonomous_scanner() -> None:
             # the inner loop's own try/except. Anything that bubbles
             # up to here is treated by the classifier.
             await bot.start()
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                # start() swallows the cancellation; without this a new loop would begin
+                raise asyncio.CancelledError
             successful_cycles += 1
             consecutive_transient = 0
             retry_delay = base_retry

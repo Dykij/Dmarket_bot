@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — `python -m src` stops on Ctrl+C and SIGTERM (graceful-stop)
+- **Before:** both signals were only written to the log. The handler asked for `asyncio.current_task()`, which is None while the loop sleeps, so nothing was cancelled; `SnipingLoop.start()` also swallows a cancellation, and the scanner then began a new loop. The bot had to be killed, and `bot.lock` was already deleted, so a second bot could start next to it.
+- **After:** the signal cancels the main task, the background tasks and the client are closed, the process ends with code 0, and `bot.lock` is deleted last. A repeated signal does not interrupt the shutdown.
+- **How:** `__main__._stop_on_signals` (`loop.add_signal_handler`), a check after `bot.start()` in `autonomous_scanner.py`. `test_main_stop_signals.py` runs the real `main()` in a process and fails on the old code.
+- **Not done:** a stop does not wait for the end of the cycle. In live mode a buy request interrupted on the way would have an unknown outcome, as with `/stop_bot`.
+
 ### 2026-12-22 — aiogram 3.29.0 → 3.29.1 (aiogram-3291)
 - **Before:** `requirements.txt` pinned 3.29.0, which its authors withdrew from PyPI ("Severe slowdown on parsing nested RichBlock entities").
 - **After:** 3.29.1, the next release; `requirements.in` excludes 3.29.0. `backtest/requirements-bt.lock` has the same version (`test_bt_lock.py` compares them). No other package changes.

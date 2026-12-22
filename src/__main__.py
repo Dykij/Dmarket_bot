@@ -1,8 +1,10 @@
 """Entry point for the DMarket bot application."""
 
 import asyncio
+import contextlib
 import logging
 import os
+import signal
 import sys
 
 # v15.5: uvloop — 2-4x faster event loop (Linux/macOS)
@@ -117,6 +119,30 @@ async def _run_trading_loop() -> None:
         raise
 
 
+def _stop_on_signals() -> None:
+    """SIGINT and SIGTERM cancel the running task: its ``finally`` blocks stop the bot.
+
+    ``loop.add_signal_handler`` wakes the loop. The old ``signal.signal`` handler asked for
+    ``asyncio.current_task()``, which is None while the loop sleeps, so nothing was cancelled.
+    """
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    assert task is not None  # called from run_bot
+
+    def stop(name: str) -> None:
+        global _shutdown_requested
+        if _shutdown_requested:  # a second cancel would interrupt the shutdown itself
+            logger.info("Received %s, already stopping...", name)
+            return
+        logger.info("Received %s, shutting down gracefully...", name)
+        _shutdown_requested = True
+        task.cancel()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):  # Windows: Ctrl+C raises KeyboardInterrupt
+            loop.add_signal_handler(sig, stop, sig.name)
+
+
 async def run_bot() -> None:
     """Runs the bot in a safe infinite loop (NO recursion).
 
@@ -124,6 +150,8 @@ async def run_bot() -> None:
     on SIGTERM to avoid 'Task was destroyed but it is pending!' errors.
     """
     from src.config import Config
+
+    _stop_on_signals()
 
     retry_delay = 5
     max_retry_delay = 300  # Cap backoff at 5 minutes
@@ -201,6 +229,8 @@ async def run_bot() -> None:
             try:
                 logger.info("Starting DMarket trading bot...")
                 await _run_trading_loop()
+                if _shutdown_requested:
+                    continue  # the check at the top of the loop ends it
                 # If bot_main returns normally (shouldn't happen), restart
                 logger.warning(
                     "Bot main loop exited unexpectedly. Restarting in %ss...",
@@ -242,6 +272,8 @@ async def run_bot() -> None:
         if health_runner is not None:
             await stop_health_server(health_runner)
         await _cfg_watcher.stop()
+        from src.telegram.notifier import notifier
+        await notifier.close()
         _shadow.stop()
 
 
@@ -249,7 +281,6 @@ def main() -> None:
     """Main entry point with lock file protection."""
     import atexit
     import hashlib
-    import signal
     import time
     lock_file = PROJECT_ROOT / "bot.lock"
     our_pid = os.getpid()
@@ -315,29 +346,11 @@ def main() -> None:
 
         atexit.register(_cleanup)
 
-        # Signal handlers for graceful shutdown
-        # v15.6: Cancel the current task to trigger graceful shutdown
-        def _signal_handler(signum, _frame):  # noqa: ARG001
-            global _shutdown_requested
-            logger.info("Received signal %s, shutting down gracefully...", signum)
-            _shutdown_requested = True
-            _cleanup()
-            # Cancel the current task to break out of the event loop
-            try:
-                current = asyncio.current_task()
-                if current and not current.done():
-                    current.cancel()
-            except RuntimeError:
-                # No event loop running
-                pass
-
-        signal.signal(signal.SIGTERM, _signal_handler)
-        signal.signal(signal.SIGINT, _signal_handler)
-
-        # Start the bot (infinite restart loop, not recursion)
+        # Start the bot (infinite restart loop, not recursion). It stops on SIGINT and SIGTERM
+        # (_stop_on_signals); the lock file goes only after that, in the finally below.
         asyncio.run(run_bot())
 
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         logger.info("Bot stopped by user.")
     except Exception as e:
         logger.exception("Critical startup error: %s", e)
