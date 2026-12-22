@@ -22,9 +22,6 @@ layers:
   telegram:
     modules:
       - src.telegram.*
-  strategies:
-    modules:
-      - src.strategies.*
 
 # Forbidden imports (which layers cannot import from which)
 # Note: Some exceptions are documented for legitimate architectural patterns
@@ -40,8 +37,6 @@ forbid:
   #   to: risk  # Exception: logging_setup.py needs SecurityAuditor for audit filter
   # - from: utils
   #   to: telegram  # Exception: health_server.py needs notifier for circuit breaker status
-  - from: utils
-    to: strategies
 
   # DB should not import from most layers
   - from: db
@@ -52,8 +47,6 @@ forbid:
     to: risk
   - from: db
     to: telegram
-  - from: db
-    to: strategies
 
 # Exclude patterns (files/dirs to ignore)
 exclude:

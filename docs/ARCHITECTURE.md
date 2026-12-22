@@ -126,7 +126,6 @@ src/
 │   │   ├── sticker_cache.py       # Two-tier sticker evaluation
 │   │   ├── underpriced.py         # DMarket underpriced detection
 │   │   └── scheduler.py           # Cycle scheduling + error recovery
-│   ├── application.py             # Application facade
 │   ├── autonomous_scanner.py      # Main bot runner with retry/backoff
 │   ├── daily_briefing.py          # Daily P&L + risk report
 │   ├── event_shield.py            # Event-driven trading shield
@@ -150,12 +149,8 @@ src/
 │   ├── seasonal.py                # Seasonal timing multipliers
 │   └── orderbook.py               # Orderbook gap analysis
 │
-├── analytics/                     # Price analytics, backtester, knowledge base
-│   ├── price_analytics/           # Indicators, trends, liquidity
-│   ├── backtester/                # Walk-forward engine, strategies, metrics
-│   ├── historical_data/           # PricePoint/PriceHistory models (backtester input)
+├── analytics/                     # Self-reflection, filler demand, sticker value
 │   ├── filler_tracker.py          # Trade-up filler demand
-│   ├── rare_valuation.py          # Rare skin valuation
 │   ├── stickers_evaluator.py      # Sticker combo premium
 │   └── self_reflection.py         # Adaptive parameter tuning
 │
@@ -170,7 +165,6 @@ src/
 │   │   ├── rate_limiter.py        # EndpointRateLimiter
 │   │   ├── backoff.py             # Circuit breaker
 │   │   └── exceptions.py          # API exceptions
-│   ├── candle_builder.py          # OHLCV candle construction
 │   └── dmarket_parser.py          # Response parsing (Python)
 │
 ├── risk/                          # Risk management
@@ -196,17 +190,10 @@ src/
 │   │   └── pump_blacklist.py      # Pump blacklist
 │   └── profit_tracker.py          # Trading DB (trades + daily P&L)
 │
-├── strategies/                    # Trading strategies
-│   ├── base.py                    # BaseStrategy abstract class
-│   └── market_maker.py            # Market making
-│
 ├── telegram/                      # Telegram bot interface
 │   ├── notifier.py                # Async notification sender
 │   └── control_bot/               # Full Telegram bot (15 files)
 │
-├── models/                        # Data models (msgspec + dataclasses)
-├── types/                         # Protocol types for mixin composition
-├── monitoring/                    # Prometheus metrics
 ├── utils/                         # Vault, health server, charts, etc.
 ├── reflexion/                     # State/Snapshot with rollback
 ├── sandbox/                       # Bash sandbox

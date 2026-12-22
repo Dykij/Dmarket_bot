@@ -8,9 +8,8 @@ FILES = [
     "src/core/target_sniping/scheduler.py",
     "src/core/autonomous_scanner.py",
     "src/risk/error_reporter.py",
-    "src/analysis/backtest/obi_regression.py",
 ]
-MARKERS = ("WATCHDOG_", "def load_decision_logs")
+MARKERS = ("WATCHDOG_",)
 
 
 @pytest.mark.parametrize("rel", FILES)

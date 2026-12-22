@@ -107,7 +107,6 @@ _EXTRA_CONFIG_MODULES: tuple[str, ...] = (
     "src.core.target_sniping.core",
     "src.core.target_sniping.demand_strategy",
     "src.core.target_sniping.resale_pricing",
-    "src.strategies.base",
 )
 
 

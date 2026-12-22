@@ -1,72 +1,55 @@
 # MODULE_MANIFEST.yaml — DMarket Bot module registry
-# Auto-generated 2026-08-03. Update when adding/removing modules.
-# Criteria:
-#   active: Imported from trading path (SnipingLoop -> execution -> filter)
-#   research: Experimental infrastructure, not in production
-#   archived: Former code, preserved for history
+# Rebuilt 2026-12-22 from the import graph. Update when adding/removing modules.
+# Package __init__.py files are not listed.
 
 active:
   - src/__main__.py
   - src/analysis/algo_pack/bayesian_stats.py
   - src/analysis/algo_pack/ewma.py
+  - src/analysis/algo_pack/hawkes.py
+  - src/analysis/algo_pack/hmm_regime.py
   - src/analysis/algo_pack/regime_detector.py
   - src/analysis/algo_pack/trend_strength.py
-  - src/analysis/backtest/obi_regression.py
   - src/analysis/microstructure/obi.py
   - src/analysis/microstructure/signals.py
   - src/analysis/microstructure/volatility.py
   - src/analysis/microstructure/volume.py
   - src/analysis/orderbook.py
   - src/analysis/seasonal.py
-  - src/analytics/backtester/engine.py
-  - src/analytics/backtester/metrics.py
-  - src/analytics/backtester/models.py
-  - src/analytics/backtester/strategies.py
-  - src/analytics/backtester/walk_forward.py
   - src/analytics/filler_tracker.py
-  - src/analytics/historical_data/models.py
-  - src/analytics/price_analytics/core.py
-  - src/analytics/price_analytics/enums.py
-  - src/analytics/price_analytics/indicators.py
-  - src/analytics/price_analytics/liquidity.py
-  - src/analytics/price_analytics/models.py
-  - src/analytics/price_analytics/trends.py
   - src/analytics/self_reflection.py
   - src/analytics/stickers_evaluator.py
-  - src/api/candle_builder.py
   - src/api/dmarket_api_client/account.py
   - src/api/dmarket_api_client/backoff.py
   - src/api/dmarket_api_client/core.py
   - src/api/dmarket_api_client/exceptions.py
   - src/api/dmarket_api_client/fees.py
+  - src/api/dmarket_api_client/json_codec.py
   - src/api/dmarket_api_client/market.py
   - src/api/dmarket_api_client/offers.py
   - src/api/dmarket_api_client/rate_limiter.py
+  - src/api/dmarket_api_client/response_handler.py
+  - src/api/dmarket_api_client/retry_policy.py
   - src/api/dmarket_api_client/targets.py
   - src/api/dmarket_parser.py
-  - src/api/exceptions.py
-  - src/api/health.py
   - src/config.py
-  - src/core/app_initialization.py
-  - src/core/app_lifecycle.py
-  - src/core/app_notifications.py
-  - src/core/app_recovery.py
-  - src/core/app_signals.py
-  - src/core/application.py
   - src/core/autonomous_scanner.py
-  - src/core/config_manager.py
+  - src/core/cash.py
   - src/core/daily_briefing.py
-  - src/core/event_detection.py
   - src/core/event_shield.py
   - src/core/live_shadow.py
   - src/core/resale_pipeline.py
   - src/core/sandbox_scenarios.py
   - src/core/shadow_engine.py
-  - src/core/supply_tracking.py
+  - src/core/shadow_stress.py
+  - src/core/target_sniping/buy_decision.py
   - src/core/target_sniping/core.py
+  - src/core/target_sniping/cycle_context.py
   - src/core/target_sniping/cycle_orchestrator.py
   - src/core/target_sniping/demand_strategy.py
   - src/core/target_sniping/execution.py
+  - src/core/target_sniping/execution_prepare.py
+  - src/core/target_sniping/execution_response.py
   - src/core/target_sniping/filter.py
   - src/core/target_sniping/inventory.py
   - src/core/target_sniping/item_utils.py
@@ -77,7 +60,9 @@ active:
   - src/core/target_sniping/resale.py
   - src/core/target_sniping/resale_constants.py
   - src/core/target_sniping/resale_dry.py
+  - src/core/target_sniping/resale_pricing.py
   - src/core/target_sniping/resale_prod.py
+  - src/core/target_sniping/resale_results.py
   - src/core/target_sniping/sandbox.py
   - src/core/target_sniping/scanner.py
   - src/core/target_sniping/scheduler.py
@@ -85,6 +70,9 @@ active:
   - src/core/target_sniping/telemetry.py
   - src/core/target_sniping/underpriced.py
   - src/core/target_sniping/validations.py
+  - src/core/target_sniping/value_layers.py
+  - src/db/backup.py
+  - src/db/db_lock.py
   - src/db/db_retry.py
   - src/db/price_history/analytics_logs.py
   - src/db/price_history/asset_status.py
@@ -93,95 +81,84 @@ active:
   - src/db/price_history/inventory.py
   - src/db/price_history/low_fee.py
   - src/db/price_history/pump_blacklist.py
+  - src/db/price_history/schema.py
   - src/db/price_history/state.py
   - src/db/price_history/targets.py
   - src/db/profit_tracker.py
+  - src/db/sqlite_helpers.py
   - src/inventory_manager.py
-  - src/models/knowledge.py
-  - src/models/market.py
-  - src/models/target.py
-  - src/models/user.py
-  - src/monitoring/prometheus_metrics.py
   - src/risk/dynamic_manager.py
   - src/risk/error_reporter.py
   - src/risk/fatal_errors.py
-  - src/risk/incident_manager.py
   - src/risk/liquidity_manager.py
   - src/risk/price_validator.py
   - src/risk/pump_detector.py
   - src/risk/risk_manager.py
+  - src/risk/risk_state_store.py
   - src/risk/security_auditor.py
-  - src/strategies/base.py
-  - src/strategies/cross_market.py
-  - src/strategies/market_maker.py
   - src/telegram/control_bot/__main__.py
   - src/telegram/control_bot/bot.py
   - src/telegram/control_bot/callback_data.py
   - src/telegram/control_bot/callbacks.py
   - src/telegram/control_bot/commands/control.py
   - src/telegram/control_bot/commands/lifecycle.py
+  - src/telegram/control_bot/commands/panic_offers.py
+  - src/telegram/control_bot/commands/sell_item.py
   - src/telegram/control_bot/commands/test.py
   - src/telegram/control_bot/commands/utils.py
   - src/telegram/control_bot/commands/views.py
-  - src/telegram/control_bot/error_handling.py
   - src/telegram/control_bot/filters.py
   - src/telegram/control_bot/formatters.py
   - src/telegram/control_bot/keyboards.py
   - src/telegram/control_bot/lifecycle.py
   - src/telegram/control_bot/resilience.py
-  - src/telegram/control_bot/settings_fsm.py
   - src/telegram/control_bot/state.py
   - src/telegram/notifier.py
   - src/telegram_reporter.py
-  - src/types/protocols.py
   - src/utils/charts.py
+  - src/utils/clock.py
   - src/utils/clock_sync.py
   - src/utils/config_watcher.py
-  - src/utils/database.py
+  - src/utils/data_dir.py
   - src/utils/decimal_helpers.py
-  - backtest/decision_log_buffer.py
   - src/utils/exceptions.py
+  - src/utils/fee_schedule.py
+  - src/utils/fee_utils.py
   - src/utils/health_server.py
   - src/utils/logging_setup.py
-  - backtest/hmm_native.py
-  - src/utils/query_profiler.py
+  - src/utils/telegram_html.py
+  - src/utils/units.py
   - src/utils/vault.py
   - src/utils/vault_client.py
 
 research:
-  - backtest/__init__.py
   - backtest/bench.py
   - backtest/collected_data.py
+  - backtest/decision_log_buffer.py
   - backtest/engine.py
   - backtest/fake_client.py
   - backtest/history_index.py
+  - backtest/hmm_native.py
   - backtest/maker_run.py
+  - backtest/maker_scheme.py
+  - backtest/matrix_config.py
+  - backtest/matrix_gates.py
+  - backtest/matrix_report.py
   - backtest/metrics.py
   - backtest/price_dispersion.py
+  - backtest/reason_summary.py
   - backtest/run_matrix.py
   - backtest/run_one.py
   - backtest/signal_metrics.py
+  - backtest/sleep_tracker.py
   - backtest/snapshots.py
+  - backtest/stub_notifier.py
   - backtest/synth_repo.py
-  - src/analysis/algo_pack/hawkes.py
-  - src/analysis/algo_pack/hmm_regime.py
-  - src/analysis/algo_pack/info_theory.py
-  - src/analysis/algo_pack/sell_optimizer.py
-  - src/analysis/algo_pack/sliding_window.py
-  - src/analysis/algo_pack/thompson_sampling.py
-  - research/cot_audit/core.py
-  - research/cot_audit/test_core.py
-  - research/cot_audit/test_performance.py
-  - research/reflexion/core.py
-  - research/reflexion/test_core.py
-  - research/sandbox/core.py
-  - research/sandbox/test_core.py
-  - research/workflow/chains.py
-  - research/workflow/test_chains.py
+  - src/collector/obi_collector.py
 
 archived: []
 
 criteria:
-  active: "Imported from trading path (SnipingLoop -> execution -> filter -> cycle_orchestrator)"
-  research: "Experimental infrastructure, not in production trading path"
+  active: "Reachable by imports from python -m src or python -m src.telegram.control_bot"
+  research: "Run by hand or in GitHub Actions: the backtest and the data collector"
   archived: "Former code, preserved for history. No active imports."

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Unused modules removed (dead-modules)
+- **Before:** 39 files (4591 lines) that the bot never used: 24 could not be reached from `python -m src` or `python -m src.telegram.control_bot`, 15 were imported by package `__init__` files or by an uncalled method, but never called.
+- **After:** removed, no replacement: `src/analytics/{price_analytics,backtester,historical_data}/`, `src/analysis/backtest/`, `src/models/`, `src/monitoring/`, `src/strategies/`, `src/api/{candle_builder,exceptions,health}.py`, `src/risk/incident_manager.py`, `src/utils/{database,query_profiler}.py`, `src/telegram/control_bot/error_handling.py`, `src/core/{application,app_initialization,app_lifecycle,app_notifications,app_recovery,app_signals}.py`, and `ResalePipeline._get_turnover_penalty`. The backtester in use is `backtest/`.
+- **How:** Bogdan approved the list on 2026-12-22. Eight test files that tested only these modules are removed, single tests in five other files too. `docs/MODULE_MANIFEST.yaml` is rebuilt from the import graph (20 of its entries named files that did not exist). Trading rules and thresholds do not change.
+
 ### 2026-12-22 — Telegram: charts and database reads do not hold up the trading cycle (telegram-offloop)
 - **Before:** `/chart` and `/pnl` loaded matplotlib and drew on the event loop of the trading cycle; `/inventory`, `/profits`, `/portfolio`, `/daily`, `/prices` and their buttons read the database there. The cycle stood still meanwhile.
 - **After:** both run in threads, two charts one after the other. The answers are the same.

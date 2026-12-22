@@ -331,19 +331,5 @@ class ResalePipeline:
             ],
         }
 
-    # =================================================================
-    # 5. TURNOVER
-    # =================================================================
-
-    _turnover_mm: Any = None
-
-    def _get_turnover_penalty(self) -> float:
-        """Calculate turnover penalty from today's trade count."""
-        if self._turnover_mm is None:
-            from src.strategies.market_maker import MarketMaker
-
-            self._turnover_mm = MarketMaker()
-        return self._turnover_mm.calculate_turnover_penalty()
-
     async def close(self):
         pass  # Oracle removed — no resources to close

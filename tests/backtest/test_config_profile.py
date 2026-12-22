@@ -30,7 +30,6 @@ EXTRA_MODULES = (
     "src.core.target_sniping.core",
     "src.core.target_sniping.demand_strategy",
     "src.core.target_sniping.resale_pricing",
-    "src.strategies.base",
 )
 
 
@@ -109,7 +108,7 @@ def test_overrides_reach_all_config_modules_and_restore(monkeypatch: pytest.Monk
     from backtest import engine
 
     mods = [importlib.import_module(name) for name in EXTRA_MODULES]
-    for mod in (mods[1], mods[3]):
+    for mod in (mods[1], mods[2]):
         monkeypatch.setattr(mod, "Config", mod.Config.model_copy())
 
     targets = engine._config_targets()

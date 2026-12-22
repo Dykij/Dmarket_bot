@@ -19,7 +19,6 @@ import pytest
 
 from src.core import daily_briefing
 from src.risk.error_reporter import ErrorReporter
-from src.risk.incident_manager import IncidentManager
 from src.risk.pump_detector import PumpDetector
 from src.telegram_reporter import TelegramReporter
 from src.utils.telegram_html import clip_html, html_to_plain
@@ -98,14 +97,6 @@ async def test_pump_alerts_escape_the_title() -> None:
     await asyncio.sleep(0)
     notifier.custom.assert_called_once()
     assert_valid(notifier.custom.call_args.kwargs["text"])
-
-
-async def test_incident_alert_is_sent() -> None:
-    notifier = MagicMock(error=AsyncMock())
-    manager = IncidentManager(notifier=notifier)
-    manager._send_alert(SimpleNamespace(incident_type="api", severity="high", title="API down", description="5 errors"))
-    await asyncio.sleep(0)
-    assert "API down" in notifier.error.call_args.args[0]
 
 
 async def test_briefing_escapes_risk_events(monkeypatch) -> None:

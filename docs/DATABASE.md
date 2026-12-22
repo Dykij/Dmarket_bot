@@ -48,4 +48,3 @@
 
 - `cleanup_old_trades` (90 дней) и `cleanup_old_prices` (30 дней) удаляют старые строки каждые 8 часов. Это существующая политика хранения, она не менялась; решение по старым строкам Богдана.
 - Соединения `ShadowEngine` и `ProfitTrackerDB` не проходят через `_db_lock` `PriceHistoryDB`; `ProfitTrackerDB` защищён своим замком.
-- `src/api/health.py: DatabaseHealthCheck` по умолчанию открывает `bot.db` в текущей папке; в рантайме не используется.

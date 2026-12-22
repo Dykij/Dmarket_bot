@@ -203,17 +203,3 @@ class TestGetInventoryStatus:
             result = await pipeline.get_inventory_status()
         assert result["real"]["inventory"] == 0
         assert result["real"]["active_offers"] == 0
-
-
-class TestTurnoverPenalty:
-
-    def test_lazy_init_market_maker(self):
-        pipeline, _ = _make_pipeline()
-        assert pipeline._turnover_mm is None
-        with patch("src.strategies.market_maker.MarketMaker") as mock_mm:
-            mock_mm.return_value = MagicMock(calculate_turnover_penalty=MagicMock(return_value=0.02))
-            result = pipeline._get_turnover_penalty()
-        assert result == 0.02
-        assert pipeline._turnover_mm is not None
-
-

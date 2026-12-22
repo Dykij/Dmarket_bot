@@ -98,18 +98,6 @@ class TestErrorReporter:
 # ═══════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════
-# Incident Manager Tests
-# ═══════════════════════════════════════════════════════════════════
-
-class TestIncidentManager:
-    """Tests for incident_manager.py."""
-
-    def test_module_importable(self):
-        from src.risk import incident_manager
-        assert incident_manager is not None
-
-
-# ═══════════════════════════════════════════════════════════════════
 # Hawkes Process Tests (Direct)
 # ═══════════════════════════════════════════════════════════════════
 

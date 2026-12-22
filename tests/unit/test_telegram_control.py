@@ -141,11 +141,6 @@ class TestResilience:
         from src.telegram.control_bot import resilience
         assert resilience is not None
 
-    def test_error_handling_module_importable(self):
-        """Test error_handling module is importable."""
-        from src.telegram.control_bot import error_handling
-        assert error_handling is not None
-
 
 # ═══════════════════════════════════════════════════════════════════
 # Sell Risk Gate Tests (P1 fix)
