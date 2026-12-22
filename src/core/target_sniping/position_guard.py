@@ -18,6 +18,7 @@ import asyncio
 import logging
 import math
 import os  # noqa: F401
+from collections.abc import Coroutine
 from typing import Any
 
 import src.db.price_history as _price_history_mod
@@ -32,6 +33,7 @@ from src.utils.fee_utils import get_total_fee_rate
 logger = logging.getLogger("PositionGuard")
 _DEFAULT_PRICE_DB = price_db
 _DEFAULT_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+_CLOCK_SKEW_SECONDS = 3600  # a buy time this far ahead is a clock difference, not a broken record
 
 
 def _get_price_db() -> Any:
@@ -123,6 +125,8 @@ class _PositionGuardMixin:
                 continue
 
             acquired = float(it["acquired_at"] or 0)
+            if acquired <= 0 or acquired > now + _CLOCK_SKEW_SECONDS:
+                self._warn_wrong_buy_time(it)
             age_hours = (now - acquired) / 3600.0 if acquired > 0 else 0
             if age_hours < STOP_LOSS_MIN_AGE_HOURS:
                 continue
@@ -187,6 +191,22 @@ class _PositionGuardMixin:
 
         return await self._execute_liquidation(items_to_liquidate, game_id, "STOP-LOSS")
 
+    def _warn_wrong_buy_time(self, item: dict[str, Any]) -> None:
+        """Tell the owner, once per item and run, that the stop-loss cannot watch this item.
+
+        The item is not sold: a broken record must not cause a sale at a loss.
+        """
+        warned: set[int] = getattr(self, "_wrong_buy_time_warned", set())
+        if int(item["id"]) in warned:
+            return
+        self._wrong_buy_time_warned = warned | {int(item["id"])}
+        logger.warning(f"[STOP-LOSS] {item['hash_name']}: wrong buy time {item['acquired_at']}, not watched")
+        self._keep_task(_get_notifier().custom(
+            f"Стоп-лосс не следит за предметом {item['hash_name']}: в базе неверное время покупки. "
+            "Бот его по стопу не продаст, проверьте предмет сами.",
+            severity="warning",
+        ))
+
     async def check_take_profits(self, game_id: str) -> int:
         """
         Scan all idle (unlocked) items. If current price has risen
@@ -237,7 +257,8 @@ class _PositionGuardMixin:
         Used for emergency exit or /liquidate Telegram command.
 
         Returns {"liquidated": int, "total_value": float, "errors": int,
-                 "skipped_no_price": int, "exclusive": int}
+                 "skipped_no_price": int, "exclusive": int, "unknown": list[str]}
+        "unknown" lists the items for which DMarket gave no answer: their offers may exist.
         """
         db = _get_price_db()
         all_items = await _run_db(db, liquidation_candidates)
@@ -249,6 +270,7 @@ class _PositionGuardMixin:
                 "errors": 0,
                 "skipped_no_price": 0,
                 "exclusive": 0,
+                "unknown": [],
             }
 
         unique_titles = list({it["hash_name"] for it in all_items if it.get("hash_name")})
@@ -276,6 +298,7 @@ class _PositionGuardMixin:
                 "errors": 0,
                 "skipped_no_price": skipped_no_price,
                 "exclusive": 0,
+                "unknown": [],
             }
 
         self._last_liquidated_ids: set[int] = set()
@@ -299,10 +322,13 @@ class _PositionGuardMixin:
             sold_rows = executable if count >= len(executable) else []
         total_value = sum(sell_price for _, sell_price in sold_rows)
         exclusive_count = sum(1 for row, _ in sold_rows if row.get("exclusive"))
+        unknown_ids: set[int] = getattr(self, "_last_unknown_ids", set())
+        unknown = [row["hash_name"] for row, _ in executable if int(row["id"]) in unknown_ids]
         return {
             "liquidated": count,
             "total_value": round(total_value, 2),
-            "errors": len(liquidate_list) - count,
+            "errors": len(liquidate_list) - count - len(unknown),
+            "unknown": unknown,
             "skipped_no_price": skipped_no_price,
             "exclusive": exclusive_count,
         }
@@ -363,6 +389,10 @@ class _PositionGuardMixin:
                 sell_price_usd=sell_price,
                 profit_usd=round(profit, 4),
             )
+        self._keep_task(message)
+
+    def _keep_task(self, message: Coroutine[Any, Any, Any]) -> None:
+        """Run the notification in the background and hold a reference until it ends."""
         task = asyncio.create_task(message)
         tasks_set = getattr(self, "_background_tasks", None)
         if tasks_set is None:
@@ -397,6 +427,7 @@ class _PositionGuardMixin:
         is_dry = Config.DRY_RUN
         db = _get_price_db()
         self._last_liquidated_ids = set()
+        self._last_unknown_ids: set[int] = set()  # no answer from DMarket: the offer may exist
         liquidated = 0
 
         batch: list[dict[str, Any]] = []
@@ -465,6 +496,11 @@ class _PositionGuardMixin:
                         self._last_liquidated_ids.add(int(item["id"]))
                         liquidated += 1
                         break
+            self._last_unknown_ids = {
+                int(row_id) for row_id, (item, _price, _reason) in id_to_plan.items()
+                if int(row_id) not in self._last_liquidated_ids
+                and (item.get("dm_item_id") or item.get("asset_id")) not in failed_ids
+            }
         except Exception as e:
             logger.error(f"[{tag}] Batch liquidation failed: {e}", exc_info=True)
             if not self._is_definite_rejection(e):
@@ -475,9 +511,10 @@ class _PositionGuardMixin:
                     f"[{tag}] Outcome of the batch is unknown ({type(e).__name__}); "
                     f"no individual fallback for {len(batch)} items"
                 )
+                self._last_unknown_ids = {int(row_id) for row_id in id_to_plan} - self._last_liquidated_ids
                 return liquidated
             logger.info(f"[{tag}] Falling back to individual offers for {len(batch)} items")
-            for entry in batch:
+            for row_id, entry in zip(id_to_plan, batch, strict=True):
                 try:
                     single = [{"asset_id": entry["asset_id"], "price_usd": entry["price_usd"]}]
                     res = await self.client.batch_create_offers_v2(single)
@@ -503,7 +540,11 @@ class _PositionGuardMixin:
                                 self._last_liquidated_ids.add(int(item["id"]))
                                 liquidated += 1
                                 break
+                    elif entry["asset_id"] not in failed_ids:
+                        self._last_unknown_ids.add(int(row_id))
                 except Exception as e2:
+                    if not self._is_definite_rejection(e2) and int(row_id) not in self._last_liquidated_ids:
+                        self._last_unknown_ids.add(int(row_id))
                     logger.error(f"[{tag}] Individual sell fallback failed: {e2}")
             if liquidated > 0:
                 logger.info(f"[{tag}] Fallback recovered {liquidated}/{len(batch)} items")

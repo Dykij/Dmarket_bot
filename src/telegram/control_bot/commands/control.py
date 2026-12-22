@@ -8,6 +8,7 @@ the kill-switch that cancels all DMarket offers.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from aiogram import F, Router, types
 from aiogram.filters import Command
@@ -205,6 +206,28 @@ async def cmd_liquidate(message):
     )
 
 
+def _liquidation_report(result: dict[str, Any]) -> str:
+    """What the owner sees: offers, not money received, and items whose fate is not known."""
+    unknown = result.get("unknown") or []
+    text = (
+        f"{'⚠️' if unknown else '💧'} *Ликвидация: итог*\n\n"
+        f"Выставлено или продано: {result['liquidated']}\n"
+        f"Из них exclusive: {result.get('exclusive', 0)}\n"
+        f"Сумма по ценам продажи, до комиссии: ${result['total_value']:.2f}\n"
+        f"Пропущено, нет заявок: {result.get('skipped_no_price', 0)}\n"
+        f"Не удалось: {result['errors']}"
+    )
+    if unknown:
+        names = "\n".join("  • `" + str(n).replace("`", "'") + "`" for n in unknown[:10])
+        more = f"\n  ... и ещё {len(unknown) - 10}" if len(unknown) > 10 else ""
+        text += (
+            f"\n\n*Исход неизвестен: {len(unknown)}*\n{names}{more}\n"
+            "DMarket не подтвердил эти предметы, предложения могли создаться. "
+            "Проверьте свои предложения на DMarket, прежде чем повторять."
+        )
+    return text
+
+
 @router.callback_query(ConfirmCallback.filter((F.action == "yes") & (F.context == "liquidate")))
 @safe_call
 async def cb_liquidate_confirm(callback: types.CallbackQuery):
@@ -233,14 +256,7 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery):
         await callback.message.edit_text("❌ Liquidation failed. Check logs for details.")
         return
 
-    await callback.message.edit_text(
-        f"💧 *Liquidation Complete*\n\n"
-        f"Items listed: {result['liquidated']}\n"
-        f"Exclusive sold: {result.get('exclusive', 0)}\n"
-        f"Skipped (no bid): {result.get('skipped_no_price', 0)}\n"
-        f"Total value: ${result['total_value']:.2f}\n"
-        f"Errors: {result['errors']}"
-    )
+    await callback.message.edit_text(_liquidation_report(result))
     logger.warning(f"LIQUIDATION executed by admin {callback.from_user.id}: {result}")
 
 
