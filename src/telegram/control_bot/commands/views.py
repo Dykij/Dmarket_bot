@@ -7,6 +7,8 @@ v13.2: Added portfolio, daily, analyze, prices, sell-top with logging.
 
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 import time
 
@@ -45,6 +47,7 @@ from ..resilience import (
     dmarket_client,
     fetch_balance_data,
     fetch_equity,
+    read_db,
     safe_call,
 )
 from ..state import state
@@ -85,9 +88,9 @@ async def cmd_status(message):
 @safe_call
 async def cmd_inventory(message):
     logger.info("cmd_inventory by user %s", message.from_user.id)
-    idle = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
-    selling = price_db.get_virtual_inventory(status="selling")
-    sold = price_db.get_virtual_inventory(status="sold")
+    idle = await read_db(price_db.get_virtual_inventory, status="idle", only_unlocked=False)
+    selling = await read_db(price_db.get_virtual_inventory, status="selling")
+    sold = await read_db(price_db.get_virtual_inventory, status="sold")
     await message.answer(
         format_inventory_summary(idle, selling, sold),
         reply_markup=get_inline_inventory_kb(),
@@ -100,9 +103,9 @@ async def cmd_inventory(message):
 @safe_call
 async def cmd_profits(message):
     logger.info("cmd_profits by user %s", message.from_user.id)
-    sold = price_db.get_virtual_inventory(status="sold")
-    idle = price_db.get_virtual_inventory(status="idle", only_unlocked=True)
-    selling = price_db.get_virtual_inventory(status="selling")
+    sold = await read_db(price_db.get_virtual_inventory, status="sold")
+    idle = await read_db(price_db.get_virtual_inventory, status="idle", only_unlocked=True)
+    selling = await read_db(price_db.get_virtual_inventory, status="selling")
     await message.answer(
         format_profits_summary(sold, idle, selling, detailed=True),
         reply_markup=get_inline_profits_kb(),
@@ -119,7 +122,7 @@ async def cmd_profits(message):
 async def cmd_portfolio(message):
     logger.info("cmd_portfolio by user %s", message.from_user.id)
     _, equity = await fetch_equity()
-    sold = price_db.get_virtual_inventory(status="sold")
+    sold = await read_db(price_db.get_virtual_inventory, status="sold")
     await message.answer(
         format_portfolio_summary(equity, sold),
         reply_markup=get_inline_portfolio_kb(),
@@ -130,9 +133,9 @@ async def cmd_portfolio(message):
 
 async def build_daily_text() -> str:
     """Daily briefing for /daily and btn:daily; without DMarket the equity is N/A."""
-    sold_today = price_db.get_recent_sales(time.time() - 86400)
+    sold_today = await read_db(price_db.get_recent_sales, time.time() - 86400)
     profits = [it["profit"] or 0 for it in sold_today]
-    equity = price_db.get_total_equity(0.0)
+    equity = await read_db(price_db.get_total_equity, 0.0)
     total = None
     try:
         _, equity = await fetch_equity()
@@ -210,7 +213,7 @@ async def cmd_sell_top(message):
 @safe_call
 async def cmd_prices(message):
     logger.info("cmd_prices by user %s", message.from_user.id)
-    idle = price_db.get_virtual_inventory(status="idle", only_unlocked=False)
+    idle = await read_db(price_db.get_virtual_inventory, status="idle", only_unlocked=False)
     if not idle:
         await message.answer("📊 *Inventory* — No items in inventory.")
         return
@@ -226,13 +229,27 @@ async def cmd_prices(message):
 # ============================================================
 # Charts (v14.5)
 # ============================================================
+_CHART_LOCK = asyncio.Lock()  # pyplot is not made for two threads at once
+
+
+async def _draw(name: str) -> io.BytesIO | None:
+    """Draw a chart of src.utils.charts in a thread: matplotlib is slow to load and to draw."""
+
+    def draw() -> io.BytesIO | None:
+        from src.utils import charts
+
+        return getattr(charts, name)(days=30)
+
+    async with _CHART_LOCK:
+        return await asyncio.to_thread(draw)
+
+
 @router.message(Command("chart"))
 @router.message(F.text == "📈 CHART")
 @safe_call
 async def cmd_chart(message):
     """Send equity curve chart."""
-    from src.utils.charts import generate_equity_chart
-    buf = generate_equity_chart(days=30)
+    buf = await _draw("generate_equity_chart")
     if buf is None:
         await message.answer("📈 Not enough data for equity chart yet. Build some trade history first.")
         return
@@ -248,8 +265,7 @@ async def cmd_chart(message):
 @safe_call
 async def cmd_pnl_chart(message):
     """Send daily P&L chart."""
-    from src.utils.charts import generate_pnl_chart
-    buf = generate_pnl_chart(days=30)
+    buf = await _draw("generate_pnl_chart")
     if buf is None:
         await message.answer("📊 Not enough P&L history yet.")
         return

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -279,3 +281,62 @@ async def test_daily_report_does_not_take_an_unknown_balance_for_a_minimum() -> 
     assert "(all time): $50.00 - $50.00" in await reporter._report_daily()
     reporter.record_cycle(balance=43.0)
     assert "(all time): $43.00 - $50.00" in await reporter._report_daily()
+
+
+# ---- the trading cycle runs on the same event loop ----
+
+@pytest.mark.parametrize("command", [
+    "/inventory", "/profits", "/portfolio", "/daily", "/prices", "/chart", "/pnl", "/balance", "/status",
+    "menu:inventory", "menu:profits", "menu:portfolio", "menu:daily",
+])
+async def test_database_and_charts_stay_off_the_event_loop(chat, monkeypatch, command) -> None:  # noqa: F811
+    from src.db.price_history import price_db
+    from src.utils import charts
+
+    used: dict[str, set[int]] = {}
+
+    def record(owner, name: str) -> None:
+        real = getattr(owner, name)
+
+        def call(*args, **kwargs):
+            used.setdefault(name, set()).add(threading.get_ident())
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, call)
+
+    for name in ("get_virtual_inventory", "get_recent_sales", "get_total_equity", "get_simulated_cash_delta"):
+        record(price_db, name)
+    for name in ("generate_equity_chart", "generate_pnl_chart"):
+        record(charts, name)
+    shown = await (chat.press(command) if command.startswith("menu:") else chat.say(command))
+    assert shown and "error" not in shown[-1].lower()
+    assert used and all(threading.get_ident() not in threads for threads in used.values()), used
+
+
+async def test_two_charts_are_drawn_one_after_the_other(chat, monkeypatch) -> None:  # noqa: F811
+    from src.utils import charts
+
+    active, most = 0, 0
+
+    def draw(days):
+        nonlocal active, most
+        active += 1
+        most = max(most, active)
+        time.sleep(0.03)
+        active -= 1
+
+    monkeypatch.setattr(charts, "generate_equity_chart", draw)
+    monkeypatch.setattr(charts, "generate_pnl_chart", draw)
+    await asyncio.gather(chat.say("/chart"), chat.say("/pnl"))
+    assert most == 1
+
+
+async def test_chart_is_sent_as_a_picture(chat, monkeypatch) -> None:  # noqa: F811
+    from src.db.price_history import price_db
+
+    day = 86400
+    rows = [{"ts": day * i, "total": 40.0 + i, "cash": 30.0, "assets": 10.0 + i} for i in range(1, 4)]
+    monkeypatch.setattr(price_db, "get_equity_snapshots", lambda days: rows)
+    for command in ("/chart", "/pnl"):
+        await chat.say(command)
+        assert chat.api.calls[-1].photo.data.startswith(b"\x89PNG")

@@ -37,6 +37,7 @@ from .resilience import (
     fetch_balance_data,
     fetch_equity,
     press_is_fresh,
+    read_db,
     safe_call,
     show_result,
     tell,
@@ -92,9 +93,9 @@ async def cb_inventory(callback: types.CallbackQuery):
         return
     logger.info("cb_inventory triggered")
     await ack(callback)
-    idle = price_db.get_virtual_inventory(status='idle', only_unlocked=False)
-    selling = price_db.get_virtual_inventory(status='selling')
-    sold = price_db.get_virtual_inventory(status='sold')
+    idle = await read_db(price_db.get_virtual_inventory, status='idle', only_unlocked=False)
+    selling = await read_db(price_db.get_virtual_inventory, status='selling')
+    sold = await read_db(price_db.get_virtual_inventory, status='sold')
     text = format_inventory_summary(idle, selling, sold, top_n=5)
     await edit_text(callback.message, text, reply_markup=get_inline_inventory_kb())
     logger.debug("cb_inventory ok — idle=%d selling=%d sold=%d", len(idle), len(selling), len(sold))
@@ -108,8 +109,8 @@ async def cb_profits(callback: types.CallbackQuery):
         return
     logger.info("cb_profits triggered")
     await ack(callback)
-    sold = price_db.get_virtual_inventory(status='sold')
-    idle = price_db.get_virtual_inventory(status='idle', only_unlocked=True)
+    sold = await read_db(price_db.get_virtual_inventory, status='sold')
+    idle = await read_db(price_db.get_virtual_inventory, status='idle', only_unlocked=True)
     text = format_profits_summary(sold, idle, [], detailed=False)
     await edit_text(callback.message, text, reply_markup=get_inline_profits_kb())
     logger.debug("cb_profits ok — sold=%d idle=%d", len(sold), len(idle))
@@ -125,7 +126,7 @@ async def cb_portfolio(callback: types.CallbackQuery):
     await ack(callback)
     try:
         _, equity = await fetch_equity()
-        sold = price_db.get_virtual_inventory(status='sold')
+        sold = await read_db(price_db.get_virtual_inventory, status='sold')
         text = format_portfolio_summary(equity, sold)
         await edit_text(callback.message, text, reply_markup=get_inline_portfolio_kb())
         logger.debug("cb_portfolio ok — total=%.2f frozen=%.2f", equity["total"], equity.get("frozen", 0))

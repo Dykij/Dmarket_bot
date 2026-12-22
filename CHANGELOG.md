@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Telegram: charts and database reads do not hold up the trading cycle (telegram-offloop)
+- **Before:** `/chart` and `/pnl` loaded matplotlib and drew on the event loop of the trading cycle; `/inventory`, `/profits`, `/portfolio`, `/daily`, `/prices` and their buttons read the database there. The cycle stood still meanwhile.
+- **After:** both run in threads, two charts one after the other. The answers are the same.
+- **How:** `views._draw`, `resilience.read_db` (over the existing `price_db.run_in_thread`); the database modules are not changed. +15 tests in `test_telegram_control_reliability.py`.
+
 ### 2026-12-22 — Telegram: works when Telegram does not (telegram-reliability)
 - **Before:** `/panic` sent a message first, so with Telegram unreachable the bot was not stopped and the offers were not cancelled; the STOP button failed the same way on a late press. Two `/liquidate` dialogs, or `/sell` pressed twice, sold in parallel. An alert was lost on a network error, a 5xx, or while the circuit breaker was open, and five 429 answers opened the breaker. The control bot exited when it started without network, lost an answer refused with 429, and answered in groups. `/shadow` showed zeros as if they were results.
 - **After:** PANIC and STOP act whatever Telegram answers; one sale at a time (`SALE_LOCK`), and a sell press that Telegram calls too old is not executed; alerts wait in the queue and are sent again; the start waits for the network; 429 is waited for (up to 30 s); private chat only; unknown commands, outdated buttons and too long item names get an answer; `/shadow` says that it has no data and left the menu. The daily report no longer takes an unknown balance for the minimum. Trading rules, thresholds and DRY_RUN do not change.

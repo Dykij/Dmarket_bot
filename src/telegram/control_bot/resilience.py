@@ -8,6 +8,7 @@ Provides:
 - edit_text / show_result: change the bot's message; a result is sent anew if that fails
 - SALE_LOCK: one sale from Telegram at a time
 - retry_async: exponential backoff for retriable errors
+- read_db: a database read that does not hold up the trading cycle
 - dmarket_client: async context manager that creates + closes DMarketAPIClient safely
 
 v15.2: Uses tenacity for retry logic.
@@ -205,6 +206,13 @@ async def dmarket_client():
             logger.exception("Error closing DMarket client")
 
 
+async def read_db(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Read the database off the event loop: the trading cycle runs on the same loop."""
+    from src.db.price_history import price_db
+
+    return await price_db.run_in_thread(fn, *args, **kwargs)
+
+
 async def fetch_equity() -> tuple[float, dict[str, float]]:
     """(balance reported by DMarket, equity). In DRY_RUN the equity counts the simulated trades."""
     from src.db.price_history import price_db
@@ -212,7 +220,7 @@ async def fetch_equity() -> tuple[float, dict[str, float]]:
     async with dmarket_client() as client:
         balance = float(await retry_async(lambda: client.get_real_balance(), operation="balance"))
         cash = await with_simulated_trades(client, balance)
-        equity = await price_db.run_in_thread(price_db.get_total_equity, cash)
+        equity = await read_db(price_db.get_total_equity, cash)
         return balance, equity
 
 
