@@ -33,8 +33,13 @@ class FakeDMarketClient(_FeesMixin):
         warmup_end_ts: int = 1792673400,
         *,
         buy_inverted: bool = True,
+        sales_index: Any = None,
+        fees_timeline: Any = None,
     ) -> None:
         self._buy_inverted = buy_inverted
+        # Collected data (backtest/collected_data.py). None keeps the old behaviour: no sales, default fee.
+        self._sales_index = sales_index
+        self._fees_timeline = fees_timeline
         self._balance_provider = balance_provider
         self._warmup_end_ts = warmup_end_ts
 
@@ -158,17 +163,26 @@ class FakeDMarketClient(_FeesMixin):
             },
         }
 
-    async def get_last_sales(self, *args: Any, **kwargs: Any) -> list[Any]:
+    async def get_last_sales(
+        self, game_id: str, title: str, days: int = 30, limit: int = 20
+    ) -> list[dict[str, Any]]:
         self._record_call("get_last_sales")
-        return []
+        if self._sales_index is None:
+            return []
+        # Only sales a bot could see at the current tick (see collected_data.py).
+        return self._sales_index.sales_for(title, at=self._tick_ts, days=days, limit=min(int(limit), 20))
 
     async def get_low_fee_items(self, *args: Any, **kwargs: Any) -> list[Any]:
         self._record_call("get_low_fee_items")
         return []
 
     async def get_customized_fees_all(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        """No fee history was collected, so every title pays the default fee."""
+        """Without collected fees every title pays the default fee; with them, the latest schedule known at the tick."""
         self._record_call("get_customized_fees_all")
+        if self._fees_timeline is not None:
+            known = self._fees_timeline.at(self._tick_ts)
+            # Nothing known yet: an answer without defaultFee makes the bot use its unknown-fee rate.
+            return known if known is not None else {"defaultFee": {}, "reducedFees": []}
         return {"defaultFee": {"minAmount": 1, "fraction": self.default_fee}, "reducedFees": []}
 
     def __getattr__(self, name: str) -> Any:
