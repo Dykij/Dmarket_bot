@@ -57,7 +57,7 @@ cp .env.example .env
 
 ## Telegram-панель
 
-Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/shadow`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`.
+Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`.
 
 Все команды есть в меню Telegram. В DRY_RUN `/balance`, `/portfolio` и `/daily` считают деньги вместе с симулированными покупками и продажами (`src/core/cash.py`).
 
