@@ -31,6 +31,10 @@ def test_example_from_the_criteria() -> None:
     assert sm.excess_return(tr) == pytest.approx(0.0408)
 
 
+def test_return_is_a_share_of_the_buy_price() -> None:
+    assert sm.net_return(_trade("X", 4.00, 5.00, 0.02, 0.0)) == pytest.approx(0.225)
+
+
 def test_fee_is_taken_once_and_never_from_the_market() -> None:
     tr = _trade("X", 1.00, 0.96, 0.10, -0.10)
     assert sm.net_return(tr, flat_fee=0.0) == pytest.approx(-0.04)
@@ -58,6 +62,12 @@ def test_market_is_the_mean_price_change_of_the_other_titles() -> None:
     sm.attach_market_returns(trades, _timeline(), min_titles=2)
     assert trades[0]["market_return"] == pytest.approx(-0.05)
     assert trades[0]["market_titles"] == 2
+
+
+def test_the_traded_title_is_not_its_own_market() -> None:
+    trades = [_trade("A", 11.0, 10.0, 0.02, None)]
+    sm.attach_market_returns(trades, _timeline(), min_titles=1)
+    assert trades[0]["market_titles"] == 1 and trades[0]["market_return"] == pytest.approx(-0.20)
 
 
 def test_market_of_too_few_titles_is_unknown() -> None:
@@ -146,6 +156,33 @@ def test_edge_without_profit_may_not_trade() -> None:
     trades = [{**t, "market_return": -0.30} for t in _titles(200, -0.10, 0.10, 4)]
     v = _report(trades)["verdicts"]["A"]
     assert v["edge"] == "yes" and v["may_trade"] == "no"
+
+
+def test_edge_with_a_profit_that_dies_at_five_percent_may_not_trade() -> None:
+    trades = [{**t, "fee_rate": 0.02, "market_return": -0.30} for t in _titles(200, 0.04, 0.01, 5)]
+    v = _report(trades)["verdicts"]["A"]
+    assert v["edge"] == "yes" and v["may_trade"] == "no"
+
+
+def test_positive_mean_with_a_wide_interval_is_no_verdict() -> None:
+    """+6% on average, but the standard error is 6 points: neither yes nor no."""
+    v = _report(_titles(100, 0.06, 0.60, 8))["verdicts"]["A"]
+    assert v == {"edge": "not enough data", "may_trade": "no", "why": ["the interval of M1 contains zero"]}
+
+
+def test_edge_must_survive_the_correction_for_many_comparisons() -> None:
+    cells = _report(_titles(200, 0.20, 0.15, 3))["cells"]
+    censored = {"end": 0.0, "start": 0.0}
+    assert sm._verdict(cells, "A", censored, 0.0)["edge"] == "yes"
+    cells["A|end|by_title|M1"]["significant"] = False
+    assert sm._verdict(cells, "A", censored, 0.0)["edge"] == "not enough data"
+
+
+def test_trades_outside_the_bots_scan_are_reported_apart() -> None:
+    trades = [{**t, "row_id": i} for i, t in enumerate(_titles(4, 0.05, 0.01, 9))]
+    run = {**_run(trades), "buy_trades": [{"row_id": i, "scan_rank": k} for i, k in enumerate((1, 100, 101, 250))]}
+    rep = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, n_boot=100)
+    assert rep["reachable_by_the_bot_descriptive"]["A"]["M2"]["titles"] == 2
 
 
 @pytest.mark.parametrize(

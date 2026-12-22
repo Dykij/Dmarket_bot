@@ -69,6 +69,30 @@ def test_missing_prices_are_not_interpolated() -> None:
     assert r["C"] == {0: 0.0}
 
 
+def test_weeks_do_not_overlap_when_prices_are_daily() -> None:
+    prices = {"A": {T0 + d * DAY: 1.0 + d for d in range(15)}}  # 1, 2 ... 15
+    assert pdisp.window_returns(prices, T0, 7 * DAY)["A"] == {0: pytest.approx(7.0), 1: pytest.approx(15 / 8 - 1)}
+
+
+def test_title_mean_spread_by_hand() -> None:
+    """Weekly changes 0, 10%, 20% against the others: -15%, 0, +15% -> sample spread 15%."""
+    prices = {t: {T0: 1.0, T0 + 7 * DAY: 1.0 + r} for t, r in (("A", 0.0), ("B", 0.1), ("C", 0.2))}
+    assert pdisp.estimate(prices, T0)["week"]["sigma_title_mean"] == pytest.approx(0.15)
+
+
+def test_the_larger_correlation_is_used() -> None:
+    """Groups move together over a week and not from day to day (noise cancels within the week)."""
+    rng = np.random.default_rng(4)
+    weekly = _prices(80, 8, 0.05, 0.6, 4)
+    prices = {t: dict(p) for t, p in weekly.items()}
+    for p in prices.values():
+        for w in range(8):
+            for d in range(1, 7):
+                p[T0 + (7 * w + d) * DAY] = p[T0 + 7 * w * DAY] * (1 + rng.normal(0, 0.05))
+    res = pdisp.estimate(prices, T0)
+    assert res["day"]["rho"] < res["week"]["rho"] == res["rho"]
+
+
 def test_smallest_visible_effect_by_hand() -> None:
     # (1.96 + 0.8416) * 0.15 / sqrt(300) = 2.43%; with rho 0.02 n_eff = 300 / 6.98
     assert pdisp.detectable_effect(0.15, 300, 0.0) == pytest.approx(0.0243, abs=1e-4)

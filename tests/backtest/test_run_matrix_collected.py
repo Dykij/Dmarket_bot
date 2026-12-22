@@ -149,6 +149,14 @@ def test_visibility_start_knows_a_sale_from_the_start_of_the_run(v2_repo: dict[s
         load_collected_dir(v2_repo["snaps"], min_run_id=RUN, visibility="now")
 
 
+def test_visibility_reaches_the_run(v2_repo: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    cmds: list[list[str]] = []
+    real = rm.subprocess.check_call
+    monkeypatch.setattr(rm.subprocess, "check_call", lambda cmd, **kw: cmds.append(cmd) or real(cmd, **kw))
+    man = rm.execute_cell(cell="M1_SIGNAL", out_dir=v2_repo["base"] / "early", visibility="start", **v2_repo["common"])
+    assert cmds[0][cmds[0].index("--visibility") + 1] == "start" == man["visibility"]
+
+
 def test_command_line_reaches_the_cell(v2_repo: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
     monkeypatch.setattr(rm, "execute_cell", lambda **kw: seen.update(kw) or {})
