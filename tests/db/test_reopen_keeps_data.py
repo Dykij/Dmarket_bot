@@ -37,3 +37,13 @@ def test_reopen_keeps_rows_and_schema(tmp_path: Path, monkeypatch, reopen_count:
         assert again.state_conn.execute("SELECT x FROM _probe").fetchall()[0][0] == "kept"
         again.state_conn.close()
         again.history_conn.close()
+
+
+def test_corrupt_state_file_fails_loudly_and_is_not_overwritten(tmp_path: Path, monkeypatch) -> None:
+    """A damaged state DB must stop start-up and stay on disk, never be silently replaced."""
+    monkeypatch.setenv("DMARKET_DATA_DIR", str(tmp_path))
+    garbage = b"not a sqlite file" * 200
+    (tmp_path / "dmarket_state.db").write_bytes(garbage)
+    with pytest.raises(Exception, match="not a database|malformed"):
+        PriceHistoryDB()
+    assert (tmp_path / "dmarket_state.db").read_bytes() == garbage
