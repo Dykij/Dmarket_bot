@@ -75,6 +75,9 @@ async def _record_revert(bot: Any, row: Any, *, counted_as_sale: bool) -> None:
         # Only a lost profit: a reverted loss must not widen today's loss limit
         if profit > 0 and hasattr(bot, "risk"):
             bot.risk.record_trade_outcome(pnl_usd=-profit, trade_type="revert", item_title=title)
+        # The trade history already forgets a reverted sale; the Kelly statistics must do the same
+        if hasattr(bot, "risk"):
+            bot.risk.undo_sale_statistics(profit)
     task = asyncio.create_task(
         _get_notifier().custom(
             f"Продажа отменена (Trade Protection): {title}. Проверьте инвентарь и баланс на DMarket.",

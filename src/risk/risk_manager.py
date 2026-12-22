@@ -413,6 +413,20 @@ class RiskManager(_RiskStateStoreMixin):
                 self._consecutive_losses += 1
                 self._max_consecutive_losses = max(self._max_consecutive_losses, self._consecutive_losses)
 
+    def undo_sale_statistics(self, pnl_usd: float) -> None:
+        """The sale was reverted: take it out of the win rate and the average win or loss (Kelly).
+
+        The daily PnL is corrected by the caller, the loss streak is left as it is.
+        """
+        if pnl_usd > 0 and self._total_wins > 0:
+            total = self._avg_win_usd * self._total_wins - pnl_usd
+            self._total_wins -= 1
+            self._avg_win_usd = max(0.0, total / self._total_wins) if self._total_wins else 0.0
+        elif pnl_usd < 0 and self._total_losses > 0:
+            total = self._avg_loss_usd * self._total_losses + pnl_usd
+            self._total_losses -= 1
+            self._avg_loss_usd = max(0.0, total / self._total_losses) if self._total_losses else 0.0
+
     def get_state(self) -> RiskState:
         """Snapshot of current risk state (for /status, daily briefing, logs)."""
         self._maybe_roll_day()

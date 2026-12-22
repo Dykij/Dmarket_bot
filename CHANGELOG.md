@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — A reverted sale leaves the Kelly statistics (revert-stats)
+- **Before:** a reverted sale took back the profit and the trade history row, but stayed a win in `RiskManager` (win rate, average win): the gap noted on 2026-12-17.
+- **After:** `undo_sale_statistics` removes it from the wins or losses and from the averages. The daily PnL works as before; a reverted loss still does not widen the daily limit.
+- **How:** `src/risk/risk_manager.py`, `src/core/target_sniping/resale_prod.py`; +4 tests (`tests/risk/test_revert_statistics.py`).
+- **Why:** the position size was calculated from sales that did not happen.
+- **Verification:** 3 of the 4 tests fail on the old code, all pass on the new one.
+
 ### 2026-12-22 — An unreadable risk state really blocks buys (risk-safe-mode)
 - **Before:** when `risk_manager_state` could not be read, the bot logged "SAFE MODE", but the first `pre_trade_check` reset both flags and allowed the buy with an unknown drawdown peak and daily loss; at the end of the cycle zeros were saved over the state.
 - **After:** buys stay blocked until the state is read. It is read again once per cycle and is never overwritten in the meantime.
