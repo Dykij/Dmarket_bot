@@ -117,18 +117,18 @@ ok "Python version: $PY_VERSION (>= 3.11)"
 # --- .env validation ---
 if [ ! -f ".env" ]; then
     err ".env file not found in $PROJECT_ROOT"
-    err "Create one with TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_ID, DMARKET_PUBLIC_KEY, DMARKET_SECRET_KEY"
+    err "Create one with TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_IDS, DMARKET_PUBLIC_KEY, DMARKET_SECRET_KEY"
     exit 1
 fi
 
 # Check required vars are non-empty (without exposing values)
 MISSING=()
-for var in TELEGRAM_BOT_TOKEN TELEGRAM_ADMIN_ID DMARKET_PUBLIC_KEY DMARKET_SECRET_KEY; do
-    val="$(grep -E "^${var}=" .env | cut -d= -f2- | tr -d '"' | tr -d "'")"
-    if [ -z "$val" ]; then
-        MISSING+=("$var")
-    fi
+is_set() { [ -n "$(grep -E "^$1=" .env | cut -d= -f2- | tr -d "\"'")" ]; }
+for var in TELEGRAM_BOT_TOKEN DMARKET_PUBLIC_KEY DMARKET_SECRET_KEY; do
+    is_set "$var" || MISSING+=("$var")
 done
+# TELEGRAM_ADMIN_ID is the old name; the bot reads both (control_bot/state.py)
+is_set TELEGRAM_ADMIN_IDS || is_set TELEGRAM_ADMIN_ID || MISSING+=(TELEGRAM_ADMIN_IDS)
 
 if [ "${#MISSING[@]}" -gt 0 ]; then
     err "Missing/empty vars in .env: ${MISSING[*]}"
@@ -196,16 +196,27 @@ cleanup() {
         warn "Bot exited with code $exit_code — see $LOG_FILE for details"
     fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
 
 # --- Run the bot ---
 export PYTHONPATH="$PROJECT_ROOT"
 export PYTHONUNBUFFERED=1  # Don't buffer stdout — important for `tail -f` of logs
+export TELEGRAM_BOT_LOG_FILE="$LOG_FILE"
 export TELEGRAM_BOT_PID_FILE="$PID_FILE"  # Tell python where the pid file is, so it can clean up on shutdown
 
 info "Starting bot..."
-echo $$ > "$PID_FILE"
-ok "PID: $$ written to $PID_FILE"
-
-# Run python as a child (NOT exec) so we can clean up the PID file via trap
-"$PYTHON_BIN" -m src.telegram.control_bot
+# Python runs as a child, and the PID file holds ITS pid: bash does not act on a signal while a
+# foreground child runs, so `kill <pid of this script>` used to leave the bot trading.
+"$PYTHON_BIN" -m src.telegram.control_bot &
+BOT_PID=$!
+echo "$BOT_PID" > "$PID_FILE"
+ok "PID: $BOT_PID written to $PID_FILE"
+trap 'kill -TERM "$BOT_PID" 2>/dev/null' INT TERM
+wait "$BOT_PID"
+STATUS=$?
+# A signal interrupts `wait`: let the bot finish its shutdown
+while kill -0 "$BOT_PID" 2>/dev/null; do
+    wait "$BOT_PID"
+    STATUS=$?
+done
+exit "$STATUS"

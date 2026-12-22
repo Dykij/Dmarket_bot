@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import logging
 import os
 import sys
@@ -58,6 +59,7 @@ except ImportError:
     psutil = None  # type: ignore[assignment]
 
 from src.utils.data_dir import get_data_dir  # noqa: E402
+from src.utils.telegram_html import clip_html  # noqa: E402
 from src.risk.fatal_errors import classify, exit_code_for  # noqa: E402
 
 # Width of the visual separator in the log block.
@@ -197,9 +199,13 @@ class ErrorReporter:
         Uses <code> blocks for monospace and <b> for headers.
         """
         utc = time.strftime("%H:%M:%S UTC", time.gmtime())
+
+        def esc(value: object) -> str:
+            return html.escape(str(value), quote=False)
+
         ctx_lines = []
         for k, v in self.context.items():
-            ctx_lines.append(f"  <b>{k}</b> = <code>{v}</code>")
+            ctx_lines.append(f"  <b>{esc(k)}</b> = <code>{esc(v)}</code>")
         ctx_block = "\n".join(ctx_lines) if ctx_lines else "  (none)"
 
         # Trim traceback to last 6 frames.
@@ -220,16 +226,14 @@ class ErrorReporter:
         body = (
             f"❌ <b>{self._classification}</b>  ·  "
             f"<code>{type(self.exc).__name__}</code>\n"
-            f"<b>MSG</b>      <code>{str(self.exc)[:200]}</code>\n"
-            f"<b>AT</b>       <code>{self._location[:160]}</code>\n"
+            f"<b>MSG</b>      <code>{esc(str(self.exc)[:200])}</code>\n"
+            f"<b>AT</b>       <code>{esc(self._location[:160])}</code>\n"
             f"<b>UTC</b>      <code>{utc}</code>\n"
             f"<b>CONTEXT</b>\n{ctx_block}\n"
-            f"<b>STACK</b> (last 6 frames):\n<code>{short_tb[:1200]}</code>\n"
+            f"<b>STACK</b> (last 6 frames):\n<code>{esc(short_tb[:1200])}</code>\n"
             f"\n<b>ACTION:</b> {action}"
         )
-        if len(body) > 3500:
-            body = body[:3450] + "\n<code>... (truncated)</code>"
-        return body
+        return clip_html(body, 3500)
 
     def format_json(self) -> dict[str, Any]:
         """
@@ -288,7 +292,7 @@ class ErrorReporter:
                 timeout=aiohttp.ClientTimeout(total=10),
             ) as resp:
                 if resp.status >= 400:
-                    logger.debug(
+                    logger.warning(
                         f"[telegram error report] HTTP {resp.status}"
                     )
         except Exception as e:

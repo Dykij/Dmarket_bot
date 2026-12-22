@@ -49,6 +49,8 @@ from typing import Any
 
 import aiohttp
 
+from src.utils.telegram_html import clip_html, html_to_plain
+
 logger = logging.getLogger("TelegramNotifier")
 
 
@@ -128,6 +130,9 @@ class _TelegramNotifier:
                 "[notifier] disabled (token/chat_id missing or placeholder)"
             )
 
+    def _clip(self, text: str, parse_mode: str) -> str:
+        return clip_html(text, self.MAX_TEXT) if parse_mode == "HTML" else text[: self.MAX_TEXT]
+
     async def _ensure_session(self) -> aiohttp.ClientSession | None:
         if not self._enabled:
             return None
@@ -163,7 +168,7 @@ class _TelegramNotifier:
             queue.popleft()
             self._total_dropped += 1
             logger.warning(f"[notifier] queue full ({severity}): oldest message dropped")
-        message = (text[: self.MAX_TEXT], parse_mode, silent)
+        message = (self._clip(text, parse_mode), parse_mode, silent)
         if first:
             queue.appendleft(message)
         else:
@@ -203,15 +208,21 @@ class _TelegramNotifier:
         silent: bool = False,
     ) -> bool:
         """Send a single message. True = sent now, False = queued for later, failed or disabled."""
+        return await self._deliver(text, severity, parse_mode, silent) == "sent"
+
+    async def _deliver(
+        self, text: str, severity: str, parse_mode: str = "HTML", silent: bool = False
+    ) -> str:
+        """'sent', 'queued' (leaves when the window ends) or 'failed' (also when disabled)."""
         if not self._enabled:
-            return False
+            return "failed"
 
         # v12.7: Circuit breaker check (before throttle so we don't
         # count CB-blocked sends as 'throttled' — those are different
         # concerns: throttle is rate-limiting, CB is fault-isolation).
         if self._cb_is_open():
             self._cb_total_short_circuits += 1
-            return False
+            return "failed"
 
         if self._should_throttle(severity) or self._pending.get(severity):
             self._total_throttled += 1
@@ -220,9 +231,11 @@ class _TelegramNotifier:
                 f"({self._total_throttled} total held back)"
             )
             self._hold(severity, text, parse_mode, silent)
-            return False
+            return "queued"
 
-        return await self._post(text, severity, parse_mode, silent)
+        if await self._post(text, severity, parse_mode, silent):
+            return "sent"
+        return "queued" if self._pending.get(severity) else "failed"  # a 429 puts it into the queue
 
     async def _post(self, text: str, severity: str, parse_mode: str, silent: bool) -> bool:
         """Call sendMessage once; a 429 puts the message back into the queue."""
@@ -236,7 +249,7 @@ class _TelegramNotifier:
         url = f"https://api.telegram.org/bot{self._token}/sendMessage"
         payload: dict[str, Any] = {
             "chat_id": self._chat_id,
-            "text": text[: self.MAX_TEXT],
+            "text": self._clip(text, parse_mode),
             "disable_notification": silent,
         }
         if parse_mode:
@@ -261,6 +274,11 @@ class _TelegramNotifier:
                         f"[notifier] Telegram 429 (rate limit): {body[:200]}"
                     )
                     self._hold(severity, text, parse_mode, silent, first=True)
+                elif resp.status == 400 and parse_mode and "can't parse entities" in body:
+                    # Broken markup must not cost the alert: send the same text without it
+                    logger.warning(f"[notifier] markup refused, sending plain text: {body[:200]}")
+                    plain = html_to_plain(text) if parse_mode == "HTML" else text
+                    return await self._post(plain, severity, "", silent)
                 else:
                     self._total_failed += 1
                     self._cb_record_failure()
@@ -447,6 +465,10 @@ class _TelegramNotifier:
     async def custom(self, text: str, severity: str = "info") -> bool:
         """Send an arbitrary message with the given severity."""
         return await self._send_raw(text, severity=severity)
+
+    async def accept(self, text: str, severity: str = "info") -> bool:
+        """Like custom(), but True also when the message waits in the queue: do not send it again."""
+        return await self._deliver(text, severity) != "failed"
 
     def stats(self) -> dict[str, Any]:
         """Diagnostic info for /status and logs."""

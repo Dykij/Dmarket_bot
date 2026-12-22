@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Telegram alerts and reports arrive once and whole (tg-alerts)
+- **Before:** a report that waited in the queue counted as not sent and was queued again every 3 cycles; an alert with `<`, `>` or `&` (error text, stack, risk event) or cut in the middle of a tag was refused by Telegram and lost; the incident alert called the notifier with wrong arguments. One 429 of DMarket was counted in every cycle until its counter decayed. The weekly report showed negative numbers after a restart. The launcher required the old name `TELEGRAM_ADMIN_ID`, named a log file nobody wrote, and `kill <pid from the file>` did not stop the bot.
+- **After:** a queued report is sent once; user text is escaped, long messages are cut with their tags closed, and a message whose markup is refused is sent again as plain text; counters and the weekly comparison are correct; the launcher accepts `TELEGRAM_ADMIN_IDS`, the log file is written, the PID file holds the PID of the bot.
+- **How:** `src/telegram/notifier.py` (`accept`), `src/telegram_reporter.py`, `src/utils/telegram_html.py` (new), `src/risk/{error_reporter,pump_detector,incident_manager}.py`, `src/core/daily_briefing.py`, `src/core/target_sniping/scheduler.py`, `scripts/start_telegram_bot.sh`, `.env.example` (`TELEGRAM_ADMIN_IDS`); +80 tests (`tests/unit/test_telegram_alerts.py`, 70 of them are cut lengths).
+- **Why:** https://core.telegram.org/bots/api/formatting.md (HTML style). Trading is not affected.
+- **Verification:** 8 of the new tests fail on the old code, all pass on the new one. Not checked: a live chat.
+
 ### 2026-12-22 — Telegram control bot: every command and button works (tg-control)
 - **Before:** `/status`, `/cancel` and the TEST button always answered "Internal error"; `/sell_item` and `/liquidate` did so while the bot was stopped. The second press of Refresh and the ANALYZE button failed. `/portfolio` and `/daily` counted the cash as $0, `/analyze` showed zeros, `/test` looked for the item among 100 random offers. PANIC pressed within 0.5 s after another command was dropped silently. A crashed sniping loop was shown as RUNNING and broke `/stop_bot`. Commands sent while the bot was offline ran after the start (up to 24 h later).
 - **After:** all of this works; STATUS shows CRASHED and the admin gets an alert; STOP and PANIC are never throttled; old updates are dropped at the start; `/liquidate`, `/chart`, `/pnl`, `/shadow`, `/cancel` are in the menu; the shutdown message is sent once and a polling crash gives a non-zero exit code. In DRY_RUN the balance, status, portfolio and daily briefing count the simulated trades (as the cycle does since dry-cash).

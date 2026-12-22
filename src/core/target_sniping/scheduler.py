@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import Config
+from src.core.cash import get_account_cash
 from src.core.daily_briefing import DailyBriefingScheduler
 from src.risk.error_reporter import ErrorReporter
 from src.risk.fatal_errors import classify
@@ -99,7 +100,7 @@ class _SchedulerMixin:
                 try:
                     self.briefing_scheduler = DailyBriefingScheduler(
                         risk=self.risk,
-                        get_balance=lambda: self.client.get_real_balance(),
+                        get_balance=lambda: get_account_cash(self.client),
                     )
                     # Briefing runs as a background task within the group
                     tg.create_task(
@@ -134,6 +135,7 @@ class _SchedulerMixin:
                 process = psutil.Process()
                 boot_rss_mb = process.memory_info().rss / (1024 * 1024)
                 cycle_count = 0
+                seen_429 = self._reporter_stats().get("total_429", 0)
                 import time as _time
                 _cycle_start = _time.monotonic()
 
@@ -166,14 +168,16 @@ class _SchedulerMixin:
                     # v16.3: Record cycle stats for Telegram reporter
                     try:
                         cycle_time = _time.monotonic() - _cycle_start
+                        total_429 = self._reporter_stats().get("total_429", 0)
                         reporter.record_cycle(
                             balance=getattr(self, '_last_balance', 0.0),
                             listings=getattr(self, '_last_listings', 0),
                             candidates=getattr(self, '_last_candidates', 0),
-                            errors_429=getattr(self, '_last_429', 0),
+                            errors_429=total_429 - seen_429,
                             cycle_time=cycle_time,
                             drawdown=getattr(self, '_last_drawdown', 0.0),
                         )
+                        seen_429 = total_429
                         # Check and send reports every 3 cycles
                         if cycle_count % 3 == 0:
                             await reporter.check_and_send_reports()

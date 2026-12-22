@@ -289,9 +289,7 @@ class IncidentManager:
                 if loop.is_running():
                     asyncio.ensure_future(
                         self._notifier.error(
-                            error_type="incident",
-                            error_message=f"[{incident.severity.upper()}] {incident.title}",
-                            context=incident.description,
+                            f"[{incident.severity.upper()}] {incident.title}\n{incident.description}"
                         )
                     )
             except Exception as e:

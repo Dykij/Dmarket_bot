@@ -27,6 +27,7 @@ from __future__ import annotations
 from src.config import Config  # P1-20: centralized DRY_RUN
 import asyncio
 import contextlib
+import html
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
@@ -229,7 +230,7 @@ class DailyBriefingScheduler:
                 msg_lines.append(f"⚠️ <b>Risk events today: {len(events)}</b>")
                 for e in events[:5]:
                     msg_lines.append(
-                        f"  [{e['severity']}] {e['type']}: {e['details'][:80]}"
+                        f"  [{e['severity']}] {e['type']}: {html.escape(str(e['details'])[:80])}"
                     )
 
             text = "\n".join(msg_lines)
@@ -250,12 +251,12 @@ class DailyBriefingScheduler:
 
             # 6. Send via Telegram (severity=info, throttled to 1/min by
             # the notifier — but daily briefings are only 1/day so OK).
-            ok = await _get_notifier().custom(text, severity="info")
+            ok = await _get_notifier().accept(text, severity="info")
             self._consecutive_failures = 0
             if ok:
-                logger.info(f"[Briefing] Sent ({note})")
+                logger.info(f"[Briefing] Sent or queued ({note})")
             else:
-                logger.info("[Briefing] Notifier returned False (probably disabled)")
+                logger.info("[Briefing] Not sent: the notifier is disabled or Telegram does not answer")
             return ok
         except Exception as e:
             logger.exception(f"[Briefing] Failed to send ({note}): {e}")

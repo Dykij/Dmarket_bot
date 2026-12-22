@@ -64,6 +64,7 @@ class TelegramReporter:
         self._session_cycle_times: list[float] = []
         self._last_balance = 0.0
         self._last_drawdown = 0.0
+        self._state_after_send: dict[str, float] = {}  # saved only when the report has left
 
     def record_cycle(
         self,
@@ -92,11 +93,13 @@ class TelegramReporter:
             try:
                 last_sent = self._get_last_sent(report_type)
                 if (now - last_sent) >= interval:
+                    self._state_after_send = {}
                     text = await self._generate_report(report_type)
                     if text:
-                        ok = await self._notifier.custom(text, severity="info")
+                        ok = await self._notifier.accept(text, severity="info")
                         if ok:
                             self._update_last_sent(report_type, now)
+                            self._save_state(self._state_after_send)
                             logger.info(
                                 f"[Reporter] {report_type} report sent "
                                 f"(interval={interval}s)"
@@ -124,6 +127,13 @@ class TelegramReporter:
             self._db.save_state(key, str(ts))
         except Exception as e:
             logger.debug(f"[Reporter] Failed to update {report_type} ts: {e}")
+
+    def _save_state(self, values: dict[str, float]) -> None:
+        for key, value in values.items():
+            try:
+                self._db.save_state(key, str(value))
+            except Exception as e:
+                logger.debug(f"[Reporter] Failed to save {key}: {e}")
 
     async def _generate_report(self, report_type: str) -> str:
         """Generate report text based on type."""
@@ -203,8 +213,7 @@ class TelegramReporter:
             float(self._db.get_state("report_min_balance") or self._last_balance),
         )
         # Persist for next report
-        self._db.save_state("report_max_balance", str(max_balance))
-        self._db.save_state("report_min_balance", str(min_balance))
+        self._state_after_send = {"report_max_balance": max_balance, "report_min_balance": min_balance}
 
         lines = [
             "<b>DAILY REPORT</b>",
@@ -231,21 +240,25 @@ class TelegramReporter:
         prev_429 = float(self._db.get_state("report_weekly_429") or "0")
         prev_balance = float(self._db.get_state("report_weekly_balance") or "0")
 
+        # The counters start from zero with every run: after a restart there is nothing to subtract
+        if self._get_last_sent("weekly") < self._boot_time:
+            prev_cycles = prev_429 = 0.0
         cycles_delta = self._session_cycles - prev_cycles
         errors_delta = self._session_429 - prev_429
-        balance_delta = self._last_balance - prev_balance
+        change = f" ({self._last_balance - prev_balance:+.2f})" if prev_balance > 0 else ""
 
         # Store for next week
-        self._db.save_state("report_weekly_cycles", str(self._session_cycles))
-        self._db.save_state("report_weekly_429", str(self._session_429))
-        self._db.save_state("report_weekly_balance", str(self._last_balance))
+        self._state_after_send = {
+            "report_weekly_cycles": self._session_cycles,
+            "report_weekly_429": self._session_429,
+            "report_weekly_balance": self._last_balance,
+        }
 
-        sign_bal = "+" if balance_delta >= 0 else ""
         lines = [
             "<b>WEEKLY REPORT</b>",
             f"Total cycles: {self._session_cycles} ({cycles_delta:+.0f} this week)",
             f"Total 429 errors: {self._session_429} ({errors_delta:+.0f} this week)",
-            f"Balance: ${self._last_balance:.2f} ({sign_bal}${balance_delta:.2f})",
+            f"Balance: ${self._last_balance:.2f}{change}",
             f"Drawdown: {self._last_drawdown:.1f}%",
             f"Avg cycle time: "
             f"{sum(self._session_cycle_times) / max(len(self._session_cycle_times), 1):.1f}s",

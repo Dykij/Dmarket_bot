@@ -33,6 +33,7 @@ The detector is intentionally lightweight:
 
 from __future__ import annotations
 
+import html
 import logging
 import math
 import os
@@ -300,7 +301,7 @@ class PumpDetector:
                 coro = self._notifier.custom(
                     text=(
                         f"🚨 <b>PUMP DETECTED</b>\n"
-                        f"<code>{hash_name}</code>\n"
+                        f"<code>{html.escape(hash_name)}</code>\n"
                         f"${old_price:.2f} → ${current_price:.2f} "
                         f"(<b>{pct_change:+.1f}%</b> in {self.window_seconds // 60}m)\n"
                         f"Buying blocked for {self.blacklist_seconds // 3600}h.\n"
@@ -380,7 +381,7 @@ class PumpDetector:
                 coro = self._notifier.custom(
                     text=(
                         f"📉 <b>PRICE DROP DETECTED</b>\n"
-                        f"<code>{hash_name}</code>\n"
+                        f"<code>{html.escape(hash_name)}</code>\n"
                         f"${old_price:.2f} → ${oracle_price:.2f} "
                         f"(<b>{pct_change:+.1f}%</b> in {self.DEFAULT_DUMP_WINDOW_SECONDS // 60}m)\n"
                         f"Cancel pending buy orders for this item."
