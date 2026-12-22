@@ -142,3 +142,52 @@ async def test_partial_batch_counts_only_the_offers_that_exist(db_calls, monkeyp
     done = await guard._execute_liquidation(items, "a8db", "STOP-LOSS")
     assert done == 1
     assert guard._last_liquidated_ids == {1}
+
+
+@pytest.mark.asyncio
+async def test_live_offer_notification_profit_uses_price_times_fee(db_calls, monkeypatch) -> None:
+    """Live branch (batch answered): the fee in the notification is price times the rate."""
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    guard = Guard(bid=9.0, ask=10.0)
+    guard.client.batch_create_offers_v2 = AsyncMock(
+        return_value={"offers": [{"assetId": "dm-1", "id": "off-1"}]}
+    )
+    done = await guard._execute_liquidation([(_row(buy=10.0), 9.0, "loss")], "a8db", "STOP-LOSS")
+    assert done == 1
+    (args, _kwargs) = db_calls["notify"][0]
+    profit = args[3]
+    assert profit == pytest.approx(9.0 - 10.0 - round(9.0 * FEE, 4))
+
+
+@pytest.mark.asyncio
+async def test_live_single_fallback_profit_uses_price_times_fee(db_calls, monkeypatch) -> None:
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    guard = Guard(bid=9.0, ask=10.0)
+    rejected = aiohttp.ClientResponseError(request_info=MagicMock(), history=(), status=400)
+    guard.client.batch_create_offers_v2 = AsyncMock(
+        side_effect=[rejected, {"offers": [{"assetId": "dm-1", "id": "off-1"}]}]
+    )
+    done = await guard._execute_liquidation([(_row(buy=10.0), 9.0, "loss")], "a8db", "STOP-LOSS")
+    assert done == 1
+    (args, _kwargs) = db_calls["notify"][0]
+    assert args[3] == pytest.approx(9.0 - 10.0 - round(9.0 * FEE, 4))
+
+
+@pytest.mark.asyncio
+async def test_stop_loss_price_is_built_from_the_bid_and_the_ask(db_calls, monkeypatch) -> None:
+    """check_stop_losses prices the offer with _stop_price(bid, ask): the bid and ask must not swap."""
+    monkeypatch.setattr(pg, "STOP_LOSS_ENABLED", True)
+    monkeypatch.setattr(pg, "STOP_LOSS_PCT", 10.0)
+    monkeypatch.setattr(pg, "STOP_LOSS_FEE_ALLOWANCE_PCT", 5.0)
+    monkeypatch.setattr(pg, "STOP_LOSS_MIN_AGE_HOURS", 0.0)
+    import time
+
+    guard = Guard(bid=8.5, ask=9.0)
+    row = _row(buy=10.0)
+    row["acquired_at"] = time.time() - 48 * 3600
+    monkeypatch.setattr(pg, "_run_db", AsyncMock(return_value=[row]))
+    guard._execute_liquidation = AsyncMock(return_value=1)
+    assert await guard.check_stop_losses("a8db") == 1
+    items = guard._execute_liquidation.call_args.args[0]
+    sell_price = items[0][1]
+    assert sell_price == pytest.approx(pg._stop_price("AK", 10.0, 8.5, 9.0))
