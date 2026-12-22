@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — TWAP and `check_price_drop` removed (dead-signals)
+- **Before:** `src/strategies/twap.py` split a purchase of 5+ equal items into parts; `PumpDetector.check_price_drop` flagged a title when its lowest ask fell by 10% in an hour and advised to cancel buy orders. Nothing in the trading cycle called either of them.
+- **After:** both are deleted together with their tests and the unused `is_dump_flagged`. Trading does not change.
+- **How:** removed `src/strategies/twap.py`, `tests/unit/test_strategies_twap.py`, the drop part of `src/risk/pump_detector.py`, the import in `execution.py`; `tests/risk/test_pump_detector_dump.py` became `test_pump_detector_cleanup.py` (the 3 blacklist cleanup tests). Docs updated.
+- **Why TWAP:** an offer on DMarket is one item and `offers-buy` has no quantity (it takes a list of `offerId`), so a purchase of several items is one request the bot already sends. TWAP bought the same offer again and again: of 10 items it bought 1 and reported 2. The limit is 3 equal items anyway (`MAX_SAME_ITEM_HOLDINGS`).
+- **Why `check_price_drop`:** the bot places no buy orders to cancel, and a lower ask is mostly one cheap offer, not a falling market. In the collector data without P2P (branch `data-v2`, 19-22 December, 300 titles) 16 of 19 such events had the same best bid as an hour before. Falling prices are covered by `is_crashing`, held items by the stop-loss.
+- **Verification:** the full suite passes.
+
 ### 2026-12-22 — Numbers of the cycle report and the price history switch (cycle-numbers)
 - **Before:** `[BALANCE] Spent/Earned` counted every candidate, also the ones that were not bought; the liquidity cost line `[LVaR AUDIT]` was never printed because nothing set the prices it read; `.env.example` did not name `PRICE_HISTORY_RECORDING_ENABLED`, so nobody could know that PumpDetector, `is_crashing`, wash trading and volatility checks have no data by default.
 - **After:** `Spent` is the money of the buys that went through; the audit line is printed with the bid and the ask of the item; both variables of the recording are described in `.env.example` with the old default (off).

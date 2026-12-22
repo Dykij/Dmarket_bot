@@ -95,11 +95,9 @@ async def test_pump_alerts_escape_the_title() -> None:
     notifier = MagicMock(custom=AsyncMock())
     detector = PumpDetector(price_db=db, notifier=notifier)
     assert detector.check_price("Sticker | <3 & Love", 3.0) is not None
-    assert detector.check_price_drop("Sticker | <3 & Love", 1.0) is True
     await asyncio.sleep(0)
-    assert notifier.custom.call_count == 2
-    for call in notifier.custom.call_args_list:
-        assert_valid(call.kwargs["text"])
+    notifier.custom.assert_called_once()
+    assert_valid(notifier.custom.call_args.kwargs["text"])
 
 
 async def test_incident_alert_is_sent() -> None:

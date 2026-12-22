@@ -132,7 +132,7 @@ Isolated via regression-isolator and confirmed to exist on commit 935ba8d (befor
 - `src/api/fair_price_calculator.py` (FairPriceCalculator - D26)
 - `src/risk/risk_manager.py` (pre_trade_check - D22)
 - `src/risk/pump_detector.py` (check_price - D24)
-- `src/strategies/twap.py` (execute - D26)
+- `src/strategies/twap.py` (execute - D26; удалён 2026-12-22, причина в CHANGELOG)
 
 Приоритет 2 (Signals, сложность D):
 - `src/analysis/orderbook.py` (detect_spoofing - D27)

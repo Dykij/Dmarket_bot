@@ -198,8 +198,6 @@ src/
 │
 ├── strategies/                    # Trading strategies
 │   ├── base.py                    # BaseStrategy abstract class
-│   ├── almgren_chriss.py          # Optimal execution trajectory
-│   ├── twap.py                    # Time-Weighted Average Price
 │   └── market_maker.py            # Market making
 │
 ├── telegram/                      # Telegram bot interface

@@ -114,7 +114,6 @@ active:
   - src/strategies/base.py
   - src/strategies/cross_market.py
   - src/strategies/market_maker.py
-  - src/strategies/twap.py
   - src/telegram/control_bot/__main__.py
   - src/telegram/control_bot/bot.py
   - src/telegram/control_bot/callback_data.py

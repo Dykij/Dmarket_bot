@@ -25,7 +25,6 @@ from src.core.target_sniping.execution_response import (
 from src.core.target_sniping.resale_results import _is_unknown_outcome
 from src.db.price_history import price_db
 from src.risk.dynamic_manager import DynamicRiskManager
-from src.strategies.twap import TWAPExecutor
 from src.utils import clock
 
 # P1-1: Lazy import
@@ -49,9 +48,6 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
     _permanent_failures: set[str]
     _failure_counts: dict[str, int]
     _background_tasks: set[asyncio.Task[Any]]
-
-    # v15.10: TWAP executor for anti-slippage on large orders
-    _twap_executor: TWAPExecutor | None = None
 
     async def _simulate_network_latency(self, client_type: str = "dmarket") -> None: ...  # type: ignore[empty-body]
     def _maybe_inject_error(self, method_name: str) -> None: ...  # type: ignore[empty-body]
