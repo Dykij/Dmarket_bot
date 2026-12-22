@@ -282,7 +282,7 @@ async def test_take_profit_skips_an_item_with_zero_buy_price(world) -> None:
 async def test_demand_volatility_ignores_zero_prices(world) -> None:
     # Ten flat prices of 9.6 and four zero entries: zeros are not prices and must not
     # raise the volatility. Hold stays 5 days, so exactly 5 days does not fire.
-    world.history = [(9.6, NOW)] * 10 + [(0.0, NOW)] * 4
+    world.history = [(9.6, NOW)] * 5 + [(0.0, NOW)] + [(9.6, NOW)] * 5  # newest first; one zero in the middle
     guard = Guard(bid=9.6, ask=9.6)
     _capture(guard, world)
     world.inventory = {"idle": [_row(acquired=NOW - 5 * DAY, strategy="demand")]}
