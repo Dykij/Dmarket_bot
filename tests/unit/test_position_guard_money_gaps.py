@@ -256,3 +256,34 @@ async def test_demand_hold_shortens_with_high_volatility(world) -> None:
 
     world.inventory = {"idle": [_row(acquired=NOW - 2.9 * DAY, strategy="demand")]}
     assert await guard.check_stop_losses("g") == 1
+
+
+@pytest.mark.asyncio
+async def test_demand_item_without_a_price_is_skipped(world, monkeypatch) -> None:
+    # No price data (0) must not look like a 100% drop and fire the demand stop.
+    monkeypatch.setattr(pg, "STOP_LOSS_PCT", 20.0)
+    world.history = [(9.6, NOW)] * 14
+    guard = Guard(bid=0.0, ask=0.0)
+    _capture(guard, world)
+    world.inventory = {"idle": [_row(acquired=NOW - 2 * DAY, strategy="demand")]}
+    assert await guard.check_stop_losses("g") == 0
+    assert world.sold == []
+
+
+@pytest.mark.asyncio
+async def test_take_profit_skips_an_item_with_zero_buy_price(world) -> None:
+    guard = Guard(bid=20.0, ask=20.0)
+    _capture(guard, world)
+    world.inventory = {"idle": [_row(buy=0.0)]}
+    assert await guard.check_take_profits("g") == 0
+
+
+@pytest.mark.asyncio
+async def test_demand_volatility_ignores_zero_prices(world) -> None:
+    # Ten flat prices of 9.6 and four zero entries: zeros are not prices and must not
+    # raise the volatility. Hold stays 5 days, so exactly 5 days does not fire.
+    world.history = [(9.6, NOW)] * 10 + [(0.0, NOW)] * 4
+    guard = Guard(bid=9.6, ask=9.6)
+    _capture(guard, world)
+    world.inventory = {"idle": [_row(acquired=NOW - 5 * DAY, strategy="demand")]}
+    assert await guard.check_stop_losses("g") == 0
