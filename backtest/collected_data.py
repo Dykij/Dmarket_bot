@@ -80,6 +80,10 @@ class CollectedSalesIndex:
     def __init__(self, copies_by_name: dict[str, list[_Copy]]) -> None:
         self._by_name = {k: sorted(v, key=lambda c: c.date) for k, v in copies_by_name.items()}
 
+    def trades_for(self, name: str) -> list[tuple[float, float, str]]:
+        """All deduplicated sales of `name` as (date, price, type), for market-history models (maker scheme)."""
+        return [(float(c.date), c.price, c.tx) for c in self._by_name.get(name, [])]
+
     def sales_for(self, name: str, at: int, days: int = 30, limit: int = 20) -> list[dict[str, Any]]:
         """Sales of `name` that a bot at time `at` could see, newest first, in the bot's dict shape."""
         copies = self._by_name.get(name)

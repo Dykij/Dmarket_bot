@@ -184,6 +184,7 @@ def run_isolated(
     titles: list[str] | None = None,
     real_sleep: bool = False,
     buy_inverted: bool = True,
+    collected_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one backtest in an isolated temporary directory without touching repo data/."""
     repo_root = Path(__file__).resolve().parent.parent
@@ -222,6 +223,8 @@ def run_isolated(
             end_ts=DEFAULT_WINDOW_END_TS,
         )
         title_inversion_share, title_tick_count = _compute_title_inversion_stats(timeline)
+        from backtest.collected_data import load_collected_dir
+
         bt_cfg = BacktestConfig(
             start_balance_usd=start_balance,
             warmup_end_ts=warmup_end_ts,
@@ -235,6 +238,9 @@ def run_isolated(
             inline_db=True,
             native_hmm=mode in ALGO_MODES,  # the only modes that train the HMM
             buy_inverted=buy_inverted,
+            collected=(
+                load_collected_dir(collected_dir, min_run_id=min_run_id)[:2] if collected_dir else None
+            ),
         )
         sleep_tracker = SleepTracker(
             fast_sleep=not real_sleep,
@@ -289,6 +295,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Disable O4 fast-sleep substitution (for equivalence tests only).",
     )
     parser.add_argument(
+        "--collected-dir",
+        type=Path,
+        default=None,
+        help="Collected sales_/fees_/run_ files (collector 1.3). Without it: no sales, default fee.",
+    )
+    parser.add_argument(
         "--no-buy-inverted",
         action="store_true",
         help="O3b: no purchasable offer on inverted ticks (ask < bid)",
@@ -309,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         titles=titles,
         real_sleep=args.real_sleep,
         buy_inverted=not args.no_buy_inverted,
+        collected_dir=args.collected_dir,
     )
     return 0
 

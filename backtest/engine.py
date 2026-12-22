@@ -66,6 +66,7 @@ class BacktestConfig:
     batch_decision_log: bool = False  # one decision_logs commit per tick (result-preserving)
     inline_db: bool = False  # price_db.run_in_thread without the thread pool (result-preserving)
     native_hmm: bool = False  # Rust HMM calibration if built, see hmm_native.py (result-preserving)
+    collected: Any = None  # (CollectedSalesIndex, FeesTimeline) from collected_data.load_collected_dir, or None
 
 
 # O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
@@ -284,6 +285,8 @@ async def run_backtest(
         balance_provider=lambda: _compute_cash_balance(bt_cfg.start_balance_usd),
         warmup_end_ts=bt_cfg.warmup_end_ts,
         buy_inverted=bt_cfg.buy_inverted,
+        sales_index=(bt_cfg.collected[0] if bt_cfg.collected else None),
+        fees_timeline=(bt_cfg.collected[1] if bt_cfg.collected else None),
     )
     loop = SnipingLoop(client=client)
     _install_loop_overrides(loop, stub_notifier)
