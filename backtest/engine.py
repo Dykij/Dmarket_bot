@@ -67,6 +67,7 @@ class BacktestConfig:
     inline_db: bool = False  # price_db.run_in_thread without the thread pool (result-preserving)
     native_hmm: bool = False  # Rust HMM calibration if built, see hmm_native.py (result-preserving)
     collected: Any = None  # (CollectedSalesIndex, FeesTimeline) from collected_data.load_collected_dir, or None
+    no_capital_limit: bool = False  # signal test: money rules never decide, start_balance_usd is ignored
 
 
 # O5 (2026-12-06): допустимые переопределения Config и их типы; проверяются до любых изменений.
@@ -83,6 +84,21 @@ DECK_PROFILE_2026_12_06: dict[str, Any] = {
     "MIN_SPREAD_PCT": 1.5,
     "MAX_SAME_ITEM_HOLDINGS": 2,
     "PRICE_RANGE_SCAN_ENABLED": False,
+}
+
+# Signal test (criteria, test (a)): every rule below limits money or reacts to the results of
+# earlier trades, so one title would decide what is bought in another. The entry rule, the
+# same-item cap, the price range and the pump detector stay as the bot has them. Kelly, the lock-aware
+# cap, the reserve and the drawdown stops need no switch: they are shares of a balance this large,
+# and sale results are not reported to the risk manager.
+NO_CAPITAL_BALANCE_USD = 1e9
+NO_CAPITAL_CONFIG: dict[str, Any] = {
+    "CAPITAL_VELOCITY_ENABLED": False,
+    "MAX_TOTAL_INVENTORY_VALUE": 1e12,
+    "MAX_TOTAL_INVENTORY_ITEMS": 10**9,
+    # A request-rate workaround of the live bot (config.py), not a trading rule: with 100 the
+    # 200 most expensive titles would never be looked at. scan_rank keeps the difference visible.
+    "MAX_SCAN_TITLES": 10**6,
 }
 
 # Модули, читающие поля профиля через `from src.config import Config`, которых нет среди
@@ -149,6 +165,7 @@ def _snapshot_config_attrs() -> list[tuple[Any, dict[str, Any]]]:
         "MAX_SAME_ITEM_HOLDINGS",
         "MIN_SPREAD_PCT",
         "PRICE_RANGE_SCAN_ENABLED",
+        *(k for k in NO_CAPITAL_CONFIG if k != "CAPITAL_VELOCITY_ENABLED"),
     )
     snaps: list[tuple[Any, dict[str, Any]]] = []
     for cfg_obj in _config_targets():
@@ -189,6 +206,19 @@ def apply_backtest_config(bt_cfg: BacktestConfig) -> None:
             cfg_obj.MAX_SAME_ITEM_HOLDINGS = bt_cfg.max_same_item_holdings
         for key, val in bt_cfg.config_overrides.items():
             setattr(cfg_obj, key, val)
+        if bt_cfg.no_capital_limit:
+            for key, val in NO_CAPITAL_CONFIG.items():
+                setattr(cfg_obj, key, val)
+
+
+def _lift_daily_trade_limit(loop: SnipingLoop) -> None:
+    """The daily trade count is a limit of the account, read once by RiskManager.__init__."""
+    loop.risk.daily_trade_limit = 10**9
+
+
+def _scan_ranks(quotes: dict[str, TickQuote]) -> dict[str, int]:
+    """Place of each title in the bot's own order of scanning: cheapest best_ask first, from 1."""
+    return {t: i for i, t in enumerate(sorted(quotes, key=lambda t: quotes[t].best_ask), start=1)}
 
 
 def _install_loop_overrides(loop: SnipingLoop, stub_notifier: StubNotifier) -> None:
@@ -278,11 +308,12 @@ async def run_backtest(
     ):
         applied_config[flag] = bool(getattr(active_cfg, flag))
     applied_titles = list(active_cfg.TRACKED_TITLES)
+    start_balance = NO_CAPITAL_BALANCE_USD if bt_cfg.no_capital_limit else bt_cfg.start_balance_usd
 
     set_fee_schedule(None)  # process-wide state: do not inherit the fees of the previous run
     stub_notifier = StubNotifier()
     client = FakeDMarketClient(
-        balance_provider=lambda: _compute_cash_balance(bt_cfg.start_balance_usd),
+        balance_provider=lambda: _compute_cash_balance(start_balance),
         warmup_end_ts=bt_cfg.warmup_end_ts,
         buy_inverted=bt_cfg.buy_inverted,
         sales_index=(bt_cfg.collected[0] if bt_cfg.collected else None),
@@ -290,6 +321,8 @@ async def run_backtest(
     )
     loop = SnipingLoop(client=client)
     _install_loop_overrides(loop, stub_notifier)
+    if bt_cfg.no_capital_limit:
+        _lift_daily_trade_limit(loop)
 
     sniping_logger = logging.getLogger("SnipingBot")
     vel_handler = _VelocityLogCounter()
@@ -305,9 +338,9 @@ async def run_backtest(
     exit_shift_count = 0
     cycles_total = 0
     drawdown_freeze_skips = 0
-    peak_equity = bt_cfg.start_balance_usd
+    peak_equity = start_balance
     max_drawdown = 0.0
-    final_equity = bt_cfg.start_balance_usd
+    final_equity = start_balance
 
     native_hmm = load_native_hmm() if bt_cfg.native_hmm else None
     if native_hmm is not None:
@@ -345,11 +378,13 @@ async def run_backtest(
 
                 sell_price = q.best_bid
                 ask_at_exit = q.best_ask
-                fee = sell_price * get_sell_fee_rate(title, sell_price)
+                fee_rate = get_sell_fee_rate(title, sell_price)
+                fee = sell_price * fee_rate
                 pnl = sell_price - buy_price - fee
                 acquired_at = float(item["acquired_at"])  # type: ignore[arg-type]
                 price_db.record_virtual_sale(row_id, sell_price=sell_price, fee_paid=fee)
-                loop.risk.record_trade_outcome(pnl_usd=pnl, trade_type="sell", item_title=title)
+                if not bt_cfg.no_capital_limit:  # a loss streak elsewhere must not block this signal
+                    loop.risk.record_trade_outcome(pnl_usd=pnl, trade_type="sell", item_title=title)
                 closed_trades.append({
                     "row_id": row_id,
                     "title": title,
@@ -363,6 +398,8 @@ async def run_backtest(
                     "exit_ts": tick_ts,
                     "hold_seconds": int(tick_ts - acquired_at),
                 })
+                if bt_cfg.no_capital_limit:
+                    closed_trades[-1]["fee_rate"] = fee_rate
 
             ids_before = {
                 int(it["id"])  # type: ignore[arg-type]
@@ -377,6 +414,7 @@ async def run_backtest(
             if loop._background_tasks:
                 await asyncio.gather(*list(loop._background_tasks), return_exceptions=True)
 
+            ranks = _scan_ranks(quotes) if bt_cfg.no_capital_limit else {}
             for it in price_db.get_virtual_inventory(status="idle", only_unlocked=False):
                 rid = int(it["id"])  # type: ignore[arg-type]
                 if rid not in ids_before:
@@ -394,6 +432,8 @@ async def run_backtest(
                             "bid_count": q_buy.bid_count,
                             "inverted": q_buy.best_ask < q_buy.best_bid,
                         })
+                        if bt_cfg.no_capital_limit:
+                            buy_trades[-1]["scan_rank"] = ranks[t_name]
 
             # Mark equity at end of tick
             open_items = _held_positions()
@@ -406,7 +446,7 @@ async def run_backtest(
                 * (1 - get_sell_fee_rate())
                 for it in open_items
             )
-            cash = _compute_cash_balance(bt_cfg.start_balance_usd)
+            cash = _compute_cash_balance(start_balance)
             equity = cash + open_val
             if equity > peak_equity:
                 peak_equity = equity
@@ -477,14 +517,15 @@ async def run_backtest(
 
     return {
         "mode": bt_cfg.mode,
+        "no_capital_limit": bool(bt_cfg.no_capital_limit),
         "buy_inverted": bt_cfg.buy_inverted,
         "ticks_total": len(timeline),
         "cycles_total": cycles_total,
         "velocity_skips": vel_handler.count,
         "soft_halt_rejections": soft_halt_handler.count,
         "drawdown_freeze_skips": drawdown_freeze_skips,
-        "start_balance_usd": round(bt_cfg.start_balance_usd, 6),
-        "final_cash_usd": round(_compute_cash_balance(bt_cfg.start_balance_usd), 6),
+        "start_balance_usd": round(start_balance, 6),
+        "final_cash_usd": round(_compute_cash_balance(start_balance), 6),
         "final_equity_usd": round(final_equity, 6),
         "peak_equity_usd": round(peak_equity, 6),
         "max_drawdown": round(max_drawdown, 6),

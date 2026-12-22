@@ -185,6 +185,7 @@ def run_isolated(
     real_sleep: bool = False,
     buy_inverted: bool = True,
     collected_dir: Path | None = None,
+    no_capital_limit: bool = False,
 ) -> dict[str, Any]:
     """Run one backtest in an isolated temporary directory without touching repo data/."""
     repo_root = Path(__file__).resolve().parent.parent
@@ -238,6 +239,7 @@ def run_isolated(
             inline_db=True,
             native_hmm=mode in ALGO_MODES,  # the only modes that train the HMM
             buy_inverted=buy_inverted,
+            no_capital_limit=no_capital_limit,
             collected=(
                 load_collected_dir(collected_dir, min_run_id=min_run_id)[:2] if collected_dir else None
             ),
@@ -285,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--snapshots-dir", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--mode", required=True, choices=["M0", "M1", "M1-E3", "M1-S0", *ALGO_MODES])
-    parser.add_argument("--start-balance", type=float, required=True)
+    parser.add_argument("--start-balance", type=float, default=None)
     parser.add_argument("--min-run-id", type=int, required=True)
     parser.add_argument("--warmup-end-ts", type=int, default=1792673400)
     parser.add_argument("--titles-json", type=Path, default=None)
@@ -305,7 +307,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="O3b: no purchasable offer on inverted ticks (ask < bid)",
     )
+    parser.add_argument(
+        "--no-capital-limit",
+        action="store_true",
+        help="Signal test: money rules never decide (engine.NO_CAPITAL_CONFIG). Excludes --start-balance.",
+    )
     args = parser.parse_args(argv)
+    if args.no_capital_limit == (args.start_balance is not None):
+        parser.error("give either --start-balance or --no-capital-limit")
 
     titles = None
     if args.titles_json is not None:
@@ -315,13 +324,14 @@ def main(argv: list[str] | None = None) -> int:
         snapshots_dir=args.snapshots_dir,
         output_json=args.output_json,
         mode=args.mode,
-        start_balance=args.start_balance,
+        start_balance=args.start_balance or 0.0,  # not used with --no-capital-limit
         warmup_end_ts=args.warmup_end_ts,
         min_run_id=args.min_run_id,
         titles=titles,
         real_sleep=args.real_sleep,
         buy_inverted=not args.no_buy_inverted,
         collected_dir=args.collected_dir,
+        no_capital_limit=args.no_capital_limit,
     )
     return 0
 
