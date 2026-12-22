@@ -51,13 +51,17 @@ cp .env.example .env
 | `HEALTH_PORT`, `HEALTH_HOST`, `HEALTH_USERNAME`, `HEALTH_PASSWORD` | `src/utils/health_server.py` | HTTP `/healthz`, `/readyz`, `/metrics`; выключен, пока `HEALTH_PORT` не задан; по умолчанию `127.0.0.1` |
 | `LOG_LEVEL` | `src/__main__.py:34` | `INFO` по умолчанию |
 
-`.env.example` содержит много переменных, которые код больше не читает (`DATABASE_URL`, `REDIS_URL`, `SENTRY_DSN`, `MAX_TRADE_VALUE`, `ALLOWED_USERS` и др.), и не содержит `TELEGRAM_ADMIN_IDS` — ориентируйтесь на таблицу выше.
+`.env.example` содержит много переменных, которые код больше не читает (`DATABASE_URL`, `REDIS_URL`, `SENTRY_DSN`, `MAX_TRADE_VALUE`, `ALLOWED_USERS` и др.) — ориентируйтесь на таблицу выше. `TELEGRAM_ADMIN_IDS` добавлена 2026-12-22.
 
 Торговые пороги (`BALANCE_RESERVE_USD`, `MAX_SNIPING_PRICE_*`, `DRAWDOWN_FREEZE_*`, `LOCK_AWARE_*`, `CAPITAL_VELOCITY_*` и др.) — поля `Config` в `src/config.py`; менять их можно только после полного бэктеста (`AGENTS.md`).
 
 ## Telegram-панель
 
 Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/shadow`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`.
+
+Все команды есть в меню Telegram. В DRY_RUN `/balance`, `/portfolio` и `/daily` считают деньги вместе с симулированными покупками и продажами (`src/core/cash.py`).
+
+Нажатия и команды, присланные, пока панель была выключена, при запуске отбрасываются (`drop_pending_updates`), чтобы старое `/start_bot` или `/liquidate` не выполнилось позже.
 
 Предметы с пометкой `exclusive` не продаются автоматически и через `/sell` (`AGENTS.md`, Key Invariants).
 

@@ -101,6 +101,7 @@ class TestStageExecute:
     async def test_execute_calls_buy_with_all_items(self):
         orch = _make_orchestrator()
         orch.client.get_real_balance = AsyncMock(return_value=100.0)
+        orch._execute_instant_buys = AsyncMock(return_value=5.0)
 
         ctx = _make_ctx()
         ctx.instant_buys = [
@@ -113,7 +114,7 @@ class TestStageExecute:
         orch._execute_instant_buys.assert_called_once()
         call_kwargs = orch._execute_instant_buys.call_args[1]
         assert len(call_kwargs["instant_buys"]) == 2
-        assert result.total_spent == 13.0
+        assert result.total_spent == 5.0  # Item B was not bought: only paid money is counted
 
     @pytest.mark.asyncio
     async def test_execute_passes_effective_balance_to_buy(self):

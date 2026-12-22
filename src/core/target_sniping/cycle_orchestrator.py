@@ -405,13 +405,12 @@ class CycleOrchestrator:
         effective_now = max(0.0, ctx.balance_during - Config.BALANCE_RESERVE_USD)
 
         try:
-            await self._execute_instant_buys(
+            ctx.total_spent += await self._execute_instant_buys(
                 instant_buys=ctx.instant_buys,
                 current_balance=effective_now,
                 game_id=ctx.game_id,
                 total_cash_usd=ctx.balance_during,
             )
-            ctx.total_spent += sum(b.get("base_price", 0.0) for b in ctx.instant_buys)
         except Exception as e:
             logger.warning(f"[EXECUTE] instant buys failed: {e}")
 

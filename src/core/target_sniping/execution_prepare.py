@@ -179,6 +179,8 @@ class _BatchPrepareMixin:
                         game_id=game_id,
                         item_title=item_data["title"],
                         available_cash_usd=available_balance if _has_equity else None,
+                        best_bid=float(item_data.get("best_bid") or 0.0),
+                        best_ask=float(item_data.get("best_ask") or 0.0),
                     )
                     if not risk_check.allowed:
                         logger.warning(

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-22 — Numbers of the cycle report and the price history switch (cycle-numbers)
+- **Before:** `[BALANCE] Spent/Earned` counted every candidate, also the ones that were not bought; the liquidity cost line `[LVaR AUDIT]` was never printed because nothing set the prices it read; `.env.example` did not name `PRICE_HISTORY_RECORDING_ENABLED`, so nobody could know that PumpDetector, `is_crashing`, wash trading and volatility checks have no data by default.
+- **After:** `Spent` is the money of the buys that went through; the audit line is printed with the bid and the ask of the item; both variables of the recording are described in `.env.example` with the old default (off).
+- **How:** `_execute_instant_buys` returns the money spent; `pre_trade_check(best_bid=, best_ask=)`; `.env.example`; +3 tests (`tests/unit/test_cycle_report_numbers.py`), 1 test of the old sum corrected.
+- **Why:** logs for later analysis. No buy or sell decision changes.
+- **Verification:** the 3 tests and the corrected one fail on the old code and pass on the new one.
+
 ### 2026-12-22 — Telegram alerts and reports arrive once and whole (tg-alerts)
 - **Before:** a report that waited in the queue counted as not sent and was queued again every 3 cycles; an alert with `<`, `>` or `&` (error text, stack, risk event) or cut in the middle of a tag was refused by Telegram and lost; the incident alert called the notifier with wrong arguments. One 429 of DMarket was counted in every cycle until its counter decayed. The weekly report showed negative numbers after a restart. The launcher required the old name `TELEGRAM_ADMIN_ID`, named a log file nobody wrote, and `kill <pid from the file>` did not stop the bot.
 - **After:** a queued report is sent once; user text is escaped, long messages are cut with their tags closed, and a message whose markup is refused is sent again as plain text; counters and the weekly comparison are correct; the launcher accepts `TELEGRAM_ADMIN_IDS`, the log file is written, the PID file holds the PID of the bot.

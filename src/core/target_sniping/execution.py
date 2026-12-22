@@ -64,15 +64,15 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
         current_balance: float,
         game_id: str = "",
         total_cash_usd: float | None = None,
-    ) -> None:
-        """Execute a batch of instant buys.
+    ) -> float:
+        """Execute a batch of instant buys. Returns the money spent: only the buys that went through.
 
         ``current_balance`` is spendable cash (already net of BALANCE_RESERVE_USD);
         ``total_cash_usd`` is the full cash balance used for equity/drawdown. When it
         is None, ``current_balance`` is used for both (legacy behaviour).
         """
         if not instant_buys:
-            return
+            return 0.0
 
         verified_buys, available_balance = await self._prepare_execution_batch(
             instant_buys=instant_buys,
@@ -81,7 +81,7 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
             total_cash_usd=total_cash_usd,
         )
         if not verified_buys:
-            return
+            return 0.0
 
         await self._simulate_network_latency()
         self._maybe_inject_error("buy_items")
@@ -92,12 +92,13 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
         except Exception as e:
             if "CircuitOpen" in type(e).__name__ or "circuit" in str(e).lower():
                 logger.warning("[CB] Buy blocked by circuit breaker — skipping cycle")
-                return
+                return 0.0
             # RetryError: a buy is retried only when the server certainly did not process it
             not_processed = isinstance(e, RetryError) or _retry_if_not_processed(e)
             if not Config.DRY_RUN and _is_unknown_outcome(e) and not not_processed:
                 await self._record_unanswered_buys(verified_buys, e)
             raise
+        balance_before_buys = available_balance
         successful_offer_ids, bought_items = self._parse_buy_response(buy_response, verified_buys)
 
         is_dry = Config.DRY_RUN
@@ -140,6 +141,7 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
                 is_dry, item_data, successful_offer_ids, item_id, title,
                 base_price, new_dm_item_id, is_rare, game_id, available_balance, list_price
             )
+        return balance_before_buys - available_balance
     
     async def _record_unanswered_buys(self, sent: list[dict[str, Any]], error: Exception) -> None:
         """The request may have gone through: keep the price paid until the inventory answers.
@@ -195,6 +197,8 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
                 game_id=game_id,
                 item_title=title,
                 available_cash_usd=available_balance if batch_equity is not None else None,
+                best_bid=float(item_data.get("best_bid") or 0.0),
+                best_ask=float(item_data.get("best_ask") or 0.0),
             )
             if not risk_check.allowed:
                 logger.warning(
