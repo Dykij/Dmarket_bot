@@ -89,3 +89,43 @@ def test_liquidity_var_audit_line_uses_the_documented_formula(caplog: pytest.Log
     with caplog.at_level(logging.INFO):
         m.pre_trade_check(100.0, 1000.0, best_bid=90.0, best_ask=100.0)
     assert "LVaR=$15.00" in caplog.text
+
+
+def test_kelly_average_win_and_loss_are_not_clamped_to_one_dollar() -> None:
+    """Averages below $1 must stay as they are (the Kelly inputs for cheap skins)."""
+    m = _make_manager()
+    m.record_trade_outcome(0.5, trade_type="sell")
+    assert m._avg_win_usd == pytest.approx(0.5)
+    m.record_trade_outcome(-0.25, trade_type="sell")
+    assert m._avg_loss_usd == pytest.approx(0.25)
+
+
+def test_cold_start_values_are_zero() -> None:
+    m = _make_manager()
+    assert m._avg_win_usd == 0.0
+    assert m._avg_loss_usd == 0.0
+    assert m._last_proposed_size == 0.0
+    assert m.get_state().peak_equity_usd == 0.0
+
+
+def test_balance_reserve_is_subtracted_from_equity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Config, "DRAWDOWN_FREEZE_ENABLED", False)
+    monkeypatch.setattr(Config, "BALANCE_RESERVE_USD", 5.0, raising=False)
+    m = _make_manager()
+    assert m.pre_trade_check(95.0, 100.0).allowed
+    assert not m.pre_trade_check(96.0, 100.0).allowed
+
+
+def test_max_drawdown_seen_keeps_the_deepest_drop(no_freeze) -> None:
+    m = _make_manager(max_drawdown_pct=50.0, soft_halt_drawdown_pct=49.0, initial_equity_usd=100.0)
+    m.pre_trade_check(0.0, 90.0)   # 10% drawdown
+    m.pre_trade_check(0.0, 100.0)  # recovered
+    assert m.get_state().max_drawdown_pct == pytest.approx(10.0)
+
+
+def test_safe_mode_result_is_a_halt(monkeypatch: pytest.MonkeyPatch) -> None:
+    m = _make_manager()
+    m._state_restore_failed = True
+    result = m.pre_trade_check(1.0, 100.0)
+    assert not result.allowed
+    assert result.triggered_halt is True
