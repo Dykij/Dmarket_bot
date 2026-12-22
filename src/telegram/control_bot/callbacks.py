@@ -13,7 +13,7 @@ from aiogram import F, Router, types
 from src.db.price_history import price_db
 
 from .callback_data import MenuCallback
-from .commands.views import build_daily_text
+from .commands.views import build_daily_text, sell_top
 from .formatters import (
     format_analysis,
     format_balance,
@@ -31,7 +31,16 @@ from .keyboards import (
     get_inline_profits_kb,
     get_inline_status_kb,
 )
-from .resilience import dmarket_client, edit_text, fetch_balance_data, fetch_equity, safe_call
+from .resilience import (
+    ack,
+    edit_text,
+    fetch_balance_data,
+    fetch_equity,
+    press_is_fresh,
+    safe_call,
+    show_result,
+    tell,
+)
 from .state import state
 
 logger = logging.getLogger("TelegramControl.callbacks")
@@ -42,7 +51,7 @@ router = Router(name="telegram-control-callbacks")
 @safe_call
 async def cb_start(callback: types.CallbackQuery):
     """Handle start button — delegates to cmd_start_bot."""
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     from .commands.control import cmd_start_bot
     if callback.message and isinstance(callback.message, types.Message):
         await cmd_start_bot(callback.message)
@@ -52,7 +61,7 @@ async def cb_start(callback: types.CallbackQuery):
 @safe_call
 async def cb_stop(callback: types.CallbackQuery):
     """Handle stop button — delegates to cmd_stop_bot."""
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     from .commands.control import cmd_stop_bot
     if callback.message and isinstance(callback.message, types.Message):
         await cmd_stop_bot(callback.message)
@@ -65,7 +74,7 @@ async def cb_balance(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_balance triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     await edit_text(callback.message, "💰 Fetching balance...")
     try:
         balance, equity = await fetch_equity()
@@ -82,7 +91,7 @@ async def cb_inventory(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_inventory triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     idle = price_db.get_virtual_inventory(status='idle', only_unlocked=False)
     selling = price_db.get_virtual_inventory(status='selling')
     sold = price_db.get_virtual_inventory(status='sold')
@@ -98,7 +107,7 @@ async def cb_profits(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_profits triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     sold = price_db.get_virtual_inventory(status='sold')
     idle = price_db.get_virtual_inventory(status='idle', only_unlocked=True)
     text = format_profits_summary(sold, idle, [], detailed=False)
@@ -113,7 +122,7 @@ async def cb_portfolio(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_portfolio triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     try:
         _, equity = await fetch_equity()
         sold = price_db.get_virtual_inventory(status='sold')
@@ -132,7 +141,7 @@ async def cb_daily(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_daily triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     try:
         await edit_text(callback.message, await build_daily_text(), get_inline_daily_kb())
     except Exception as e:
@@ -147,7 +156,7 @@ async def cb_analyze(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_analyze triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     await edit_text(callback.message, "🧠 Running analysis...")
     try:
         from src.analytics.self_reflection import self_reflection
@@ -166,35 +175,11 @@ async def cb_sell_top(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_sell_top triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
-
-    # P1 FIX: Check risk gates before selling
-    from .state import state
-    risk = getattr(state.sniping_loop, "risk", None) if state.sniping_loop else None
-    if risk is not None:
-        risk_state = risk.get_state()
-        if risk_state.drawdown_freeze_active:
-            await edit_text(
-                callback.message,
-                "⚠️ *Drawdown Freeze Active*\n\n"
-                f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
-                "Selling is blocked during drawdown recovery.",
-            )
-            return
-
-    await edit_text(callback.message, "🔍 Finding items to sell...")
+    if not await press_is_fresh(callback):
+        return
+    await tell(edit_text(callback.message, "🔍 Finding items to sell..."))
     try:
-        from src.core.resale_pipeline import ResalePipeline
-        async with dmarket_client() as client:
-            pipeline = ResalePipeline(client)
-            result = await pipeline.sell_inventory_items(max_items=5)
-            listed_count = len(result) if isinstance(result, list) else (result if isinstance(result, int) else 0)
-            if listed_count > 0:
-                text = f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
-            else:
-                text = "🔍 *Sell* — No idle items to list or all are trade-locked."
-            await edit_text(callback.message, text)
-            logger.info("cb_sell_top ok — listed=%s", listed_count)
+        await show_result(callback.message, await sell_top())
     except Exception as e:
         logger.exception("cb_sell_top error: %s", e)
         await edit_text(callback.message, "❌ Sell failed. Check logs.")
@@ -207,7 +192,7 @@ async def cb_refresh_status(callback: types.CallbackQuery):
         await callback.answer()
         return
     logger.info("cb_refresh_status triggered")
-    await callback.answer()  # first: Telegram refuses a late answer
+    await ack(callback)
     st = await state.status()
     is_running = st["is_running"]
     balance_data = await fetch_balance_data()
@@ -221,3 +206,20 @@ async def cb_refresh_status(callback: types.CallbackQuery):
 async def cb_noop(callback: types.CallbackQuery):
     """No-op for buttons that reflect state (e.g., '🟡 RUNNING' shows but does nothing)."""
     await callback.answer()
+
+
+# ============================================================
+# Anything no handler took. bot.py includes this router last.
+# ============================================================
+@router.callback_query()
+@safe_call
+async def cb_unknown(callback: types.CallbackQuery):
+    """A button of an older version: without an answer it keeps spinning."""
+    logger.info("Unknown button: %r", callback.data)
+    await callback.answer("This button is outdated. Send /start", show_alert=True)
+
+
+@router.message()
+@safe_call
+async def msg_unknown(message: types.Message):
+    await message.answer("🤷 I do not know this command. See /help")

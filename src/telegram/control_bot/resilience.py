@@ -3,12 +3,17 @@ resilience.py — Error handling decorators and retry utilities.
 
 Provides:
 - safe_call: wraps a handler so exceptions are reported to the user, not the dispatcher
+- tell / ack: a message or an answer to a press whose failure must not stop the action
+- press_is_fresh: a press that sells must not run late
+- edit_text / show_result: change the bot's message; a result is sent anew if that fails
+- SALE_LOCK: one sale from Telegram at a time
 - retry_async: exponential backoff for retriable errors
 - dmarket_client: async context manager that creates + closes DMarketAPIClient safely
 
 v15.2: Uses tenacity for retry logic.
 """
 
+import asyncio
 import functools
 import logging
 from collections.abc import Awaitable, Callable
@@ -79,6 +84,47 @@ async def edit_text(
     except TelegramBadRequest as e:
         if "message is not modified" not in e.message:
             raise
+
+
+async def tell(sending: Awaitable[Any]) -> bool:
+    """Send something the action does not depend on: a failure is logged, not raised."""
+    try:
+        await sending
+        return True
+    except Exception as e:
+        logger.warning("Telegram did not take a message: %s", e)
+        return False
+
+
+async def ack(callback: types.CallbackQuery) -> None:
+    """Stop the spinner of the button. Telegram refuses a late answer; the button must work anyway."""
+    await tell(callback.answer())
+
+
+async def press_is_fresh(callback: types.CallbackQuery) -> bool:
+    """For buttons that sell: a press Telegram calls too old was made at other prices, do not run it."""
+    try:
+        await callback.answer()
+        return True
+    except TelegramBadRequest as e:
+        logger.warning("An old press was not executed: %s", e)
+        if isinstance(callback.message, types.Message):
+            await callback.message.answer("⌛ This press arrived too late and was NOT executed. Send the command again.")
+        return False
+
+
+async def show_result(message: types.Message, text: str) -> None:
+    """The outcome of an action: in place of the bot's message, or as a new one if the edit fails."""
+    try:
+        await edit_text(message, text)
+    except Exception as e:
+        logger.warning("The result could not replace the message, sending a new one: %s", e)
+        await message.answer(text)
+
+
+# /liquidate, /sell and SELL-TOP take the same items: two at once could list one item twice
+SALE_LOCK = asyncio.Lock()
+SALE_RUNNING = "⏳ Another sale is already running. Wait for its result."
 
 
 async def retry_async(

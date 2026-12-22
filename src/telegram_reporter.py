@@ -204,16 +204,15 @@ class TelegramReporter:
             sum(self._session_cycle_times) /
             max(len(self._session_cycle_times), 1)
         )
-        max_balance = max(
-            self._last_balance,
-            float(self._db.get_state("report_max_balance") or "0"),
-        )
-        min_balance = min(
-            self._last_balance,
-            float(self._db.get_state("report_min_balance") or self._last_balance),
-        )
-        # Persist for next report
-        self._state_after_send = {"report_max_balance": max_balance, "report_min_balance": min_balance}
+        # The first report leaves before the first balance is known: 0 is "unknown", not a minimum.
+        # Zeros saved by older versions are left out too.
+        saved = (float(self._db.get_state(f"report_{end}_balance") or "0") for end in ("min", "max"))
+        known = [b for b in (self._last_balance, *saved) if b > 0]
+        balance_range = "n/a"
+        if known:
+            min_balance, max_balance = min(known), max(known)
+            balance_range = f"${min_balance:.2f} - ${max_balance:.2f}"
+            self._state_after_send = {"report_max_balance": max_balance, "report_min_balance": min_balance}
 
         lines = [
             "<b>DAILY REPORT</b>",
@@ -223,7 +222,7 @@ class TelegramReporter:
             f"429 errors: {self._session_429}",
             f"Avg cycle: {avg_time:.1f}s",
             f"Balance: ${self._last_balance:.2f}",
-            f"Balance range: ${min_balance:.2f} - ${max_balance:.2f}",
+            f"Balance range (all time): {balance_range}",
             f"Drawdown: {self._last_drawdown:.1f}%",
         ]
         stats = await self._safe_get_stats()

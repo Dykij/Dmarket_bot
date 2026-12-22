@@ -7,6 +7,7 @@ the kill-switch that cancels all DMarket offers.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -25,7 +26,7 @@ from src.telegram.control_bot.commands.panic_offers import (  # noqa: F401
 from ..callback_data import ConfirmCallback
 from ..formatters import escape_md
 from ..keyboards import BTN_PANIC, BTN_START, BTN_STOP
-from ..resilience import safe_call
+from ..resilience import SALE_LOCK, SALE_RUNNING, press_is_fresh, safe_call, show_result, tell
 from ..state import state
 
 logger = logging.getLogger("TelegramControl.commands.control")
@@ -73,10 +74,11 @@ async def cmd_stop_bot(message):
 @router.message(F.text == BTN_PANIC)
 @safe_call
 async def cmd_panic(message):
-    await message.answer(
+    # In the background: with Telegram unreachable the bot must still stop, and at once
+    announced = asyncio.create_task(tell(message.answer(
         "🔥 *PANIC PROTOCOL INITIATED*\n"
         "Stopping bot and cancelling all offers..."
-    )
+    )))
 
     # 1. Stop sniping task, close and reset running client in state.py (re-creation handled in _cancel_all_offers if needed)
     stop_ok = "no"
@@ -105,6 +107,12 @@ async def cmd_panic(message):
     except Exception:
         logger.exception("PANIC: _cancel_all_offers failed unexpectedly")
 
+    logger.warning(
+        "PANIC result: stop_ok=%s list_complete=%s skipped_no_id=%s %s",
+        stop_ok, list_complete, skipped_no_id, counts,
+    )
+    await announced
+
     confirmed = counts["confirmed"]
     is_empty_full = (
         confirmed == 0
@@ -118,9 +126,9 @@ async def cmd_panic(message):
     )
 
     if confirmed > 0:
-        await message.answer(f"🗑 Cancelled {confirmed} offers.")
+        await tell(message.answer(f"🗑 Cancelled {confirmed} offers."))
     elif is_empty_full:
-        await message.answer("✅ No active offers found.")
+        await tell(message.answer("✅ No active offers found."))
 
     report_text = _format_panic_report(
         scope=Config.GAME_ID,
@@ -236,14 +244,25 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    if state.client is None:
-        await callback.message.edit_text("❌ Bot client unavailable. Start the bot first.")
-        await callback.answer()
+    if not await press_is_fresh(callback):
         return
 
-    # Remove buttons immediately to prevent double-click
-    await callback.message.edit_text("💧 *LIQUIDATION IN PROGRESS*\nSelling all unlocked inventory at best bid...")
-    await callback.answer()
+    if state.client is None:
+        await callback.message.edit_text("❌ Bot client unavailable. Start the bot first.")
+        return
+
+    if SALE_LOCK.locked():  # a second press, or the button of a second dialog
+        await callback.message.answer(SALE_RUNNING)
+        return
+    async with SALE_LOCK:
+        await _liquidate(callback)
+
+
+async def _liquidate(callback: types.CallbackQuery) -> None:
+    """Sell everything and show the outcome. The caller holds SALE_LOCK."""
+    message = callback.message
+    # Also removes the buttons
+    await tell(message.edit_text("💧 *LIQUIDATION IN PROGRESS*\nSelling all unlocked inventory at best bid..."))
 
     from src.core.target_sniping.position_guard import _PositionGuardMixin
     guard = _PositionGuardMixin()
@@ -253,11 +272,11 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery):
         result = await guard.emergency_liquidate_all(Config.GAME_ID)
     except Exception:
         logger.exception("Liquidation failed")
-        await callback.message.edit_text("❌ Liquidation failed. Check logs for details.")
+        await show_result(message, "❌ Liquidation failed. Check logs for details.")
         return
 
-    await callback.message.edit_text(_liquidation_report(result))
     logger.warning(f"LIQUIDATION executed by admin {callback.from_user.id}: {result}")
+    await show_result(message, _liquidation_report(result))
 
 
 @router.callback_query(ConfirmCallback.filter((F.action == "no") & (F.context == "liquidate")))

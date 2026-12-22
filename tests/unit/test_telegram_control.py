@@ -174,8 +174,7 @@ class TestSellRiskGate:
         mock_state = MagicMock()
         mock_state.sniping_loop = mock_loop
 
-        # cmd_sell_top does `from ..state import state` — patch at source module
-        with patch.dict("src.telegram.control_bot.state.__dict__", {"state": mock_state}):
+        with patch("src.telegram.control_bot.commands.views.state", mock_state):
             from src.telegram.control_bot.commands.views import cmd_sell_top
             await cmd_sell_top(mock_message)
 

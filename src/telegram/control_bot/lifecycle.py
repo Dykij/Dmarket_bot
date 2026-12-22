@@ -46,7 +46,6 @@ async def set_commands(bot: Bot) -> None:
         types.BotCommand(command="prices", description="📊 Held items (buy price)"),
         types.BotCommand(command="chart", description="📈 Equity chart"),
         types.BotCommand(command="pnl", description="📊 Daily P&L chart"),
-        types.BotCommand(command="shadow", description="🕶️ Shadow trading status"),
         types.BotCommand(command="test", description="🧪 Test arbitrage for an item"),
         types.BotCommand(command="settings", description="⚙️ View config"),
         types.BotCommand(command="clock", description="🕐 Clock sync status"),

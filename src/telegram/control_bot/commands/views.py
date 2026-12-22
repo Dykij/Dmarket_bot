@@ -39,7 +39,14 @@ from ..keyboards import (
     get_inline_profits_kb,
     get_inline_status_kb,
 )
-from ..resilience import dmarket_client, fetch_balance_data, fetch_equity, safe_call
+from ..resilience import (
+    SALE_LOCK,
+    SALE_RUNNING,
+    dmarket_client,
+    fetch_balance_data,
+    fetch_equity,
+    safe_call,
+)
 from ..state import state
 
 logger = logging.getLogger("TelegramControl.commands.views")
@@ -160,37 +167,39 @@ async def cmd_analyze(message):
 # ============================================================
 # Sell-Top
 # ============================================================
+async def sell_top() -> str:
+    """List up to 5 idle items and return the text to show. Used by /sell and the SELL-TOP button."""
+    # P1 FIX: Check risk gates before selling (same as main pipeline)
+    risk = getattr(state.sniping_loop, "risk", None) if state.sniping_loop else None
+    if risk is not None:
+        risk_state = risk.get_state()
+        # Block if drawdown freeze is active — same gate as main pipeline
+        if risk_state.drawdown_freeze_active:
+            return (
+                "⚠️ *Drawdown Freeze Active*\n\n"
+                f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
+                "Selling is blocked during drawdown recovery.\n"
+                "The bot will auto-sell when recovery threshold is reached."
+            )
+    if SALE_LOCK.locked():
+        return SALE_RUNNING
+    from src.core.resale_pipeline import ResalePipeline
+    async with SALE_LOCK, dmarket_client() as client:
+        result = await ResalePipeline(client).sell_inventory_items(max_items=5)
+    listed_count = len(result) if isinstance(result, list) else (result if isinstance(result, int) else 0)
+    logger.info("sell_top ok — listed=%s", result)
+    if listed_count > 0:
+        return f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
+    return "🔍 *Sell* — No idle items to list or all are trade-locked."
+
+
 @router.message(Command("sell"))
 @router.message(F.text == BTN_SELL_TOP)
 @safe_call
 async def cmd_sell_top(message):
     logger.info("cmd_sell_top by user %s", message.from_user.id)
 
-    # P1 FIX: Check risk gates before selling (same as main pipeline)
-    from ..state import state
-    risk = getattr(state.sniping_loop, "risk", None) if state.sniping_loop else None
-    if risk is not None:
-        risk_state = risk.get_state()
-        # Block if drawdown freeze is active — same gate as main pipeline
-        if risk_state.drawdown_freeze_active:
-            await message.answer(
-                "⚠️ *Drawdown Freeze Active*\n\n"
-                f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
-                "Selling is blocked during drawdown recovery.\n"
-                "The bot will auto-sell when recovery threshold is reached."
-            )
-            return
-    from src.core.resale_pipeline import ResalePipeline
-    async with dmarket_client() as client:
-        pipeline = ResalePipeline(client)
-        result = await pipeline.sell_inventory_items(max_items=5)
-        listed_count = len(result) if isinstance(result, list) else (result if isinstance(result, int) else 0)
-        if listed_count > 0:
-            text = f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
-        else:
-            text = "🔍 *Sell* — No idle items to list or all are trade-locked."
-        await message.answer(text)
-        logger.info("cmd_sell_top ok — listed=%s items", result)
+    await message.answer(await sell_top())
 
 
 # ============================================================
@@ -265,6 +274,13 @@ async def cmd_shadow(message):
         return
 
     status = live_shadow.get_status()
+    if not status["cycles"]:
+        # Nothing calls live_shadow.feed_cycle: zeros here would look like a result
+        await message.answer(
+            "🕶️ *Shadow trading has no data.* It is not connected to the trading loop, "
+            "so there is nothing to compare yet."
+        )
+        return
     text = (
         f"🕶️ *Live Shadow Trading*\n\n"
         f"Cycles: {status['cycles']} | Balance: ${status['balance']:.2f}\n"

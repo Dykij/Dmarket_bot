@@ -30,6 +30,8 @@ from ..resilience import retry_async, safe_call
 logger = logging.getLogger("TelegramControl.commands.test")
 router = Router(name="telegram-control-test")
 
+MAX_ITEM_NAME = 200  # CS2 names are shorter; the name is repeated in the answer (Telegram: 4096)
+
 
 # ============================================================
 # FSM for /test flow
@@ -107,6 +109,9 @@ async def cmd_test_receive(message, state: FSMContext):
 
 async def _do_test(message, item_name: str) -> None:
     """Run the actual arbitrage test (DMarket data only)."""
+    if len(item_name) > MAX_ITEM_NAME:
+        await message.answer(f"❌ The item name is too long (over {MAX_ITEM_NAME} characters).")
+        return
     safe_name = code_md(item_name)
     await message.answer(f"⏳ Testing {safe_name}...")
 

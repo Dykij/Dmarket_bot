@@ -20,7 +20,7 @@ from src.core.target_sniping.position_guard import _PositionGuardMixin, _run_db
 from src.utils.fee_utils import get_total_fee_rate
 
 from ..callback_data import SellItemCallback
-from ..resilience import safe_call
+from ..resilience import ack, edit_text, press_is_fresh, safe_call, show_result, tell
 from ..state import state
 
 logger = logging.getLogger("TelegramControl.commands.sell_item")
@@ -219,14 +219,13 @@ async def cb_sell_item_pick(
         await callback.answer()
         return
 
+    await ack(callback)
     if state.client is None:
-        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start\\_bot")
-        await callback.answer()
+        await edit_text(callback.message, "❌ Bot is not running. Start the bot first with /start\\_bot")
         return
 
     text, kb = await prepare_sell_item(state.client, callback_data.row_id)
-    await callback.message.edit_text(text, reply_markup=kb)
-    await callback.answer()
+    await edit_text(callback.message, text, reply_markup=kb)
 
 
 @router.callback_query(SellItemCallback.filter(F.action == "yes"))
@@ -239,13 +238,13 @@ async def cb_sell_item_confirm(
         await callback.answer()
         return
 
+    if not await press_is_fresh(callback):
+        return
     if state.client is None:
-        await callback.message.edit_text("❌ Bot is not running. Start the bot first with /start\\_bot")
-        await callback.answer()
+        await edit_text(callback.message, "❌ Bot is not running. Start the bot first with /start\\_bot")
         return
 
-    await callback.message.edit_text("⏳ *Selling item...*")
-    await callback.answer()
+    await tell(edit_text(callback.message, "⏳ *Selling item...*"))
 
     result = await execute_sell_item(state.client, callback_data.row_id)
     reason = result["reason"]
@@ -255,18 +254,18 @@ async def cb_sell_item_confirm(
             heading = f"✅ *Item Sold{excl_tag}* (DRY\\_RUN)"
         else:
             heading = f"✅ *Item Listed for Sale{excl_tag}*"
-        await callback.message.edit_text(
+        await show_result(callback.message,
             f"{heading}\n"
             f"Price: ${result['price']:.2f}"
         )
     elif reason == "not_available":
-        await callback.message.edit_text("❌ Item is not available (locked, already listed, or sold).")
+        await show_result(callback.message, "❌ Item is not available (locked, already listed, or sold).")
     elif reason == "in_progress":
         logger.info("[SELL-ITEM] duplicate confirm for row %s ignored", callback_data.row_id)
     elif reason == "no_bid":
-        await callback.message.edit_text("❌ No current bid — not selling.")
+        await show_result(callback.message, "❌ No current bid — not selling.")
     else:
-        await callback.message.edit_text("❌ Sale failed. Check logs for details.")
+        await show_result(callback.message, "❌ Sale failed. Check logs for details.")
 
 
 @router.callback_query(SellItemCallback.filter(F.action == "no"))

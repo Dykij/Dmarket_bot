@@ -6,13 +6,17 @@ bot.py — Main entry point: create bot/dispatcher, wire routers, run main().
 - main(): wires everything together, starts polling
 """
 
+import asyncio
 import logging
 import time
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+from aiogram.enums import ChatType, ParseMode
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter, TelegramServerError
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.methods import GetUpdates
 
 from .callback_data import MenuCallback
 from .callbacks import router as cb_router
@@ -90,8 +94,32 @@ class ThrottlingMiddleware:
         return await handler(event, data)
 
 
+class RetryAfterMiddleware(BaseRequestMiddleware):
+    """Sends a call again when Telegram answered 429 and asked to wait a short time.
+
+    https://core.telegram.org/bots/api#responseparameters (retry_after). Without it the
+    answer to a command was lost. Polling is left alone: aiogram has its own backoff for it.
+    """
+
+    MAX_WAIT_S = 30.0
+    ATTEMPTS = 3
+
+    async def __call__(self, make_request, bot, method):
+        for _ in range(self.ATTEMPTS - 1):
+            try:
+                return await make_request(bot, method)
+            except TelegramRetryAfter as e:
+                if isinstance(method, GetUpdates) or e.retry_after > self.MAX_WAIT_S:
+                    raise
+                logger.warning("Telegram 429 on %s, waiting %ss", type(method).__name__, e.retry_after)
+                await asyncio.sleep(e.retry_after)
+        return await make_request(bot, method)
+
+
 class AdminOnlyMiddleware:
     """Blocks all non-admin messages and callbacks before they reach handlers.
+
+    Works in the private chat only: in a group everybody would see the balance.
 
     This MUST run before the ThrottlingMiddleware so unauthorized
     users cannot cause rate-limiting side-effects.
@@ -107,7 +135,9 @@ class AdminOnlyMiddleware:
 
         if isinstance(event, (Message, CallbackQuery)):
             user_id = event.from_user.id if event.from_user else None
-            if user_id is None or not is_admin(user_id):
+            shown_in = event.message if isinstance(event, CallbackQuery) else event
+            private = shown_in is None or shown_in.chat.type == ChatType.PRIVATE
+            if user_id is None or not is_admin(user_id) or not private:
                 if isinstance(event, CallbackQuery):
                     await event.answer("⛔ Access denied", show_alert=True)
                 return  # Block the event silently
@@ -128,6 +158,7 @@ def create_bot() -> tuple[Bot, Dispatcher]:
         token=_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.MARKDOWN),
     )
+    bot.session.middleware(RetryAfterMiddleware())
     storage = MemoryStorage()
     dp = Dispatcher(storage=storage)
     dp.message.middleware(AdminOnlyMiddleware())
@@ -151,6 +182,27 @@ def _lazy_bot() -> tuple[Bot, Dispatcher]:
 # ============================================================
 # Main entry point
 # ============================================================
+START_RETRY_S = (2.0, 60.0)  # first and longest pause between attempts to reach Telegram at the start
+
+
+async def _drop_old_updates(bot: Bot) -> None:
+    """Forget updates sent while the bot was off; wait for the network as long as it takes.
+
+    Telegram keeps unread updates for 24 h: an old START, SELL or LIQUIDATE press must not run now.
+    The call also removes a webhook, with which getUpdates does not work.
+    """
+    pause, longest = START_RETRY_S
+    while True:
+        try:
+            await bot.delete_webhook(drop_pending_updates=True)
+            return
+        except (TelegramNetworkError, TelegramServerError, TelegramRetryAfter) as e:
+            wait = max(pause, getattr(e, "retry_after", 0))
+            logger.warning("Telegram is not reachable (%s), next attempt in %.0fs", type(e).__name__, wait)
+            await asyncio.sleep(wait)
+            pause = min(pause * 2, longest)
+
+
 async def main() -> None:
     """Main entry point: wire routers, start polling (aiogram stops it on SIGINT/SIGTERM)."""
     logger.info("Telegram Control Bot starting...")
@@ -161,20 +213,21 @@ async def main() -> None:
     bot, dp = _lazy_bot()
     dp.include_router(master_router)
 
-    # Telegram keeps unread updates for 24 h: an old START, SELL or LIQUIDATE press must not run now.
-    # The call also removes a webhook, with which getUpdates does not work.
-    await bot.delete_webhook(drop_pending_updates=True)
-    await set_commands(bot)
-    await on_startup(bot)
-    logger.info("Starting polling...")
     try:
+        await _drop_old_updates(bot)
+        for step in (set_commands, on_startup):
+            try:
+                await step(bot)
+            except Exception as e:  # the menu and the greeting are not worth a stopped bot
+                logger.warning("Start step failed, going on: %s", e)
+        logger.info("Starting polling...")
         await dp.start_polling(
             bot,
             allowed_updates=dp.resolve_used_update_types(),
             close_bot_session=False,  # on_shutdown still says goodbye and closes it
         )
     except Exception:
-        logger.exception("Polling crashed")
+        logger.exception("Control bot crashed")
         raise  # a non-zero exit code for the launcher
     finally:
         await on_shutdown(bot)
