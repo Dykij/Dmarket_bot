@@ -78,10 +78,13 @@ class _TelegramNotifier:
         "critical": 1.0,      # daily loss limit — almost never throttled
     }
 
-    # After N consecutive failures new messages are dropped for COOLDOWN_S
-    # seconds; then one probe is sent, and its success closes the circuit.
+    # After N consecutive failures nothing is sent for COOLDOWN_S seconds, new
+    # messages wait in the queue; then one probe is sent, and its success closes the circuit.
     CB_FAIL_THRESHOLD: int = 5
     CB_COOLDOWN_S: float = 300.0  # 5 min
+
+    # A network error or a 5xx answer does not say what Telegram wants: the alert waits this long, then is resent.
+    TRANSIENT_RETRY_S: float = 30.0
 
     MAX_TEXT: int = 4000  # Telegram hard cap is 4096
     MAX_PENDING: int = 200  # per severity; beyond it the oldest message is dropped and logged
@@ -177,6 +180,11 @@ class _TelegramNotifier:
         if task is None or task.done():
             self._flush_tasks[severity] = asyncio.create_task(self._flush(severity))
 
+    def _retry_later(self, severity: str, text: str, parse_mode: str, silent: bool) -> None:
+        """Put an alert back at the front of the queue after a transient failure (no alert is lost)."""
+        self._retry_at = max(self._retry_at, time.time() + self.TRANSIENT_RETRY_S)
+        self._hold(severity, text, parse_mode, silent, first=True)
+
     def _take_batch(self, severity: str) -> tuple[str, str, bool]:
         """Pop waiting messages that fit into one Telegram message, oldest first."""
         queue = self._pending[severity]
@@ -222,7 +230,8 @@ class _TelegramNotifier:
         # concerns: throttle is rate-limiting, CB is fault-isolation).
         if self._cb_is_open():
             self._cb_total_short_circuits += 1
-            return "failed"
+            self._hold(severity, text, parse_mode, silent)
+            return "queued"
 
         if self._should_throttle(severity) or self._pending.get(severity):
             self._total_throttled += 1
@@ -266,10 +275,10 @@ class _TelegramNotifier:
                 body = await resp.text()
                 # 429 = rate limited by Telegram; back off
                 if resp.status == 429:
+                    # Not a fault of the service: the answer says when to retry, so the breaker stays closed.
                     self._total_failed += 1
                     self._last_sent_at[severity] = time.time()  # force throttle
                     self._retry_at = time.time() + _retry_after_s(body)
-                    self._cb_record_failure()  # CB counts 429s too
                     logger.warning(
                         f"[notifier] Telegram 429 (rate limit): {body[:200]}"
                     )
@@ -282,6 +291,8 @@ class _TelegramNotifier:
                 else:
                     self._total_failed += 1
                     self._cb_record_failure()
+                    if resp.status >= 500:  # Telegram's fault, not the message's: resend later
+                        self._retry_later(severity, text, parse_mode, silent)
                     # Don't spam the log on transient errors
                     now = time.time()
                     if now - self._last_error_log > 60:
@@ -299,6 +310,8 @@ class _TelegramNotifier:
                 # Redact bot token from error message (CVE-2026-27003)
                 safe_err = str(e).replace(self._token, "<REDACTED>") if self._token else str(e)
                 logger.warning(f"[notifier] send failed: {safe_err}")
+            if isinstance(e, (aiohttp.ClientError, OSError, TimeoutError)):  # not a bug of ours
+                self._retry_later(severity, text, parse_mode, silent)
             return False
 
     # ----------------------------------------------------------------

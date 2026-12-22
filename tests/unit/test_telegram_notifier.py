@@ -391,8 +391,14 @@ class TestCircuitBreaker:
         # Send CB_FAIL_THRESHOLD failures
         for _ in range(n.CB_FAIL_THRESHOLD):
             await n._send_raw("Test", severity="info")
-            # Reset throttle to allow each send
+            # A 5xx now keeps the alert for a retry (TRANSIENT_RETRY_S); reset the window and the
+            # queue to allow each send, as if the retry time had passed.
             n._last_sent_at.clear()
+            n._retry_at = 0.0
+            for task in n._flush_tasks.values():
+                task.cancel()
+            n._flush_tasks.clear()
+            n._pending.clear()
 
         assert n._cb_is_open() is True
 
