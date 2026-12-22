@@ -129,3 +129,33 @@ def test_safe_mode_result_is_a_halt(monkeypatch: pytest.MonkeyPatch) -> None:
     result = m.pre_trade_check(1.0, 100.0)
     assert not result.allowed
     assert result.triggered_halt is True
+
+
+def test_undo_of_a_zero_pnl_sale_changes_nothing() -> None:
+    """A reverted sale with pnl 0 was never counted: undo must leave wins and losses alone."""
+    m = _make_manager()
+    m.record_trade_outcome(1.0, trade_type="sell")
+    m.record_trade_outcome(-2.0, trade_type="sell")
+    before = (m._total_wins, m._total_losses, m._avg_win_usd, m._avg_loss_usd)
+    m.undo_sale_statistics(0.0)
+    assert (m._total_wins, m._total_losses, m._avg_win_usd, m._avg_loss_usd) == before
+
+
+def test_undo_keeps_a_sub_dollar_average_and_zero_when_empty() -> None:
+    m = _make_manager()
+    m.record_trade_outcome(1.0, trade_type="sell")
+    m.record_trade_outcome(0.2, trade_type="sell")
+    assert m._avg_win_usd == pytest.approx(0.6)
+    m.undo_sale_statistics(1.0)  # leaves one win of 0.2
+    assert m._total_wins == 1
+    assert m._avg_win_usd == pytest.approx(0.2)
+    m.undo_sale_statistics(0.2)  # no wins left
+    assert m._total_wins == 0
+    assert m._avg_win_usd == 0.0
+
+
+def test_max_drawdown_seen_follows_a_slightly_deeper_drop(no_freeze) -> None:
+    m = _make_manager(max_drawdown_pct=50.0, soft_halt_drawdown_pct=49.0, initial_equity_usd=100.0)
+    m.pre_trade_check(0.0, 90.0)     # 10.00%
+    m.pre_trade_check(0.0, 89.95)    # 10.05%
+    assert m.get_state().max_drawdown_pct == pytest.approx(10.05, abs=1e-6)
