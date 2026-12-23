@@ -26,8 +26,10 @@ from typing import Any
 from src.config import Config
 from src.core.cash import get_account_cash
 from src.core.daily_briefing import DailyBriefingScheduler
+from src.risk.dynamic_manager import DynamicRiskManager
 from src.risk.error_reporter import ErrorReporter
 from src.risk.fatal_errors import classify
+from src.risk.risk_manager import BuyHalt
 from src.utils.data_dir import get_data_dir
 
 logger = logging.getLogger("SnipingBot")
@@ -42,6 +44,7 @@ def _retention_days(name: str, default: int, minimum: int = 7) -> int:
 
 
 _PRUNE_BATCH_ROWS = 1000
+_HALT_KEY = "announced_buy_halt"  # scanning_state
 
 
 async def _prune_in_batches(db: Any, cleanup: Any, *, days: int) -> int:
@@ -72,9 +75,12 @@ class _SchedulerMixin:
     deep_scan_counter: int
     empty_page_count: int
     risk: Any
+    liquidity: Any
     self_reflection: Any
     pump_detector: Any
     _last_quota_warn: float
+    # Reason of the halt the owner was told about, "" = none, None = not read from the DB yet
+    _announced_halt: str | None = None
 
     async def run_cycle(self, game_id: str) -> None: ...
 
@@ -96,6 +102,7 @@ class _SchedulerMixin:
                     self.briefing_scheduler = DailyBriefingScheduler(
                         risk=self.risk,
                         get_balance=lambda: get_account_cash(self.client),
+                        get_halt=self.buy_halt,
                     )
                     # Briefing runs as a background task within the group
                     tg.create_task(
@@ -159,6 +166,7 @@ class _SchedulerMixin:
 
                     cycle_count += 1
                     _write_heartbeat()
+                    await self._publish_risk()
 
                     # v16.3: Record cycle stats for Telegram reporter
                     try:
@@ -270,6 +278,115 @@ class _SchedulerMixin:
             min(delay, float(os.getenv("SCAN_INTERVAL_MAX_SECONDS", "300"))),
         )
         return delay
+
+    async def buy_halt(self) -> BuyHalt | None:
+        """Why no item can be bought now, None when buys are allowed. Only for display."""
+        halt = self.risk.buy_halt()
+        if halt is None:
+            try:
+                halt = await self._buy_limit()
+            except Exception as e:
+                # /status and the health page must work without the limits too
+                logger.warning(f"[HEALTH] buy limits unknown: {type(e).__name__}: {e}")
+            if halt is not None:
+                self.risk.note_halt(halt)
+        return halt
+
+    async def _buy_limit(self) -> BuyHalt | None:
+        """Limits that refuse every buy outside of RiskManager.pre_trade_check.
+
+        They are taken for the cheapest item the bot may buy (MIN_PRICE_USD), like in the gates:
+        _simulate_dry_run_execution, LiquidityManager.can_spend, the inventory caps of
+        execution_prepare.py.
+        """
+        from src.db.price_history import price_db
+
+        drawdown_pct = self.risk.get_state().current_drawdown_pct
+        dry_limit_pct = DynamicRiskManager().soft_halt_threshold * 100
+        if Config.DRY_RUN and drawdown_pct >= dry_limit_pct:
+            return BuyHalt(
+                "dry_run_drawdown",
+                f"просадка {drawdown_pct:.1f}% при пороге симуляции {dry_limit_pct:.1f}%",
+            )
+
+        held = await price_db.run_in_thread(price_db.get_total_equity, 0.0)
+        cheapest = Config.MIN_PRICE_USD
+        cash: float | None = getattr(self, "_last_balance", None)  # None before the first full cycle
+        if cash is not None:
+            spendable = max(0.0, cash - Config.BALANCE_RESERVE_USD) - held["frozen"]
+            if cheapest > min(spendable, cash * self.liquidity.rust_budget_pct):
+                on_hold = f", из них удержано после продаж ${held['frozen']:.2f}" if held["frozen"] > 0 else ""
+                return BuyHalt("low_cash", f"мало денег для покупки: ${cash:.2f}{on_hold}", is_limit=True)
+            spent = await price_db.run_in_thread(self.liquidity.get_today_spend)
+            allowed = cash * self.liquidity.daily_limit_pct
+            if spent + cheapest > allowed:
+                return BuyHalt(
+                    "daily_spend",
+                    f"за день потрачено ${spent:.2f} при лимите ${allowed:.2f}",
+                    "снимется в 00:00 UTC",
+                    is_limit=True,
+                )
+
+        if (
+            held["count"] >= Config.MAX_TOTAL_INVENTORY_ITEMS
+            or held["assets"] + cheapest > Config.MAX_TOTAL_INVENTORY_VALUE
+        ):
+            return BuyHalt(
+                "inventory_cap",
+                f"инвентарь заполнен: {held['count']} из {Config.MAX_TOTAL_INVENTORY_ITEMS} предметов, "
+                f"${held['assets']:.2f} из ${Config.MAX_TOTAL_INVENTORY_VALUE:.2f}",
+                is_limit=True,
+            )
+        return None
+
+    async def _publish_risk(self) -> None:
+        """After every cycle: the health page and the messages about halted buys.
+
+        Called from start() only, so a backtest (it calls run_cycle) does not get here.
+        """
+        from src.utils.health_server import health_state
+
+        try:
+            halt = await self.buy_halt()
+            state = self.risk.get_state()
+            health_state.mark_cycle(state.current_equity_usd, state.peak_equity_usd, state.current_drawdown_pct)
+            health_state.set_daily_stats(state.daily_realized_pnl, state.daily_trade_count)
+            health_state.set_halts(
+                # The flag of RiskState is refreshed only when an item is checked
+                soft_halt=state.current_drawdown_pct >= self.risk.soft_halt_drawdown_pct,
+                daily_halt=state.daily_halt_active,
+                reason=halt.full_text if halt else None,
+            )
+            pumps = self.pump_detector.stats()
+            health_state.set_pump_stats(pumps["active_blacklist_size"], pumps["total_detections"])
+            health_state.set_circuit_breakers(self.client.circuit_breaker_status())
+            await self._tell_about_halt(None if halt is None or halt.is_limit else halt)
+        except Exception as e:
+            logger.warning(f"[HEALTH] risk state not published: {type(e).__name__}: {e}", exc_info=True)
+
+    async def _tell_about_halt(self, halt: BuyHalt | None) -> None:
+        """One message when a risk halt starts and one when it is over (None = no halt).
+
+        The announced halt is kept in the DB, so a restart does not repeat the message. A message
+        that still waits in the notifier's queue is lost with the process.
+        A change of the reason during a halt is not announced, /status shows the current one.
+        """
+        from src.db.price_history import price_db
+        from src.telegram.notifier import notifier
+
+        if self._announced_halt is None:
+            self._announced_halt = await price_db.run_in_thread(price_db.get_state, _HALT_KEY) or ""
+        if (halt is not None) == bool(self._announced_halt):
+            return
+        if halt is not None:
+            text = f"⛔ <b>Покупки остановлены</b>\nПричина: {halt.full_text}.\nПродажи продолжаются."
+        else:
+            text = f"✅ <b>Остановка покупок снята</b>\nПричина была: {self._announced_halt}."
+        # One severity for both messages: they stay in order in the queue
+        if not await notifier.accept(text, severity="warning"):
+            return  # not delivered: try again after the next cycle
+        self._announced_halt = halt.text if halt is not None else ""
+        await price_db.run_in_thread(price_db.save_state, _HALT_KEY, self._announced_halt)
 
     def _reporter_stats(self) -> dict[str, Any]:
         """Collect stats for TelegramReporter from current bot state."""

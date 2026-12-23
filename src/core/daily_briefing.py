@@ -3,7 +3,7 @@ daily_briefing.py — Daily P&L + risk report scheduler (v12.5).
 
 Runs as a background asyncio task inside the main bot loop. Every UTC
 midnight it:
-  1. Pulls the current equity, realized PnL, holding/sold counts
+  1. Pulls the current equity and the totals of the day that has just ended
   2. Pulls the risk manager's state (daily loss, drawdown, halts)
   3. Pulls the most recent equity_snapshots for trend
   4. Pulls risk_events log for any kill-switch trips
@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
 from src.db.price_history import price_db
+from src.risk.risk_manager import BuyHalt, DaySummary
 # P1-1: Lazy import
 
 logger = logging.getLogger("DailyBriefing")
@@ -62,6 +63,7 @@ class DailyBriefingScheduler:
         get_equity: Callable[[float], Awaitable[dict]] | None = None,
         hour: int = 0,
         minute: int = 0,
+        get_halt: Callable[[], Awaitable[BuyHalt | None]] | None = None,
     ) -> None:
         """
         Args:
@@ -71,7 +73,10 @@ class DailyBriefingScheduler:
                         (defaults to price_db.get_total_equity)
             hour: UTC hour to send (default 0 = midnight)
             minute: UTC minute (default 0)
+            get_halt: optional async callable returning why buys are stopped now
+                      (defaults to risk.buy_halt, which does not know the spending limits)
         """
+        self._get_halt = get_halt
         self._risk = risk
         self._get_balance = get_balance
         self._get_equity: Callable[[float], Awaitable[dict]] = get_equity or self._default_equity
@@ -171,19 +176,30 @@ class DailyBriefingScheduler:
             balance = await self._safe_get_balance()
             equity = await self._safe_get_equity(balance)
             risk_state = self._risk.get_state()
-            realized_today = getattr(risk_state, 'daily_realized_pnl', -risk_state.daily_loss_usd)
+            halt = await self._get_halt() if self._get_halt else self._risk.buy_halt()
+            # At 00:00 UTC the counters are already reset: report the day that has just ended
+            day = self._finished_day() if note == "scheduled" else None
+            day_start = self._today_start_ts()
+            if day is not None:
+                day_start -= 86400
+                pnl, trades, blocked = day.realized_pnl, day.trade_count, day.blocked_count
+            else:
+                pnl = risk_state.daily_realized_pnl
+                trades, blocked = risk_state.daily_trade_count, risk_state.blocked_count_today
             holdings = equity.get("count", 0) if isinstance(equity, dict) else 0
             sold_today_cur = await price_db.run_in_thread(
                 price_db.state_conn.execute,
                 "SELECT COUNT(*) as c FROM virtual_inventory "
-                "WHERE status='sold' AND sold_at > ?",
-                (self._today_start_ts(),),
+                "WHERE status='sold' AND sold_at >= ? AND sold_at < ?",
+                (day_start, day_start + 86400),
             )
             sold_today = (await price_db.run_in_thread(sold_today_cur.fetchone))["c"]
 
             # 2. Compute delta vs yesterday (if snapshot exists)
             snapshots = await price_db.run_in_thread(price_db.get_equity_snapshots, days=2)
-            yesterday_total = snapshots[-2]["total"] if len(snapshots) >= 2 else None
+            # By date: at 00:00 UTC the row of the new day does not exist yet
+            earlier = [s for s in snapshots if s["date"] < self._current_date()]
+            yesterday_total = earlier[-1]["total"] if earlier else None
             delta_str = ""
             if yesterday_total is not None and yesterday_total > 0:
                 delta_pct = ((equity["total"] - yesterday_total) / yesterday_total) * 100
@@ -191,9 +207,9 @@ class DailyBriefingScheduler:
                 delta_str = f" ({sign}{delta_pct:.2f}% vs yesterday)"
 
             # 3. Compose message
-            emoji = "📈" if realized_today >= 0 else "📉"
+            emoji = "📈" if pnl >= 0 else "📉"
             msg_lines = [
-                f"{emoji} <b>DAILY BRIEFING</b> — {self._current_date()} UTC",
+                f"{emoji} <b>DAILY BRIEFING</b> — {day.date if day else self._current_date()} UTC",
                 f"Mode: {'🧪 DRY_RUN' if self._is_dry() else '💸 LIVE'}",
                 f"Note: {note}",
                 "",
@@ -201,17 +217,16 @@ class DailyBriefingScheduler:
                 f"📦 Assets: ${equity['assets']:.2f} ({holdings} items)",
                 f"💎 Total Equity: <b>${equity['total']:.2f}</b>{delta_str}",
                 "",
-                f"📊 Today's PnL: <b>${realized_today:+.2f}</b>",
-                f"🔄 Trades: {risk_state.daily_trade_count}/{risk_state.daily_trade_limit} "
-                f"(blocked: {risk_state.blocked_count_today})",
+                f"📊 PnL of the day: <b>${pnl:+.2f}</b>",
+                f"🔄 Trades: {trades}/{risk_state.daily_trade_limit} (blocked: {blocked})",
                 f"📉 Drawdown: {risk_state.current_drawdown_pct:.1f}% "
                 f"(max: {risk_state.max_drawdown_pct:.1f}%)",
-                f"🏷️ Sold today: {sold_today}",
+                f"🏷️ Sold: {sold_today}",
             ]
-            if risk_state.soft_halt_active:
-                msg_lines.append("⚠️ <b>Soft-halt active</b> (size halved on next buy)")
-            if risk_state.daily_halt_active:
-                msg_lines.append("🔴 <b>Daily loss limit hit</b> — trading halted until midnight")
+            if day is not None and day.halts:
+                msg_lines.append(f"⚠️ <b>За день покупки останавливались:</b> {html.escape('; '.join(day.halts))}")
+            if halt is not None:
+                msg_lines.append(f"⛔ <b>Сейчас покупки остановлены:</b> {html.escape(halt.full_text)}")
 
             # v12.6: Pump-blacklist summary (active items still blocked)
             if self._risk.pump_detector is not None:
@@ -223,11 +238,11 @@ class DailyBriefingScheduler:
                         f"(total detections: {pd_stats.get('total_detections', 0)})"
                     )
 
-            # 4. Risk events today
-            events = await price_db.run_in_thread(price_db.get_risk_events_today)
+            # 4. Risk events of the same day
+            events = await price_db.run_in_thread(price_db.get_risk_events_today, days_ago=1 if day else 0)
             if events:
                 msg_lines.append("")
-                msg_lines.append(f"⚠️ <b>Risk events today: {len(events)}</b>")
+                msg_lines.append(f"⚠️ <b>Risk events: {len(events)}</b>")
                 for e in events[:5]:
                     msg_lines.append(
                         f"  [{e['severity']}] {e['type']}: {html.escape(str(e['details'])[:80])}"
@@ -243,7 +258,7 @@ class DailyBriefingScheduler:
                     cash=equity["cash"],
                     assets=equity["assets"],
                     total=equity["total"],
-                    realized_pnl=realized_today,
+                    realized_pnl=risk_state.daily_realized_pnl,  # the row belongs to the current date
                     note=note,
                 )
             except Exception as e:
@@ -261,6 +276,12 @@ class DailyBriefingScheduler:
         except Exception as e:
             logger.exception(f"[Briefing] Failed to send ({note}): {e}")
             return False
+
+    def _finished_day(self) -> DaySummary | None:
+        """Yesterday's totals. None when the bot has not seen that day end."""
+        day = self._risk.previous_day
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+        return day if day is not None and day.date == yesterday else None
 
     @staticmethod
     def _current_date() -> str:

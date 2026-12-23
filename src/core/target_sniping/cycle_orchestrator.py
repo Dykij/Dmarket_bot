@@ -72,13 +72,6 @@ class CycleOrchestrator:
 
     async def _stage_prepare(self, ctx: CycleContext) -> CycleContext:
         """Stage 1: Prepare cycle — counters, balance."""
-        from src.utils.health_server import health_state
-
-        try:
-            health_state.mark_cycle(0.0, 0.0, 0.0)
-        except Exception as e:
-            logger.debug(f"[HEALTH] mark_cycle failed: {e}")
-
         self.deep_scan_counter += 1
         self.reprice_counter += 1
         ctx.is_fresh_cycle = self.deep_scan_counter % 5 == 0

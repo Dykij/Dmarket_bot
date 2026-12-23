@@ -132,10 +132,18 @@ class TestHealthState:
         s.set_halts(soft_halt=False, daily_halt=True)
         assert s.is_ready() is False
 
-    def test_is_ready_true_under_soft_halt(self) -> None:
-        """Soft halt allows trading at half size → still ready."""
+    def test_is_ready_false_under_soft_halt(self) -> None:
+        """RiskManager refuses every buy during a soft halt."""
         s = HealthState()
         s.set_halts(soft_halt=True, daily_halt=False)
+        assert s.is_ready() is False
+
+    def test_is_ready_false_for_any_other_reason(self) -> None:
+        s = HealthState()
+        s.set_halts(soft_halt=False, daily_halt=False, reason="loss streak")
+        assert s.is_ready() is False
+        assert s.snapshot()["halts"]["reason"] == "loss streak"
+        s.set_halts(soft_halt=False, daily_halt=False)
         assert s.is_ready() is True
 
     def test_mark_cycle_increments_counter(self) -> None:

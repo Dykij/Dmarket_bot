@@ -252,7 +252,7 @@ async def cb_refresh_status(callback: types.CallbackQuery):
     st = await state.status()
     is_running = st["is_running"]
     balance_data = await fetch_balance_data()
-    text = format_status(is_running, balance_data, crashed=st["crashed"])
+    text = format_status(is_running, balance_data, crashed=st["crashed"], buy_halt=st["buy_halt"])
     await edit_text(callback.message, text, reply_markup=get_inline_status_kb(is_running))
     logger.debug("cb_refresh_status ok — running=%s", is_running)
 

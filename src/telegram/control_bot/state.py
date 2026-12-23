@@ -190,12 +190,17 @@ class BotState:
     async def status(self) -> dict:
         """Return a snapshot of current state."""
         async with self.lock:
-            return {
-                "is_running": self.is_running and not self._crashed(),
+            running = self.is_running and not self._crashed()
+            loop = self.sniping_loop if running else None
+            snapshot: dict = {
+                "is_running": running,
                 "crashed": self._crashed(),
                 "has_task": self.sniping_task is not None,
                 "has_client": self.client is not None,
             }
+        # Reads the DB: not under the lock, /stop_bot and /panic wait for it
+        halt = await loop.buy_halt() if loop else None
+        return snapshot | {"buy_halt": halt.full_text if halt else None}
 
 
 # Module-level singleton (used by handlers and lifecycle)

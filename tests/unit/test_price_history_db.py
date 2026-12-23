@@ -278,6 +278,11 @@ class TestDecisionLogs:
         events = db.get_risk_events_today()
         assert len(events) >= 1
         assert events[0]["type"] == "drawdown_freeze"
+        assert db.get_risk_events_today(days_ago=1) == []
+        with db.state_conn:
+            db.state_conn.execute("UPDATE risk_events SET ts = ts - 86400")
+        assert db.get_risk_events_today() == []
+        assert len(db.get_risk_events_today(days_ago=1)) == 1
 
 
 # =====================================================================

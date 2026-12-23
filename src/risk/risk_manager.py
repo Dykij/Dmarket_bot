@@ -91,6 +91,29 @@ class PreTradeCheck:
     triggered_halt: bool = False  # True if this check tripped a kill-switch
 
 
+@dataclass(frozen=True)
+class BuyHalt:
+    """Why no item can be bought now (the texts are shown to the owner)."""
+    kind: str
+    text: str
+    until: str = ""  # when it ends, if that is known
+    is_limit: bool = False  # used-up money or room: comes and goes with ordinary trades, no alert
+
+    @property
+    def full_text(self) -> str:
+        return f"{self.text}, {self.until}" if self.until else self.text
+
+
+@dataclass(frozen=True)
+class DaySummary:
+    """Counters of a finished UTC day, taken before they are reset."""
+    date: str
+    realized_pnl: float
+    trade_count: int
+    blocked_count: int
+    halts: tuple[str, ...]  # texts of the halts seen during the day
+
+
 class RiskManager(_RiskStateStoreMixin):
     """
     Centralized risk manager.
@@ -155,6 +178,10 @@ class RiskManager(_RiskStateStoreMixin):
         self._trades_today: list[dict[str, Any]] = []
 
         self._soft_halt_active: bool = False
+
+        # For the briefing: it is sent at 00:00 UTC, when the counters are already reset
+        self._halts_today: dict[str, str] = {}
+        self.previous_day: DaySummary | None = None
 
         # Restore persisted state from SQLite (survives restarts for 24/7 ops)
         self.restore_state_from_db()
@@ -422,6 +449,55 @@ class RiskManager(_RiskStateStoreMixin):
             self._total_losses -= 1
             self._avg_loss_usd = max(0.0, total / self._total_losses) if self._total_losses else 0.0
 
+    def buy_halt(self) -> BuyHalt | None:
+        """The reason why pre_trade_check refuses every buy now, None when it does not.
+
+        Only for display. Same conditions and order as pre_trade_check, without the ones that
+        depend on the item or its price; tests/risk/test_buy_halt.py compares the two.
+        The limits outside of RiskManager are added by _SchedulerMixin.buy_halt.
+        """
+        self._maybe_roll_day()
+        halt = self._current_halt()
+        if halt is not None:
+            self.note_halt(halt)
+        return halt
+
+    def note_halt(self, halt: BuyHalt) -> None:
+        """Remember the halt for the briefing of the day."""
+        self._halts_today[halt.kind] = halt.text
+
+    def _current_halt(self) -> BuyHalt | None:
+        if self._state_restore_failed:
+            return BuyHalt("safe_mode", "не удалось прочитать сохранённые данные о риске")
+        if self._daily_trade_count >= self.daily_trade_limit:
+            return BuyHalt(
+                "trade_count",
+                f"дневной лимит сделок {self._daily_trade_count} из {self.daily_trade_limit}",
+                "снимется в 00:00 UTC",
+            )
+        if self._daily_realized_pnl <= -self.daily_loss_limit_usd:
+            return BuyHalt(
+                "daily_loss",
+                f"убыток за день ${-self._daily_realized_pnl:.2f} при лимите "
+                f"${self.daily_loss_limit_usd:.2f}",
+                "снимется не позже 00:00 UTC",
+            )
+        if self._consecutive_losses >= 3:
+            return BuyHalt(
+                "loss_streak",
+                f"убыточных продаж подряд: {self._consecutive_losses}",
+                "снимется не позже 00:00 UTC",
+            )
+        drawdown = self._current_drawdown_pct
+        freeze_pct = _get_drawdown_freeze_threshold()
+        if _is_drawdown_freeze_enabled() and drawdown >= freeze_pct:
+            return BuyHalt("drawdown_freeze", f"заморозка: просадка {drawdown:.1f}% при пороге {freeze_pct:.1f}%")
+        if drawdown >= self.max_drawdown_pct:
+            return BuyHalt("max_drawdown", f"просадка {drawdown:.1f}% при пределе {self.max_drawdown_pct:.1f}%")
+        if drawdown >= self.soft_halt_drawdown_pct:
+            return BuyHalt("soft_halt", f"просадка {drawdown:.1f}% при пороге {self.soft_halt_drawdown_pct:.1f}%")
+        return None
+
     def get_state(self) -> RiskState:
         """Snapshot of current risk state (for /status, daily briefing, logs)."""
         self._maybe_roll_day()
@@ -493,6 +569,17 @@ class RiskManager(_RiskStateStoreMixin):
                 f"resetting daily stats. Yesterday: PnL ${self._daily_realized_pnl:+.2f}, "
                 f"{self._daily_trade_count} trades."
             )
+            last_halt = self._current_halt()
+            if last_halt is not None:
+                self.note_halt(last_halt)
+            self.previous_day = DaySummary(
+                date=self._today,
+                realized_pnl=self._daily_realized_pnl,
+                trade_count=self._daily_trade_count,
+                blocked_count=self._daily_blocked,
+                halts=tuple(self._halts_today.values()),
+            )
+            self._halts_today = {}
             self._today = today
             self._daily_realized_pnl = 0.0
             self._daily_trade_count = 0

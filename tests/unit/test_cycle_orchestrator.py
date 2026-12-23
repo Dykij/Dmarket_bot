@@ -306,20 +306,16 @@ class TestPrepareExtended:
 
     @pytest.mark.asyncio
     @patch("src.core.target_sniping.cycle_orchestrator.price_db")
-    async def test_health_state_exception_handled(self, mock_db):
+    async def test_prepare_does_not_reset_the_health_page(self, mock_db):
+        """It used to write equity $0; _SchedulerMixin._publish_risk writes the real one."""
         async def _fake_run(func, *a, **kw): return func(*a, **kw)
         mock_db.run_in_thread = AsyncMock(side_effect=_fake_run)
-        """health_state.mark_cycle exception is caught (lines 76-77)."""
         orch = _make_orchestrator()
         orch.client.get_real_balance = AsyncMock(return_value=100.0)
 
-        with (
-            patch("src.utils.health_server.health_state") as mock_hs,
-        ):
-            mock_hs.mark_cycle.side_effect = Exception("health error")
-            ctx = _make_ctx()
-            result = await CycleOrchestrator._stage_prepare(orch, ctx)
-        assert result.current_balance == 100.0
+        with patch("src.utils.health_server.health_state") as mock_hs:
+            await CycleOrchestrator._stage_prepare(orch, _make_ctx())
+        assert mock_hs.mock_calls == []
 
     @pytest.mark.asyncio
     @patch("src.core.target_sniping.cycle_orchestrator.price_db")

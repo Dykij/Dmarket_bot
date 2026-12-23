@@ -106,14 +106,14 @@ async def test_briefing_escapes_risk_events(monkeypatch) -> None:
         run_in_thread=AsyncMock(side_effect=lambda f, *a, **kw: f(*a, **kw)),
         state_conn=SimpleNamespace(execute=lambda *_: cursor),
         get_equity_snapshots=lambda days: [],
-        get_risk_events_today=lambda: [event],
+        get_risk_events_today=lambda days_ago: [event],
         record_equity_snapshot=lambda **_: None,
         get_total_equity=lambda b: {"cash": b, "assets": 0.0, "total": b, "count": 0},
     )
     monkeypatch.setattr(daily_briefing, "price_db", db)
     session = _Session()
     monkeypatch.setattr(daily_briefing, "_get_notifier", lambda: _notifier(session))
-    risk = MagicMock(pump_detector=None)
+    risk = MagicMock(pump_detector=None, buy_halt=lambda: None)
     risk.get_state.return_value = SimpleNamespace(
         daily_realized_pnl=0.0, daily_loss_usd=0.0, daily_trade_count=0, daily_trade_limit=1,
         blocked_count_today=0, current_drawdown_pct=0.0, max_drawdown_pct=0.0,

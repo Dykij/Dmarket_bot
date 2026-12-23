@@ -76,8 +76,8 @@ USER bot
 # v15.5: Graceful shutdown — SIGTERM lets the bot close positions/orders
 STOPSIGNAL SIGTERM
 
-# v15.5: Deeper health check — verifies bot process is responsive
-# The /healthz endpoint checks: DB connection, API auth, last cycle freshness
+# /healthz only tells that the process answers and is not shutting down. It does not check
+# the DB, the API keys or the age of the last cycle; halted buys are on /readyz.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD curl -sf http://127.0.0.1:9091/healthz || exit 1
 

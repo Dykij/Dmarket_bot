@@ -13,6 +13,8 @@ class _RiskStateStoreMixin:
 
     # Set by RiskManager.__init__
     _today: str
+    _daily_blocked: int
+    _halts_today: dict[str, str]
     _current_date: Any
     # True: the saved state could not be read. Buys are blocked and nothing is saved over it.
     _state_restore_failed: bool = False
@@ -37,6 +39,8 @@ class _RiskStateStoreMixin:
                 "current_equity": self._current_equity,
                 "daily_realized_pnl": self._daily_realized_pnl,
                 "daily_trade_count": self._daily_trade_count,
+                "daily_blocked": self._daily_blocked,
+                "halts_today": self._halts_today,
                 "drawdown_freeze_active": self._drawdown_freeze_active,
                 "max_drawdown_seen": self._max_drawdown_seen,
                 "total_wins": self._total_wins,
@@ -72,6 +76,9 @@ class _RiskStateStoreMixin:
             if saved_today == today:
                 self._daily_realized_pnl = state.get("daily_realized_pnl", 0.0)
                 self._daily_trade_count = state.get("daily_trade_count", 0)
+                # Added, not replaced: a repeated read must keep what the safe mode has collected
+                self._daily_blocked += state.get("daily_blocked", 0)
+                self._halts_today = state.get("halts_today", {}) | self._halts_today
                 self._consecutive_losses = state.get("consecutive_losses", 0)
                 self._soft_halt_active = state.get("soft_halt_active", False)
                 logger.info(

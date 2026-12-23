@@ -62,6 +62,7 @@ def format_status(
     is_running: bool,
     balance_data: dict | None = None,
     crashed: bool = False,
+    buy_halt: str | None = None,
 ) -> str:
     """Format the status text shown in /status and btn:refresh_status."""
     state_str = "🟢 RUNNING" if is_running else "🔴 STOPPED"
@@ -81,10 +82,12 @@ def format_status(
     cs = clock_sync.get_status()
 
     frozen_line = f"\n   🔒 Frozen: {frozen_str}" if frozen_str else ""
+    halt_line = f"⛔ *Покупки остановлены:* {escape_md(buy_halt)}\n" if buy_halt else ""
 
     return (
         f"📊 *Bot Status*\n\n"
         f"*State:* {escape_md(state_str)}\n"
+        f"{halt_line}"
         f"*Mode:* {escape_md(mode)}\n"
         f"*Strategy:* {escape_md(Config.ACTIVE_STRATEGY)}\n"
         f"*Version:* {escape_md(Config.BOT_VERSION)}\n\n"

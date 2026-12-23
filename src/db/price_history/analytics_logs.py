@@ -120,12 +120,13 @@ class _AnalyticsLogsMixin:
             return int(cur.lastrowid)
 
     @with_db_lock
-    def get_risk_events_today(self) -> list[dict]:
-        """Get today's risk events."""
-        midnight = clock.now_ts() - (clock.now_ts() % 86400)
+    def get_risk_events_today(self, days_ago: int = 0) -> list[dict]:
+        """Risk events of the current UTC day, or of the day `days_ago` days before it."""
+        midnight = clock.now_ts() - (clock.now_ts() % 86400) - days_ago * 86400
         rows = self.state_conn.execute(
-            "SELECT id, ts, event_type, severity, details FROM risk_events WHERE ts > ? ORDER BY ts DESC",
-            (midnight,),
+            "SELECT id, ts, event_type, severity, details FROM risk_events "
+            "WHERE ts >= ? AND ts < ? ORDER BY ts DESC",
+            (midnight, midnight + 86400),
         ).fetchall()
         return [
             {"ts": r["ts"], "type": r["event_type"], "severity": r["severity"], "details": r["details"]}

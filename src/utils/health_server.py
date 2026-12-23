@@ -74,6 +74,7 @@ if HAS_PROMETHEUS:
     METRIC_DAILY_TRADES = Gauge("bot_daily_trade_count", "Trade count for current UTC day")
     METRIC_SOFT_HALT = Gauge("bot_soft_halt_active", "1 if soft-halt is active")
     METRIC_DAILY_HALT = Gauge("bot_daily_halt_active", "1 if daily halt is active")
+    METRIC_BUYS_HALTED = Gauge("bot_buys_halted", "1 if no item can be bought for any reason")
     METRIC_PUMP_BLACKLIST = Gauge("bot_pump_blacklist_size", "Active pump-blacklisted items")
     METRIC_PUMP_DETECTIONS = Gauge("bot_pump_total_detections_total", "Total pump detections")
 
@@ -103,6 +104,7 @@ class HealthState:
         self._daily_trade_count: int = 0
         self._soft_halt_active: bool = False
         self._daily_halt_active: bool = False
+        self._halt_reason: str | None = None
         self._pump_blacklist_size: int = 0
         self._pump_total_detections: int = 0
         self._shutting_down: bool = False
@@ -133,11 +135,14 @@ class HealthState:
             METRIC_DAILY_PNL.set(pnl_usd)
             METRIC_DAILY_TRADES.set(trade_count)
 
-    def set_halts(self, soft_halt: bool, daily_halt: bool) -> None:
+    def set_halts(self, soft_halt: bool, daily_halt: bool, reason: str | None = None) -> None:
+        """reason: why buys are refused (RiskManager.buy_halt); some reasons are neither soft nor daily."""
         self._soft_halt_active = soft_halt
         self._daily_halt_active = daily_halt
+        self._halt_reason = reason
         # v15.2: Update prometheus metrics
         if HAS_PROMETHEUS:
+            METRIC_BUYS_HALTED.set(1 if self._buys_halted() else 0)
             METRIC_SOFT_HALT.set(1 if soft_halt else 0)
             METRIC_DAILY_HALT.set(1 if daily_halt else 0)
 
@@ -185,6 +190,8 @@ class HealthState:
                 "trade_count": self._daily_trade_count,
             },
             "halts": {
+                "buys_halted": self._buys_halted(),
+                "reason": self._halt_reason,
                 "soft_halt_active": self._soft_halt_active,
                 "daily_halt_active": self._daily_halt_active,
             },
@@ -200,13 +207,11 @@ class HealthState:
         }
 
     def is_ready(self) -> bool:
-        """True if the bot is healthy AND willing to trade."""
-        if self._shutting_down:
-            return False
-        if self._daily_halt_active:
-            return False
-        # Soft halt is OK (the bot still trades at half size).
-        return True
+        """True if the bot is running and may buy. Selling goes on during a halt."""
+        return not (self._shutting_down or self._buys_halted())
+
+    def _buys_halted(self) -> bool:
+        return self._soft_halt_active or self._daily_halt_active or self._halt_reason is not None
 
     def _get_telegram_cb_status(self) -> dict[str, Any]:
         """v12.7: Get Telegram notifier circuit breaker status."""
