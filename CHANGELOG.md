@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Core: a DMarket outage is a pause, failures are visible (core-hardening) (`4f5d6b92`)
+- **Before:** three failed attempts (`RetryError`), an HTML page instead of JSON or a cut-off answer were an unknown error, and the bot stopped. If the balance after sales was not read, the cash counted as $0: a false drawdown. `/sell_item` could run together with `/sell` or `/liquidate`. Failures of resale, repricing, prices, equity and the saved risk state were logged at debug or not at all. Price-range bounds lost a cent (19.99 was sent as 1998).
+- **After:** `classify` looks inside `RetryError` and `ExceptionGroup`; an outage is `TRANSIENT`, a bug still stops the bot. A cut-off answer is read again and counts for the breaker; a cut-off sale is not repeated. Without a balance the equity is not updated. `/sell_item` takes `SALE_LOCK`. The failures are warnings, an unsaved risk state is an error.
+- **How:** `fatal_errors.py`, `retry_policy.py`, `core.py` (API client), `cycle_orchestrator.py`, `scanner.py`, `resale.py` (database calls in a thread), `risk_state_store.py`, `sell_item.py`; `.env.example` describes the risk and selling limits; ruff targets Python 3.13. New `tests/contract/test_dmarket_outage.py` and `tests/unit/test_failures_are_visible.py`.
+- **Why:** audit with the MCP servers at the owner's request, 2026-12-23. Trading formulas and thresholds do not change; the price-range request can differ by one cent.
+- **Verification:** `2561 passed` + `1 passed`; the new tests on the old code: `13 failed`; ruff `All checks passed!`; no new type errors. No backtest, by the owner's decision. Not run against the live DMarket API.
+- **Not done:** `.env.example` still has settings that no code reads; `run_dry.sh` starts a file that was deleted.
+
 ### 2026-12-23 — Selling: only the bot's own purchases, `/liquidate` with two buttons (wip-fixes, part 2) (`7c2db159`)
 - **Before:** an item the bot did not buy got the average price of earlier deals with that title and could be sold; `/sell` could take the owner's copy by title; `/liquidate` sent a second offer for items already on sale and sold `exclusive` items with the rest; a buy without an answer stayed `pending` forever.
 - **After:** such an item has price 0 and is skipped by auto-listing, repricing, `/sell` and `/liquidate`; `/sell` lists only the asset of its own row; items on sale are repriced. `/liquidate` offers «Продать обычные» and, if there are any, «Продать всё, включая ⭐». A `pending` buy becomes `failed` after 24 hours, once the whole inventory was read.
