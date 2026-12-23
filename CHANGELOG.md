@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Core, API, Telegram, server: findings of the day's review (audit-fixes) (`150fdbbb`)
+- **Before:** a buy simulated in dry-run could be linked to a real item of the owner. A sale of an item with an unknown buy price counted as profit. A page of the inventory with a cursor could be taken for the last one. After a buy the balance came from the cache. A 401/403 on public data stopped every request group. Items found outside the 40 `TRACKED_TITLES` had no price and were dropped, bought ones were neither listed nor watched by the stop-loss. The panel did not check `ENVIRONMENT`, and an empty value allowed live trading. Tracebacks in the text log printed local variables, a token or a key among them.
+- **After:** all of these are fixed. Live trading needs exactly `ENVIRONMENT=production` in both entry points. Prices of held items are used for selling only, not to look for more copies. New files for a server: `docker-compose.vps.yml` (simulation only, price history recorded) and `docs/VPS.md`; `scripts/setup_server.sh` is rewritten.
+- **Database:** new column `virtual_inventory.simulated`, state schema version 3, a copy is made before the migration.
+- **Why:** review by subagents at the owner's request, 2026-12-23. Thresholds and formulas do not change, but the bot can now buy items outside the 40 titles. No backtest, by the owner's decision ("Proceed-audit-fixes без бэктеста").
+- **Verification:** `2596 passed` + `1 passed`; ruff `All checks passed!`; no new type errors; shellcheck clean.
+- **Not done:** Docker, a real server and the live DMarket API were not tried. Rows simulated before this version have no mark: live trading needs an empty database. Whether DMarket shows the money held for 7 days after a sale is unknown.
+
 ### 2026-12-23 — Telegram: errors of the panel start are in the log (panel-start-log) (`8dbced07`)
 - **Before:** `python -m src.telegram.control_bot` imported the whole package, with the database, before it set up logging. An error there (a read-only `data/`) was only in the terminal, while the launcher script pointed to `logs/telegram_bot.log`, which did not exist.
 - **After:** `scripts/start_telegram_bot.sh` runs the new `src/telegram/__main__.py`: logging first, then the panel. An import error is logged with its traceback, exit code 1.
