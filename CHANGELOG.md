@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Selling: only the bot's own purchases, `/liquidate` with two buttons (wip-fixes, part 2) (`7c2db159`)
+- **Before:** an item the bot did not buy got the average price of earlier deals with that title and could be sold; `/sell` could take the owner's copy by title; `/liquidate` sent a second offer for items already on sale and sold `exclusive` items with the rest; a buy without an answer stayed `pending` forever.
+- **After:** such an item has price 0 and is skipped by auto-listing, repricing, `/sell` and `/liquidate`; `/sell` lists only the asset of its own row; items on sale are repriced. `/liquidate` offers «Продать обычные» and, if there are any, «Продать всё, включая ⭐». A `pending` buy becomes `failed` after 24 hours, once the whole inventory was read.
+- **How:** `position_guard.py`, `resale.py`, `resale_prod.py`, `resale_constants.py`, `resale_pipeline.py`, `inventory.py` (db), `control.py`; new `tests/unit/test_sell_path_ownership.py`; `README.md` and `docs/SECURITY.md`, which wrongly said that `/liquidate` leaves out `exclusive`.
+- **Why:** ported from `wip/pre-patch-2026-12-22`; owner decisions of 2026-12-23 on personal and `exclusive` items. Trading formulas and thresholds do not change.
+- **Verification:** `2548 passed` + `1 passed`; ruff `All checks passed!`; no new type errors. No backtest, by the owner's decision. Not run against live DMarket or Telegram: DMarket's answer to a repricing request is not confirmed.
+- **Not done:** rows that already hold an averaged price cannot be told apart from purchases; a `pending` buy is not closed if the inventory is longer than the sync reads.
+
 ### 2026-12-23 — API client: three circuit breakers and four breaker fixes (wip-fixes, part 1) (`7a5ef0dd`)
 - **Before:** one breaker for all endpoints. A probe that ended with 404 or was cancelled blocked every request until `half_open_timeout`; an unanswered request was not a failure; status 200 without JSON was a success; the wait after 429 held a request slot, and a request was signed before the wait for a slot.
 - **After:** breakers `trade`, `account` and `market` (`breaker_group` in `backoff.py`): broken sales statistics do not stop selling, a rejected key (401/403) counts for all three. The four cases above are fixed.
