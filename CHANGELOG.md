@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — CI: blocking ruff, Docker build, secret and dependency scans (ci-hardening) (`d7e78960`)
+- **Before:** `ci.yml` ran pytest on Python 3.13 and 3.14; ruff findings did not fail the run. The Docker image was not built, and nothing looked for secrets or vulnerable packages.
+- **After:** ruff fails the run. New jobs: `docker build` (the image is not published), gitleaks on commits after `ce1e0236`, pip-audit on `backtest/requirements-bt.lock`. CVE-2026-137940 (Pillow `ImageMath`) is ignored: no fixed release, and the bot does not call it.
+- **Why:** owner request, 2026-12-23. Trading code does not change.
+- **Verification:** GitHub Actions run 51256494003, all 6 jobs passed: `2513 passed` on Python 3.13 and on 3.14; ruff `All checks passed!`; image built; gitleaks `1 commits scanned`, `no leaks found`; pip-audit `No known vulnerabilities found, 1 ignored`.
+- **Not done:** `main` still has the old `python-tests.yml`, and pytest is not a required check there.
+
 ### 2026-12-22 — Dependencies without known vulnerabilities (deps-security)
 - **Before:** 4 known vulnerabilities in `requirements.txt` (3 of them in orjson, which has no fixed release) and 155 in `backtest/requirements-bt.lock`, almost all in development packages that nothing imports.
 - **After:** 1 in each file: Pillow 13.0.0, `ImageMath` (moderate, no fixed release). Pillow is needed by matplotlib; the bot does not call `ImageMath`.
