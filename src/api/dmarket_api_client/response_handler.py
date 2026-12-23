@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any
-
 import aiohttp
 import structlog
 
@@ -15,7 +12,7 @@ from src.api.dmarket_api_client.retry_policy import (  # noqa: F401
     _retry_on_transient,
 )
 
-from .backoff import should_trip
+from .backoff import CircuitBreaker, CircuitState, breaker_group, should_trip
 from .exceptions import DMarketResponseError
 from .json_codec import _loads
 from .rate_limiter import rate_limiter
@@ -28,7 +25,7 @@ class _ResponseMixin:
 
     # Set by DMarketAPIClient.__init__
     BASE_URL: str
-    _breaker: Any
+    _breakers: dict[str, CircuitBreaker]
     _429_count: int
     _backoff_delay: float
     _backoff_min: float
@@ -43,15 +40,19 @@ class _ResponseMixin:
                 f"token may be expired or key revoked. "
                 f"HALTING all trading. Response: {text[:300]}"
             )
-            self._breaker.record_failure(
-                aiohttp.ClientResponseError(
-                    request_info=response.request_info,
-                    history=response.history,
-                    status=response.status,
-                    message=f"Auth failure: {text}",
-                    headers=response.headers,
-                )
+            auth_error = aiohttp.ClientResponseError(
+                request_info=response.request_info,
+                history=response.history,
+                status=response.status,
+                message=f"Auth failure: {text}",
+                headers=response.headers,
             )
+            # A rejected key concerns every group. A group that is already OPEN is left alone:
+            # failures of other endpoints would postpone its probe forever.
+            own = self._breakers[breaker_group(path)]
+            for breaker in self._breakers.values():
+                if breaker is own or breaker.state != CircuitState.OPEN:
+                    breaker.record_failure(auth_error)
             dm_code, dm_message, dm_body = _parse_error_body(text)
             raise DMarketResponseError(
                 request_info=response.request_info,
@@ -84,10 +85,10 @@ class _ResponseMixin:
                 f"[Backoff] delay={self._backoff_delay:.1f}s "
                 f"(min={self._backoff_min}, max={self._backoff_max})"
             )
-            await asyncio.sleep(self._backoff_delay)
+            # The wait itself is in _retry_wait: sleeping here would hold a request slot
 
         if should_trip(response.status):
-            self._breaker.record_failure(
+            self._breakers[breaker_group(path)].record_failure(
                 aiohttp.ClientResponseError(
                     request_info=response.request_info,
                     history=response.history,
@@ -108,8 +109,17 @@ class _ResponseMixin:
             dm_body=dm_body,
         )
     
-    async def _handle_response_success(self, response_bytes: bytes) -> dict:
-        self._breaker.record_success()
+    async def _handle_response_success(self, response_bytes: bytes, path: str) -> dict:
+        breaker = self._breakers[breaker_group(path)]
+        try:
+            answer = _loads(response_bytes)
+        except ValueError as e:
+            # A maintenance or protection page with status 200: DMarket is not answering.
+            # The decode error goes up as is: after a buy or a listing it means "outcome unknown".
+            logger.warning(f"[DMarket] {path} answered 200 without JSON: {response_bytes[:200]!r}")
+            breaker.record_failure(e)
+            raise
+        breaker.record_success()
         if self._backoff_delay > self._backoff_min:
             self._backoff_delay = max(
                 self._backoff_min,
@@ -121,4 +131,4 @@ class _ResponseMixin:
         if self._429_count > 0:
             self._429_count = max(0, self._429_count - 1)
         await rate_limiter.record_success()
-        return _loads(response_bytes)
+        return answer

@@ -92,7 +92,7 @@ async def test_handle_response_error_parses_dm_fields(
 
 
 @pytest.mark.asyncio
-async def test_handle_response_error_429_parses_body_and_sleeps_once() -> None:
+async def test_handle_response_error_429_parses_body_and_leaves_the_wait_to_the_retry() -> None:
     client = DMarketAPIClient("key", "sec")
     body = '{"code":"TooMany","message":"slow down"}'
     resp = _fake_response(429)
@@ -109,7 +109,8 @@ async def test_handle_response_error_429_parses_body_and_sleeps_once() -> None:
     assert getattr(exc, "dm_code", MISSING) == "TooMany"
     assert getattr(exc, "dm_message", MISSING) == "slow down"
     assert getattr(exc, "dm_body", MISSING) == {"code": "TooMany", "message": "slow down"}
-    assert mock_sleep.await_count == 1
+    assert mock_sleep.await_count == 0
+    assert client._retry_wait(MagicMock(outcome=MagicMock(exception=lambda: exc))) == client._backoff_delay > 0
 
 
 def test_parse_error_body_capitalised_keys() -> None:

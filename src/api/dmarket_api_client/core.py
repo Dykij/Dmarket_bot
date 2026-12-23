@@ -38,7 +38,7 @@ from src.config import Config  # P1-20: centralized DRY_RUN
 from src.utils.vault import vault  # noqa: F401  # backward compat re-export
 
 from .account import _AccountMixin
-from .backoff import CircuitBreaker, CircuitOpenError
+from .backoff import BREAKER_GROUPS, CircuitBreaker, CircuitOpenError, CircuitState, breaker_group
 from .exceptions import DMarketResponseError, SecurityViolation  # noqa: F401  (re-exported)
 from .fees import _FeesMixin
 from .json_codec import _dumps
@@ -138,17 +138,18 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
             else:
                 logger.warning(f"Failed to initialize Ed25519 key (DRY_RUN): {e}")
 
-        # v12.4 P1: Circuit breaker for DMarket endpoints
-        # Opens after 3 consecutive 429/5xx failures, exponentially backs
-        # off (30s → 60s → 120s → 300s) with jitter to prevent thundering
-        # herd. Protects against OfferNotFound races and rate-limit storms.
-        self._breaker = CircuitBreaker(
-            name="dmarket",
-            fail_threshold=5,
-            base_cooldown=30.0,
-            max_cooldown=300.0,
-            jitter_pct=0.2,
-        )
+        # One breaker per endpoint group: opens after 5 consecutive failures of the group for
+        # about 30 s. A rejected key (401/403) counts for every group.
+        self._breakers = {
+            group: CircuitBreaker(
+                name=f"dmarket-{group}",
+                fail_threshold=5,
+                base_cooldown=30.0,
+                max_cooldown=300.0,
+                jitter_pct=0.2,
+            )
+            for group in BREAKER_GROUPS
+        }
 
     # ------------------------------------------------------------------
     # v12.9: Secure memory helpers for encrypted key storage
@@ -286,7 +287,6 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
     
     async def _prepare_request_params(self, method: str, path: str, params: dict | None, body: dict | None) -> tuple[str, str, dict]:
         from src.utils.clock_sync import clock_sync
-        await clock_sync.ensure_synced()
         timestamp = str(int(clock_sync.now()))
 
         api_path = path
@@ -313,10 +313,10 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
     RETRY_WAIT = wait_exponential(multiplier=1, min=2, max=10)
 
     def _retry_wait(self, retry_state: Any) -> float:
-        """Skip tenacity wait on HTTP 429; _handle_response_error already slept."""
+        """After HTTP 429 wait the adaptive delay set by _handle_response_error, else RETRY_WAIT."""
         exc = retry_state.outcome.exception() if retry_state.outcome else None
         if isinstance(exc, aiohttp.ClientResponseError) and exc.status == 429:
-            return 0.0
+            return self._backoff_delay
         return float(self.RETRY_WAIT(retry_state))
 
     async def make_request(
@@ -353,7 +353,9 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One attempt: DRY-run simulation, signing, rate limit, HTTP call."""
+        """One attempt: DRY-run simulation, rate limit, request slot, signing, HTTP call."""
+        from src.utils.clock_sync import clock_sync
+
         method = method.upper()
 
         sim_result = self._simulate_dry_run(method, path)
@@ -363,21 +365,34 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
         await self._wait_for_rate_limit(path)
         self._total_requests += 1
 
-        url, body_str, headers = await self._prepare_request_params(method, path, params, body)
-
         session = await self.get_session()
+        await clock_sync.ensure_synced()
 
-        if not self._breaker.allow_request():
-            cooldown_remaining = (
-                self._breaker.current_cooldown - (time.time() - self._breaker.opened_at)
-            )
+        async with self._semaphore:
+            return await self._send(session, method, path, params, body)
+
+    async def _send(
+        self,
+        session: aiohttp.ClientSession,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None,
+        body: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Sign and send one request; the caller holds a request slot."""
+        breaker = self._breakers[breaker_group(path)]
+        if not breaker.allow_request():
+            cooldown_remaining = breaker.current_cooldown - (time.time() - breaker.opened_at)
             raise CircuitOpenError(
-                breaker_name=self._breaker.name,
+                breaker_name=breaker.name,
                 cooldown_remaining=max(0.0, cooldown_remaining),
             )
+        is_probe = breaker.state == CircuitState.HALF_OPEN
 
         try:
-            async with self._semaphore, session.request(
+            # Signed after the wait for a slot: DMarket rejects X-Sign-Date older than 2 minutes
+            url, _, headers = await self._prepare_request_params(method, path, params, body)
+            async with session.request(
                 method, yarl.URL(url, encoded=True), headers=headers, json=body if body else None
             ) as response:
                 if response.status != 200:
@@ -385,19 +400,22 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
                     await self._handle_response_error(response, text, path)
 
                 response_bytes = await response.read()
-                return await self._handle_response_success(response_bytes)
+                return await self._handle_response_success(response_bytes, path)
         except (asyncio.TimeoutError, aiohttp.ClientConnectionError) as e:
-            self._breaker.record_failure(e)
+            breaker.record_failure(e)
             raise
         except CircuitOpenError:
             logger.warning(f"Circuit breaker OPEN for {method} {path}, re-raising")
             raise
         except aiohttp.ClientResponseError:
             raise
+        finally:
+            if is_probe:
+                breaker.release_probe()
 
-    def circuit_breaker_status(self) -> dict:
-        """Diagnostic snapshot of the circuit breaker state."""
-        return self._breaker.status()
+    def circuit_breaker_status(self) -> dict[str, dict]:
+        """Diagnostic snapshot of the circuit breakers, by endpoint group."""
+        return {group: breaker.status() for group, breaker in self._breakers.items()}
 
     # ------------------------------------------------------------------
     # v15.6: Rate limiter status

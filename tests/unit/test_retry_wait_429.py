@@ -27,6 +27,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> DMarketAPIClient:
 
     monkeypatch.setattr(c, "get_session", _no_net)
     c.RETRY_WAIT = MagicMock(return_value=0.0)
+    c._backoff_delay = 0.0  # after a 429 the client waits this long instead of RETRY_WAIT
     return c
 
 

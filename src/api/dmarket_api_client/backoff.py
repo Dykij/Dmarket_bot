@@ -145,6 +145,11 @@ class CircuitBreaker:
             self.last_error = ""
             self._probe_pending = False
 
+    def release_probe(self) -> None:
+        """The probe ended without a verdict (400, 404, network error, cancelled): allow another."""
+        with self._thread_lock:
+            self._probe_pending = False
+
     def record_failure(self, err: Exception) -> None:
         """Mark a failed request (opens the circuit if threshold reached).
 
@@ -154,12 +159,16 @@ class CircuitBreaker:
 
         v16.4: DNS/connection errors are logged but do NOT increment the
         breaker — they are transient network issues, not server failures.
+        A timeout does count: DMarket was asked and did not answer.
         """
         with self._thread_lock:
-            # DNS and connection errors are transient — don't trip the breaker
+            # DNS and connection errors are transient — don't trip the breaker.
+            # TimeoutError is an OSError too, so it is excluded by name.
             try:
                 import aiohttp
-                if isinstance(err, (aiohttp.ClientConnectorError, ConnectionError, OSError)):
+                if isinstance(
+                    err, (aiohttp.ClientConnectorError, ConnectionError, OSError)
+                ) and not isinstance(err, TimeoutError):
                     logger.warning(
                         f"[CB:{self.name}] Connection/DNS error (not tripping breaker): "
                         f"{type(err).__name__}: {err}"
@@ -237,6 +246,25 @@ class CircuitBreaker:
             "last_error": self.last_error,
             "server_backoff_remaining": round(remaining, 1),
         }
+
+
+# Endpoints that fail together share a breaker, so broken sales statistics do not stop trading.
+BREAKER_GROUPS = ("trade", "account", "market")
+_GROUP_BY_PATH = {
+    "/exchange/v1/offers-buy": "trade",
+    "/marketplace-api/v2/offers:batchCreate": "trade",
+    "/marketplace-api/v2/offers:batchUpdate": "trade",
+    "/marketplace-api/v2/offers:batchDelete": "trade",
+    "/account/v1/balance": "account",
+    "/marketplace-api/v2/user/inventory": "account",
+    "/marketplace-api/v2/user/offers": "account",
+    "/marketplace-api/v1/user-offers/closed": "account",
+}
+
+
+def breaker_group(path: str) -> str:
+    """Breaker group of an endpoint; everything not listed is market data."""
+    return _GROUP_BY_PATH.get(path, "market")
 
 
 class CircuitOpenError(Exception):
