@@ -96,6 +96,7 @@ active:
   - src/risk/risk_manager.py
   - src/risk/risk_state_store.py
   - src/risk/security_auditor.py
+  - src/telegram/__main__.py
   - src/telegram/control_bot/__main__.py
   - src/telegram/control_bot/bot.py
   - src/telegram/control_bot/callback_data.py

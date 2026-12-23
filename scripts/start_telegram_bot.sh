@@ -207,7 +207,7 @@ export TELEGRAM_BOT_PID_FILE="$PID_FILE"  # Tell python where the pid file is, s
 info "Starting bot..."
 # Python runs as a child, and the PID file holds ITS pid: bash does not act on a signal while a
 # foreground child runs, so `kill <pid of this script>` used to leave the bot trading.
-"$PYTHON_BIN" -m src.telegram.control_bot &
+"$PYTHON_BIN" -m src.telegram &
 BOT_PID=$!
 echo "$BOT_PID" > "$PID_FILE"
 ok "PID: $BOT_PID written to $PID_FILE"
