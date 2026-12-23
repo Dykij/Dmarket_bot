@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — API client: three circuit breakers and four breaker fixes (wip-fixes, part 1) (`7a5ef0dd`)
+- **Before:** one breaker for all endpoints. A probe that ended with 404 or was cancelled blocked every request until `half_open_timeout`; an unanswered request was not a failure; status 200 without JSON was a success; the wait after 429 held a request slot, and a request was signed before the wait for a slot.
+- **After:** breakers `trade`, `account` and `market` (`breaker_group` in `backoff.py`): broken sales statistics do not stop selling, a rejected key (401/403) counts for all three. The four cases above are fixed.
+- **How:** `backoff.py`, `core.py`, `response_handler.py`; new `tests/contract/test_client_breaker.py` and `test_client_breaker_groups.py`; `test_api_error_body.py` and `test_retry_wait_429.py` follow the new wait.
+- **Why:** ported from `wip/pre-patch-2026-12-22` at the owner's request, 2026-12-23. Trading formulas and thresholds do not change.
+- **Verification:** the committed state in a separate copy: `1 failed, 2526 passed`; the failure is `test_o_no_files_outside_temp_dir_and_data_readonly`, which has to run alone in the repository and passes there. Not run against the live DMarket API.
+- **Not done:** the shared 20 RPS limit for aggregated-prices and customized-fees.
+
 ### 2026-12-23 — CI: blocking ruff, Docker build, secret and dependency scans (ci-hardening) (`d7e78960`)
 - **Before:** `ci.yml` ran pytest on Python 3.13 and 3.14; ruff findings did not fail the run. The Docker image was not built, and nothing looked for secrets or vulnerable packages.
 - **After:** ruff fails the run. New jobs: `docker build` (the image is not published), gitleaks on commits after `ce1e0236`, pip-audit on `backtest/requirements-bt.lock`. CVE-2026-137940 (Pillow `ImageMath`) is ignored: no fixed release, and the bot does not call it.
