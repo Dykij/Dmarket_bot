@@ -206,6 +206,7 @@ def rank_candidates_by_spread(
     agg_prices: dict[str, dict[str, Any]],
     max_price_usd: float | None = None,
     price_histories: dict[str, list[float]] | None = None,
+    regime_prices: dict[str, dict[str, Any]] | None = None,
 ) -> list[tuple[str, float]]:
     """
     v12.7: Rank items by volume-weighted spread score (P2-3).
@@ -228,9 +229,11 @@ def rank_candidates_by_spread(
     is $43.91).
 
     price_histories: optional dict {title: [prices...]} for trend analysis.
+
+    regime_prices: prices the market regime is measured on, agg_prices by default.
     """
     ranked: list[tuple[str, float]] = []
-    regime_mult = _update_market_regime(agg_prices)
+    regime_mult = _update_market_regime(agg_prices if regime_prices is None else regime_prices)
     for it in items:
         title = get_item_title(it)
         if not title:

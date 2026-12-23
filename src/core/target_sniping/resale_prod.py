@@ -62,6 +62,8 @@ async def _record_revert(bot: Any, row: Any, *, counted_as_sale: bool) -> None:
     row stays closed until the inventory sync sees the item again (_sync_real_inventory).
     """
     title = row["hash_name"]
+    if float(row["buy_price"] or 0) <= 0:
+        counted_as_sale = False  # the owner's own item: its sale was not counted either
     profit = float(row["profit"] or 0) if counted_as_sale else 0.0
     sell_price = float(row["sell_price"] or 0)
     await price_db.run_in_thread(price_db.set_rollback_refund, row["dm_offer_id"])
@@ -116,9 +118,10 @@ class _ResaleProdMixin:
             except Exception as e:
                 logger.debug(f"get_user_inventory failed: {e}")
                 break
-            items = resp.get("objects", [])
+            items = resp.get("objects")
             if not items:
-                complete = True
+                # An answer without the list, or an empty page with a cursor, is not the end
+                complete = items is not None and not resp.get("cursor")
                 break
             for it in items:
                 dm_item_id = it.get("itemId", "")
@@ -142,11 +145,12 @@ class _ResaleProdMixin:
                 # Bought rows are recorded WITHOUT dm_item_id (the offers-buy
                 # response carries no item ids). Link the oldest such row of the
                 # same title instead of inserting a duplicate; confirmed buys
-                # ('idle') go before buys whose answer was lost ('pending').
+                # ('idle') go before buys whose answer was lost ('pending'). A buy simulated in
+                # DRY_RUN is not on the account: this copy would be the owner's own.
                 unlinked = await price_db.run_in_thread(
                     price_db.execute_and_fetchone,
                     "SELECT id, status, buy_price FROM virtual_inventory "
-                    "WHERE hash_name = ? AND status IN ('idle', 'pending') "
+                    "WHERE hash_name = ? AND status IN ('idle', 'pending') AND simulated = 0 "
                     "AND (dm_item_id IS NULL OR dm_item_id = '') "
                     "ORDER BY status ASC, id ASC LIMIT 1",
                     (title,),
@@ -174,7 +178,7 @@ class _ResaleProdMixin:
                 )
                 new_count += 1
             cursor = resp.get("cursor")
-            if not cursor or len(items) < 50:
+            if not cursor:  # spec v2.0.0: "Empty when there are no more pages"
                 complete = True
                 break
         if complete:
@@ -279,7 +283,10 @@ class _ResaleProdMixin:
                     f"[FUNDS-HOLD] {it['hash_name']}: ${sell_price:.2f} frozen "
                     f"until {time.ctime(finalization_time)} (Trade Protection)"
                 )
-            profit = sell_price - float(it["buy_price"] or 0) - fee
+            # Buy price 0 = the owner's own item sold by hand: its revenue is not a profit of
+            # the bot, and counting it lifted the daily loss limit
+            bought_by_bot = float(it["buy_price"] or 0) > 0
+            profit = sell_price - float(it["buy_price"]) - fee if bought_by_bot else 0.0
             logger.info(
                 f"[SELL] {it['hash_name']} | "
                 f"Buy: ${it['buy_price']:.2f} → Sell: ${sell_price:.2f} "
@@ -297,6 +304,9 @@ class _ResaleProdMixin:
             self._background_tasks = getattr(self, '_background_tasks', set())
             self._background_tasks.add(_task)
             _task.add_done_callback(self._background_tasks.discard)
+            detected += 1
+            if not bought_by_bot:
+                continue
             # v12.5: record sell outcome in risk manager (positive PnL)
             if hasattr(self, "risk"):
                 try:
@@ -333,7 +343,6 @@ class _ResaleProdMixin:
                     )
             except Exception as e:
                 logger.debug(f"profit_tracker.record_sell failed: {e}")
-            detected += 1
         return detected
 
     async def _sync_sold_offers(self, game_id: str) -> int:

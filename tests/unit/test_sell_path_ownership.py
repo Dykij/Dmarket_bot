@@ -302,3 +302,64 @@ async def test_buy_is_not_closed_when_the_inventory_was_not_read_to_the_end(db: 
     full_page = {"objects": [{"itemId": f"y{n}", "title": "Y"} for n in range(50)], "cursor": "next"}
     await _bot(full_page, TimeoutError())._sync_real_inventory("a8db")
     assert _row(db, row)["status"] == "pending"
+
+
+# 6. Findings of the review of 2026-12-23
+
+
+async def test_simulated_buy_does_not_take_the_owners_copy(db: PriceHistoryDB) -> None:
+    db.add_virtual_item("X", 10.0, 0, simulated=True)
+    bot = _bot(_page("mine"))
+
+    await bot._sync_real_inventory("a8db")
+
+    rows = [(r["buy_price"], r["dm_item_id"]) for r in db.get_virtual_inventory("idle")]
+    assert rows == [(10.0, None), (0.0, "mine")]
+
+
+async def test_sale_of_the_owners_item_is_not_a_profit(db: PriceHistoryDB) -> None:
+    """Its whole revenue was counted as a profit and lifted the daily loss limit."""
+    mine = _own(db, "Knife", 0.0, "mine", offer_id="o9")
+    bot = _bot()
+    bot.risk = MagicMock()
+    bot._dynamic_risk = MagicMock()
+    sale = {"offerId": "o9", "price_usd": 100.0, "fee_usd": 10.0}
+    bot.client.get_user_closed_offers = AsyncMock(
+        side_effect=[{"objects": [sale | {"status": s}], "cursor": None} for s in ("trade_protected", "reverted")]
+    )
+
+    assert await bot._check_external_sales("a8db") == 1
+    row = _row(db, mine)
+    assert (row["status"], row["sell_price"], row["profit"]) == ("sold", 100.0, 0.0)
+
+    assert await bot._check_external_sales("a8db") == 1  # and a reverted one takes nothing back
+    assert _row(db, mine)["rollback_refund"] == 1
+    assert bot.risk.mock_calls == bot._dynamic_risk.mock_calls == []
+
+
+@pytest.mark.parametrize("pages, status", [
+    # Kept open, the row would take the owner's Steam copy as its own when it is deposited
+    ([{"objects": [{"itemId": "s1", "title": "X", "inMarket": False}], "cursor": None}], "failed"),
+    ([{"objects": [{"itemId": "y", "title": "Y"}], "cursor": "2"}, _page("bought")], "idle"),
+    ([{"objects": [{"itemId": "y", "title": "Y"}], "cursor": "2"}, _page()], "failed"),
+    ([{"objects": [], "cursor": "2"}], "pending"),
+    ([{}], "pending"),
+])
+async def test_buy_is_closed_only_when_its_item_is_nowhere(db: PriceHistoryDB, pages: list[Any], status: str) -> None:
+    """A page with a cursor, short or empty, is not the last one."""
+    db.add_virtual_item("X", 7.5, status="pending")
+    db.state_conn.execute("UPDATE virtual_inventory SET acquired_at = acquired_at - ?", (25 * HOUR,))
+    await _bot(*pages)._sync_real_inventory("a8db")
+    assert _row(db, 1)["status"] == status
+
+
+async def test_unlinked_rows_do_not_use_up_the_places_of_sell(db: PriceHistoryDB) -> None:
+    for _ in range(10):
+        _own(db, "X", 10.0)
+    _own(db, "X", 10.0, "a11")
+    api = MagicMock(
+        get_aggregated_prices=AsyncMock(return_value={"X": {"best_bid": 15.0}}),
+        batch_create_offers_v2=AsyncMock(return_value={"offers": [{"id": "o1", "assetId": "a11"}]}),
+    )
+    await ResalePipeline(api).sell_inventory_items()
+    assert [p["asset_id"] for p in api.batch_create_offers_v2.await_args.args[0]] == ["a11"]

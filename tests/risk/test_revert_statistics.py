@@ -20,7 +20,9 @@ def risk(monkeypatch: pytest.MonkeyPatch) -> RiskManager:
 
 
 async def _revert(risk: RiskManager, profit: float, *, counted: bool = True) -> None:
-    row = {"hash_name": "No such item", "profit": profit, "sell_price": 9.99, "dm_offer_id": "o"}
+    row = {
+        "hash_name": "No such item", "buy_price": 5.0, "profit": profit, "sell_price": 9.99, "dm_offer_id": "o",
+    }
     await resale_prod._record_revert(SimpleNamespace(risk=risk), row, counted_as_sale=counted)
 
 

@@ -37,8 +37,7 @@ class _ResponseMixin:
         if response.status in (401, 403):
             logger.error(
                 f"[AUTH] {response.status} from {path} — "
-                f"token may be expired or key revoked. "
-                f"HALTING all trading. Response: {text[:300]}"
+                f"token may be expired or key revoked. Response: {text[:300]}"
             )
             auth_error = aiohttp.ClientResponseError(
                 request_info=response.request_info,
@@ -48,10 +47,13 @@ class _ResponseMixin:
                 headers=response.headers,
             )
             # A rejected key concerns every group. A group that is already OPEN is left alone:
-            # failures of other endpoints would postpone its probe forever.
-            own = self._breakers[breaker_group(path)]
+            # failures of other endpoints would postpone its probe forever. A refusal of public
+            # data says nothing about the key: the balance, asked every cycle, does.
+            group = breaker_group(path)
+            own = self._breakers[group]
+            about_key = group in ("trade", "account")
             for breaker in self._breakers.values():
-                if breaker is own or breaker.state != CircuitState.OPEN:
+                if breaker is own or (about_key and breaker.state != CircuitState.OPEN):
                     breaker.record_failure(auth_error)
             dm_code, dm_message, dm_body = _parse_error_body(text)
             raise DMarketResponseError(

@@ -205,3 +205,20 @@ def test_db_backup_writes_two_verified_copies_and_rotates(data_dir: Path) -> Non
             assert c.execute("SELECT COUNT(*) FROM virtual_inventory").fetchone()[0] == 1
     finally:
         db.close()
+
+
+def test_version_2_database_gets_the_simulated_column_after_a_copy(data_dir: Path) -> None:
+    db = PriceHistoryDB()
+    db.add_virtual_item("Old", 5.0)
+    with db.state_conn:
+        db.state_conn.execute("ALTER TABLE virtual_inventory DROP COLUMN simulated")
+        db.state_conn.execute("DELETE FROM schema_version WHERE version > 2")
+    db.close()
+
+    again = PriceHistoryDB()
+    try:
+        rows = again.state_conn.execute("SELECT hash_name, simulated FROM virtual_inventory").fetchall()
+        assert [tuple(r) for r in rows] == [("Old", 0)]
+    finally:
+        again.close()
+    assert len(list(data_dir.rglob("dmarket_state-pre-migration-*.db"))) == 1

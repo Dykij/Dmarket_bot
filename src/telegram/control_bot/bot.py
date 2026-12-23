@@ -18,6 +18,8 @@ from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter, Telegra
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.methods import GetUpdates
 
+from src.utils.live_guard import force_dry_run_outside_production
+
 from .callback_data import MenuCallback
 from .callbacks import router as cb_router
 from .commands import router as cmds_router
@@ -206,6 +208,7 @@ async def _drop_old_updates(bot: Bot) -> None:
 async def main() -> None:
     """Main entry point: wire routers, start polling (aiogram stops it on SIGINT/SIGTERM)."""
     logger.info("Telegram Control Bot starting...")
+    force_dry_run_outside_production()
     if not _TOKEN:
         logger.error("Aborting: no TELEGRAM_BOT_TOKEN")
         return

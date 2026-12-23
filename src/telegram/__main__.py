@@ -27,7 +27,9 @@ def run() -> int:
     except KeyboardInterrupt:
         print("Bot stopped by user (KeyboardInterrupt)")
     except Exception:
-        return 1  # main() has logged it
+        # main() logs only what fails after its own setup; a wrong token fails before that
+        logging.getLogger("TelegramControl.start").critical("The panel stopped with an error", exc_info=True)
+        return 1
     return 0
 
 

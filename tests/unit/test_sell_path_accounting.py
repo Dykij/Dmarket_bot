@@ -305,6 +305,7 @@ async def test_profitable_history_does_not_block_buying(db, loop, monkeypatch) -
 
     assert bought
     assert [r["hash_name"] for r in db.get_virtual_inventory("idle", False)] == ["T1"]
+    assert _row(db, 1)["simulated"] == 1  # never linked to an item of the account
 
 
 # --- trade history --------------------------------------------------------------

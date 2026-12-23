@@ -1,0 +1,35 @@
+# Server start: one service, the Telegram panel. The panel itself runs the trading loop
+# (/start_bot), so docker-compose.yml must not run next to it: that would be a second loop
+# buying with the same account. Guide: docs/VPS.md
+#
+#   sudo docker compose -f docker-compose.vps.yml up -d --build
+
+name: dmarket
+
+services:
+  panel:
+    build: .
+    container_name: dmarket_panel
+    command: ["python", "-m", "src.telegram"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Wins over .env; both entry points also force dry-run unless ENVIRONMENT is production (src/utils/live_guard.py)
+      DRY_RUN: "true"
+      # The checks for pumps, crashes and volatility need the prices the bot has seen
+      PRICE_HISTORY_RECORDING_ENABLED: "true"
+      DMARKET_DATA_DIR: /app/data
+      TELEGRAM_BOT_LOG_FILE: /app/logs/telegram_bot.log
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    # The image checks port 9091; the panel does not open it
+    healthcheck:
+      disable: true
+    stop_grace_period: 60s
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

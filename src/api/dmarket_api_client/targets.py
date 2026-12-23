@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 class _TargetsMixin:
     """Instant purchase of market offers (PATCH /exchange/v1/offers-buy)."""
 
+    _cached_balance: float | None  # set by _AccountMixin
+
     # Declared here so mypy knows the composed class has this method.
     async def make_request(
         self, method: str, path: str,
@@ -46,6 +48,11 @@ class _TargetsMixin:
             o_copy.pop("clientOrderId", None)
             o_copy.setdefault("type", "dmarket")
             enriched.append(o_copy)
-        return await self.make_request(
-            "PATCH", "/exchange/v1/offers-buy", body={"offers": enriched}
-        )
+        try:
+            return await self.make_request(
+                "PATCH", "/exchange/v1/offers-buy", body={"offers": enriched}
+            )
+        finally:
+            # The balance read before the buy is wrong now, also when the answer was lost: old
+            # cash plus the new item looked like a profit, then like a drawdown that stops buying
+            type(self)._cached_balance = None

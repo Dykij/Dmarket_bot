@@ -275,7 +275,9 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
             )
             return False
 
-        await price_db.run_in_thread(price_db.add_virtual_item, title, base_price, Config.TRADE_LOCK_HOURS, is_rare)
+        await price_db.run_in_thread(
+            price_db.add_virtual_item, title, base_price, Config.TRADE_LOCK_HOURS, is_rare, simulated=True
+        )
         row = await price_db.run_in_thread(
             price_db.execute_and_fetchone,
             "SELECT id FROM virtual_inventory "

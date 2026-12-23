@@ -71,7 +71,11 @@ def _configure_structlog(json_format: bool = False, component: str = "bot") -> N
         if json_format:
             renderer: structlog.types.Processor = structlog.processors.JSONRenderer()
         else:
-            renderer = structlog.dev.ConsoleRenderer(colors=False)
+            # The default one (rich) prints the local variables of every frame, a token or a key
+            # among them, and it runs after the SecurityAuditor filter
+            renderer = structlog.dev.ConsoleRenderer(
+                colors=False, exception_formatter=structlog.dev.plain_traceback
+            )
 
         structlog.configure(
             processors=[

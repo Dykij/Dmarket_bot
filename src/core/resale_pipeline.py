@@ -61,6 +61,12 @@ class ResalePipeline:
         items = [it for it in items if not it.get("exclusive")]  # sel3:sell-skip-exclusive
         # Price 0 = the owner's own copy, not bought by the bot: there is no profit to compute
         items = [it for it in items if float(it["buy_price"] or 0) > 0]
+        if not Config.DRY_RUN:
+            # Before the slice: rows without a DMarket id cannot be listed and used up its places
+            unlinked = sum(not it["dm_item_id"] for it in items)
+            if unlinked:
+                logger.warning(f"[SELL] {unlinked} item(s) are not linked to DMarket yet, skipped")
+                items = [it for it in items if it["dm_item_id"]]
         if not items:
             return []
 

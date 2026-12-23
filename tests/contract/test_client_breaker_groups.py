@@ -64,3 +64,37 @@ def test_grouped_paths_are_the_paths_the_client_requests() -> None:
         assert group in BREAKER_GROUPS
     assert breaker_group("/marketplace-api/v2/offers") == "market"
     assert breaker_group("/marketplace-api/v1/aggregated-prices") == "market"
+
+
+async def test_broken_sales_statistics_do_not_close_the_prices(client: DMarketAPIClient, dmarket: FakeDMarket) -> None:
+    """Without prices the cycle ends before listing and the stop-loss."""
+    dmarket.answer(*SALES, (500, "down"))
+    await _fail(client, SALES, 2, params=SALES_QUERY)
+    assert client._breakers["statistics"].state is CircuitState.OPEN
+    assert client._breakers["market"].state is CircuitState.CLOSED
+
+
+async def test_refused_public_data_does_not_stop_trading(client: DMarketAPIClient, dmarket: FakeDMarket) -> None:
+    dmarket.answer(*SALES, (403, {"code": "Forbidden"}))
+    dmarket.answer(*BALANCE, {"usd": "100"})
+    for _ in range(5):
+        await _fail(client, SALES, 1, params=SALES_QUERY)
+        await client.make_request(*BALANCE)
+    assert client._breakers["trade"].consecutive_failures == 0
+
+
+@pytest.mark.parametrize("answer", [{"orderId": "1"}, (500, "down")])
+async def test_balance_from_before_a_buy_is_not_reused(
+    client: DMarketAPIClient, dmarket: FakeDMarket, monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    """Old cash plus the bought item raised the equity peak, and the next cycle saw a drawdown."""
+    monkeypatch.delenv("DRY_RUN_BALANCE_FALLBACK", raising=False)
+    dmarket.answer(*BALANCE, {"usd": "4300"}, (500, "down"))
+    dmarket.answer("PATCH", "/exchange/v1/offers-buy", answer)
+    assert await client.get_real_balance() == 43.0
+    try:
+        await client.buy_items([{"offerId": "o1", "price": {"amount": "500", "currency": "USD"}}])
+    except Exception:  # noqa: BLE001  a lost answer may be a successful buy
+        assert isinstance(answer, tuple)
+    with pytest.raises(Exception, match="500|RetryError"):
+        await client.get_real_balance()

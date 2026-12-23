@@ -1,10 +1,12 @@
 # Развёртывание
 
-Актуально на 2026-12-11. Быстрый старт и переменные окружения — `docs/QUICK_START.md`.
+Актуально на 2026-12-23. **Запуск на сервере по шагам — `docs/VPS.md`** (`docker-compose.vps.yml`, одна панель). Быстрый старт и переменные окружения — `docs/QUICK_START.md`.
 
 Деплой на продовый сервер выполняет только владелец. `DRY_RUN` остаётся `true`, пока владелец явно не решит иначе (`AGENTS.md`).
 
 ## Docker
+
+Не включайте торговлю в панели (START, `/start_bot`), если работает сервис `dmarket_bot`: у панели свой торговый цикл, и на одном аккаунте их станет два. `/stop_bot` и `/panic` останавливают только цикл панели.
 
 Образ (`Dockerfile`): двухстадийная сборка на `python:3.13-slim`, пользователь `bot`, init `tini`, `STOPSIGNAL SIGTERM`, `CMD ["python", "-m", "src"]`, `HEALTHCHECK` через `curl -sf http://127.0.0.1:9091/healthz`.
 
@@ -57,5 +59,6 @@ Telegram-панель — отдельный unit с `ExecStart=… -m src.teleg
 1. Полный `pytest tests/` зелёный на деплоимом коммите.
 2. Пороги и формулы не менялись без полного бэктеста.
 3. Задан `ENCRYPTION_KEY`; `.env` с правами `600`, не в git.
-4. `DRY_RUN=false` и `ENVIRONMENT=production` — оба, иначе бот вернёт DRY_RUN (`src/__main__.py:134-140`).
+4. `DRY_RUN=false` и `ENVIRONMENT=production` — оба, иначе бот вернёт DRY_RUN (`src/utils/live_guard.py`). Проверку выполняют оба входа: `python -m src` и панель. В `docker-compose.vps.yml` `DRY_RUN` закреплён как `true`.
 5. Проверен путь экстренной остановки: `/stop_bot`, `/panic` (`docs/SECURITY.md`).
+6. База новая: `DMARKET_DATA_DIR` указывает на пустую папку. Покупки, сделанные в симуляции, иначе считаются капиталом и занимают лимит предметов.

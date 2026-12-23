@@ -5,7 +5,7 @@
 ## Торговля на реальных деньгах
 
 - `DRY_RUN = True` по умолчанию (`src/config.py:241`). Отключать — только по явному решению владельца.
-- Двойной замок: при `DRY_RUN=false` и `ENVIRONMENT`, равном `development` (значение по умолчанию), бот принудительно возвращает `DRY_RUN=true` (`src/__main__.py:134-140`).
+- Двойной замок: при `DRY_RUN=false` и любом `ENVIRONMENT`, кроме `production` (в том числе пустом или не заданном), бот принудительно возвращает `DRY_RUN=true` (`src/utils/live_guard.py`). Проверку выполняют оба входа: `python -m src` и Telegram-панель.
 - Пороги и формулы торговли меняются только после полного бэктеста (`AGENTS.md`).
 - `exclusive`-предметы никогда не продаются автоматически (stop-loss, take-profit, автолистинг, `/sell`; `src/core/target_sniping/position_guard.py`, `resale.py`, `resale_pipeline.py`).
 

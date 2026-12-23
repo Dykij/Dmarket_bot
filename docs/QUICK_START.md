@@ -7,7 +7,7 @@
 ## Режим DRY_RUN
 
 - По умолчанию `DRY_RUN = True` (`src/config.py:241`): бот находит сделки, но не отправляет их.
-- Даже при `DRY_RUN=false` бот принудительно вернёт `DRY_RUN=true`, если `ENVIRONMENT` не задан или равен `development` (`src/__main__.py:134-140`). Живая торговля требует обоих: `DRY_RUN=false` и `ENVIRONMENT=production`.
+- Даже при `DRY_RUN=false` бот принудительно вернёт `DRY_RUN=true`, если `ENVIRONMENT` не равен `production` (`src/utils/live_guard.py`; проверку выполняют и `python -m src`, и Telegram-панель). Живая торговля требует обоих: `DRY_RUN=false` и `ENVIRONMENT=production`.
 - При `DRY_RUN=false` обязателен `ENCRYPTION_KEY` (`src/utils/vault.py:59-73`).
 
 ## Требования
@@ -43,7 +43,7 @@ cp .env.example .env
 |---|---|---|
 | `DMARKET_PUBLIC_KEY`, `DMARKET_SECRET_KEY` | `src/config.py:34-35` | Ключи DMarket API |
 | `DRY_RUN` | `src/config.py:241` | `true` по умолчанию |
-| `ENVIRONMENT` | `src/__main__.py:134` | `production` нужен для живой торговли |
+| `ENVIRONMENT` | `src/utils/live_guard.py` | `production` нужен для живой торговли |
 | `ENCRYPTION_KEY` | `src/utils/vault.py:59` | Ключ Fernet; обязателен при `DRY_RUN=false` |
 | `TELEGRAM_BOT_TOKEN` | `src/telegram/control_bot/state.py`, `src/risk/error_reporter.py:271` | Токен бота |
 | `TELEGRAM_ADMIN_IDS` (или устаревшая `TELEGRAM_ADMIN_ID`) | `src/telegram/control_bot/state.py:51,61` | Кто может управлять ботом; без неё панель не стартует |
@@ -67,6 +67,7 @@ cp .env.example .env
 
 ## Дальше
 
+- `docs/VPS.md` — запуск на сервере по шагам.
 - `docs/deployment.md` — развёртывание и systemd.
 - `docs/TROUBLESHOOTING.md` — типичные ошибки.
 - `docs/SECURITY.md` — ключи, доступ, экстренная остановка.

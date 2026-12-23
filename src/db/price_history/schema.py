@@ -13,7 +13,7 @@ logger = logging.getLogger("PriceHistoryDB")
 
 # Schema versions recorded in each DB's schema_version table. Bump only with a new, additive,
 # reversible migration step. Old rows are never deleted or rewritten by a migration.
-STATE_SCHEMA_VERSION = 2   # 1: base tables, 2: virtual_inventory columns added by ALTER
+STATE_SCHEMA_VERSION = 3   # 1: base tables, 2: virtual_inventory columns added by ALTER, 3: simulated
 HISTORY_SCHEMA_VERSION = 4  # 1: base tables, 3: trade_history.side, 4: unique index (or skipped)
 PRE_MIGRATION_KEEP = 3      # pre-migration copies kept per database
 
@@ -122,6 +122,8 @@ class _SchemaMixin:
                 "list_error": "TEXT",
                 "unlock_at": "REAL NOT NULL DEFAULT 0",
                 "exclusive": "INTEGER NOT NULL DEFAULT 0",
+                # 1 = bought in DRY_RUN: no such item exists on the account
+                "simulated": "INTEGER NOT NULL DEFAULT 0",
             }
             # v15.7 SECURITY FIX: Use whitelist-validated column names and typedefs
             # to prevent SQL injection via ALTER TABLE ADD COLUMN.
@@ -141,6 +143,7 @@ class _SchemaMixin:
                 ("list_error", "TEXT"),
                 ("unlock_at", "REAL NOT NULL DEFAULT 0"),
                 ("exclusive", "INTEGER NOT NULL DEFAULT 0"),
+                ("simulated", "INTEGER NOT NULL DEFAULT 0"),
             )
             for col, typedef in _MIGRATION_COLUMNS:
                 if col not in _ALLOWED_COLUMNS or _ALLOWED_COLUMNS[col] != typedef:
@@ -330,6 +333,7 @@ class _SchemaMixin:
             # transaction; "PRAGMA journal_mode" cannot run inside one).
             _record_version(self.state_conn, 1, "base tables")
             _record_version(self.state_conn, 2, "virtual_inventory columns (ALTER ADD COLUMN)")
+            _record_version(self.state_conn, 3, "virtual_inventory.simulated")
 
         # --- HISTORY DB (OLAP) ---
         self.history_conn.execute("BEGIN IMMEDIATE")

@@ -48,9 +48,11 @@ class _InventoryMixin:
         obi_score: float = 0.0,
         hold_days: float = 0.0,
         status: str = "idle",
+        simulated: bool = False,
     ) -> None:
         """Add item to virtual sandbox inventory (v9.0 with Trade Lock).
 
+        simulated: bought in DRY_RUN; never linked to a real item of the account.
         exclusive: mark item as keep-forever (skipped during auto-resale).
         strategy: trading strategy name (e.g., "demand", "intra_spread").
         demand_ratio: Queue Imbalance ratio (bid_count / ask_count).
@@ -64,10 +66,10 @@ class _InventoryMixin:
             self.state_conn.execute(
                 "INSERT INTO virtual_inventory "
                 "(hash_name, buy_price, acquired_at, unlock_at, status, exclusive, "
-                "strategy, demand_ratio, obi_score, hold_days) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "strategy, demand_ratio, obi_score, hold_days, simulated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (hash_name, buy_price, now, unlock_at, status, 1 if exclusive else 0,
-                 strategy, demand_ratio, obi_score, hold_days),
+                 strategy, demand_ratio, obi_score, hold_days, int(simulated)),
             )
         logger.info(
             f"📦 [DB] Virtual item added: {hash_name} "
@@ -229,7 +231,8 @@ class _InventoryMixin:
             ).fetchone()
             if not row:
                 return
-            profit = sell_price - row["buy_price"] - fee_paid
+            # Buy price 0 = the owner's own item: the bot earned nothing on it
+            profit = sell_price - row["buy_price"] - fee_paid if row["buy_price"] > 0 else 0.0
             self.state_conn.execute(
                 """UPDATE virtual_inventory
                    SET status = 'sold', sell_price = ?, fee_paid = ?, profit = ?, sold_at = ?

@@ -10,6 +10,8 @@
 #
 # Optional: Telegram control bot (separate service)
 #   docker compose --profile telegram up -d
+#   Do not press START in the panel then: it starts a second trading loop on the same
+#   account. For a server use docker-compose.vps.yml (docs/VPS.md).
 # ============================================================================
 
 services:

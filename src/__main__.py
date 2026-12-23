@@ -149,7 +149,7 @@ async def run_bot() -> None:
     v15.6: Improved graceful shutdown — properly cancels all pending tasks
     on SIGTERM to avoid 'Task was destroyed but it is pending!' errors.
     """
-    from src.config import Config
+    from src.utils.live_guard import force_dry_run_outside_production
 
     _stop_on_signals()
 
@@ -159,13 +159,7 @@ async def run_bot() -> None:
 
     # Honor the safe-default from .env; refuse to start in production mode
     # if the env is misconfigured.
-    if not Config.DRY_RUN and os.getenv("ENVIRONMENT", "development") == "development":
-        logger.warning(
-            "DRY_RUN=false in a development environment. Forcing DRY_RUN=true. "
-            "Set ENVIRONMENT=production to allow live trading."
-        )
-        os.environ["DRY_RUN"] = "true"
-        Config.DRY_RUN = True
+    force_dry_run_outside_production()
 
     # v12.7: Optional HTTP /healthz + /readyz + /metrics server. Starts
     # only when HEALTH_PORT is set in the env. Defaults OFF so we don't

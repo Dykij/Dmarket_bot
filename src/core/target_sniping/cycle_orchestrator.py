@@ -113,24 +113,31 @@ class CycleOrchestrator:
             ctx.agg_prices = await self.client.get_aggregated_prices(
                 ctx.game_id, titles=Config.TRACKED_TITLES
             )
+            reason = "empty answer"  # what the client returns after a failed request
         except Exception as e:
-            logger.warning(f"[PRICES] aggregated prices unavailable, no trading this cycle: {type(e).__name__}: {e}")
+            reason = f"{type(e).__name__}: {e}"
             ctx.agg_prices = {}
-        self._current_agg_prices = ctx.agg_prices
-        await CycleOrchestrator._maybe_record_price_history(self, ctx)
+        if not ctx.agg_prices:
+            logger.warning(f"[PRICES] aggregated prices unavailable, no trading this cycle: {reason}")
+        self._current_agg_prices = dict(ctx.agg_prices)
+        await CycleOrchestrator._maybe_record_price_history(self, ctx.agg_prices)
         return bool(ctx.agg_prices)
 
-    async def _maybe_record_price_history(self, ctx: CycleContext) -> None:
-        if Config.PRICE_HISTORY_RECORDING_ENABLED is not True or not ctx.agg_prices:
+    async def _maybe_record_price_history(self, prices: dict[str, Any]) -> None:
+        if Config.PRICE_HISTORY_RECORDING_ENABLED is not True or not prices:
             return
         now = clock.now_ts()
-        last_ts = getattr(self, "_last_price_history_ts", 0.0)
-        if now - last_ts < Config.PRICE_HISTORY_RECORD_INTERVAL_SEC:
-            return
+        # Per title: the prices of one cycle come in up to three requests
+        recorded_at = {
+            title: ts
+            for title, ts in getattr(self, "_price_recorded_at", {}).items()
+            if now - ts < Config.PRICE_HISTORY_RECORD_INTERVAL_SEC
+        }
         rows = [
             (title, float(ask), "dmarket")
-            for title, data in ctx.agg_prices.items()
-            if isinstance(data, dict)
+            for title, data in prices.items()
+            if title not in recorded_at
+            and isinstance(data, dict)
             and isinstance((ask := data.get("best_ask")), (int, float))
             and not isinstance(ask, bool)
             and ask > 0
@@ -139,9 +146,49 @@ class CycleOrchestrator:
             return
         try:
             await price_db.run_in_thread(price_db.record_prices_batch, rows)
-            self._last_price_history_ts = now
+            self._price_recorded_at = recorded_at | {title: now for title, _, _ in rows}
         except Exception as e:
             logger.warning(f"[PRICE_HISTORY] Failed to record batch: {e}")
+
+    async def _fetch_prices_of(self, ctx: CycleContext, titles: set[str]) -> dict[str, Any]:
+        """Prices of titles that were not asked for in this cycle yet.
+
+        They also go to _current_agg_prices, which selling and the stop-loss read.
+        """
+        missing = sorted(titles - self._current_agg_prices.keys() - {""})
+        if not missing:
+            return {}
+        try:
+            prices = await self.client.get_aggregated_prices(ctx.game_id, titles=missing)
+        except Exception as e:
+            logger.warning(f"[PRICES] no prices for {len(missing)} more titles: {type(e).__name__}: {e}")
+            return {}
+        self._current_agg_prices.update(prices)
+        await CycleOrchestrator._maybe_record_price_history(self, prices)
+        return prices
+
+    async def _fetch_prices_of_held_items(self, ctx: CycleContext) -> None:
+        """For selling only: ctx.agg_prices is also the list of titles the bot looks for to buy."""
+        def held_titles() -> set[str]:
+            return {
+                str(row["hash_name"])
+                for status in ("idle", "selling", "listed")
+                for row in price_db.get_virtual_inventory(status=status, only_unlocked=False)
+            }
+
+        try:
+            titles = await price_db.run_in_thread(held_titles)
+        except Exception as e:
+            logger.warning(f"[PRICES] held items not read: {type(e).__name__}: {e}")
+            return
+        await CycleOrchestrator._fetch_prices_of(self, ctx, titles)
+
+    async def _add_prices_of_found_items(self, ctx: CycleContext) -> None:
+        """Without a price the filter drops an item found outside TRACKED_TITLES."""
+        titles = {get_item_title(it) for it in ctx.items}
+        await CycleOrchestrator._fetch_prices_of(self, ctx, titles)
+        for title in titles & self._current_agg_prices.keys():
+            ctx.agg_prices.setdefault(title, self._current_agg_prices[title])
 
     async def _log_obi_ofi_metrics(self, ctx: CycleContext) -> None:
         if not Config.DEMAND_STRATEGY_ENABLED:
@@ -238,6 +285,7 @@ class CycleOrchestrator:
 
         if not await CycleOrchestrator._fetch_and_set_aggregated_prices(self, ctx):
             return ctx
+        await CycleOrchestrator._fetch_prices_of_held_items(self, ctx)
 
         # v17.8: Early OBI/OFI logging for ALL scanned items (before velocity gate)
         await CycleOrchestrator._log_obi_ofi_metrics(self, ctx)
@@ -257,6 +305,7 @@ class CycleOrchestrator:
 
         # Secondary scans (float, price-range, low-fee)
         ctx.items = await self._run_secondary_scans(ctx, cursor)
+        await CycleOrchestrator._add_prices_of_found_items(self, ctx)
         return ctx
 
     async def _run_secondary_scans(self, ctx: CycleContext, cursor: str) -> list[dict[str, Any]]:
@@ -342,7 +391,11 @@ class CycleOrchestrator:
         from src.core.target_sniping.ranking import rank_candidates_by_spread
 
         max_price_cap = min(ctx.effective_balance, ctx.dynamic_max_price)
-        ranked = rank_candidates_by_spread(ctx.items, ctx.agg_prices, max_price_usd=max_price_cap)
+        # The found titles differ from cycle to cycle and would shift the median of the regime
+        tracked = {t: p for t, p in ctx.agg_prices.items() if t in Config.TRACKED_TITLES}
+        ranked = rank_candidates_by_spread(
+            ctx.items, ctx.agg_prices, max_price_usd=max_price_cap, regime_prices=tracked
+        )
         if ranked:
             try:
                 ctx.items.sort(key=lambda it: next(

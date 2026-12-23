@@ -442,7 +442,7 @@ class _PositionGuardMixin:
         Spec v2.0.0: offers:batchUpdate changes the price of an offer, batchCreate is for
         assets that have none.
         """
-        from src.core.target_sniping.resale import _parse_batch_update_results
+        from src.core.target_sniping.resale_results import _parse_batch_update_results
 
         by_id = {int(row["id"]): (row, price, reason) for row, price, reason in plan}
         edits = [

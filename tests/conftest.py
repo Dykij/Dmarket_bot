@@ -18,6 +18,7 @@ import atexit
 
 _test_data_dir = tempfile.mkdtemp(prefix="dmarket_test_data_")
 os.environ["DMARKET_DATA_DIR"] = _test_data_dir
+os.environ["TELEGRAM_CHAT_ID"] = ""  # load_dotenv keeps a set variable: tests must not write to the owner's chat
 os.environ["WATCHDOG_STATE_FILE"] = os.path.join(_test_data_dir, "watchdog_state.json")
 os.environ["WATCHDOG_HEARTBEAT_FILE"] = os.path.join(_test_data_dir, "watchdog_heartbeat.txt")
 atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)

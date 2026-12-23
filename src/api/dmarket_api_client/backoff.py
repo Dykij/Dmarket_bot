@@ -249,7 +249,8 @@ class CircuitBreaker:
 
 
 # Endpoints that fail together share a breaker, so broken sales statistics do not stop trading.
-BREAKER_GROUPS = ("trade", "account", "market")
+# Without prices (market) the cycle ends before selling, so the statistics are a group of their own.
+BREAKER_GROUPS = ("trade", "account", "market", "statistics")
 _GROUP_BY_PATH = {
     "/exchange/v1/offers-buy": "trade",
     "/marketplace-api/v2/offers:batchCreate": "trade",
@@ -259,6 +260,7 @@ _GROUP_BY_PATH = {
     "/marketplace-api/v2/user/inventory": "account",
     "/marketplace-api/v2/user/offers": "account",
     "/marketplace-api/v1/user-offers/closed": "account",
+    "/trade-aggregator/v1/last-sales": "statistics",
 }
 
 

@@ -126,6 +126,7 @@ active:
   - src/utils/fee_schedule.py
   - src/utils/fee_utils.py
   - src/utils/health_server.py
+  - src/utils/live_guard.py
   - src/utils/logging_setup.py
   - src/utils/telegram_html.py
   - src/utils/units.py
