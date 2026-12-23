@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Config: 82 settings removed from `.env.example`, `run_dry.sh` deleted (env-cleanup) (`49899c3a`)
+- **Before:** 81 settings had no effect, and some looked like working limits: `AUTO_BUY_ENABLED=false` did not stop buying, `DAILY_LIMIT` limited nothing. `BOT_VERSION=1.0.0` replaced the real version in messages. `run_dry.sh` started `tests/sandbox/dry_run_8h.py`, deleted in `6a8991c9`.
+- **After:** they are gone. A dry run is started with `DRY_RUN=true ./scripts/start.sh --bot-only`. `docs/QUICK_START.md` says what really limits buying.
+- **Why:** owner's decision, 2026-12-23. The code of the bot does not change.
+- **Verification:** `2561 passed` + `1 passed`.
+- **Not done:** `OFI_ENABLED`, `PRICE_RANGE_MAX_TITLES` and `PRICE_RANGE_MAX_PAGES` are still in the file, but the bot does not use them. Seven price-range and scan settings differ from the defaults in `src/config.py`, to be decided after the backtest.
+
 ### 2026-12-23 — Core: a DMarket outage is a pause, failures are visible (core-hardening) (`4f5d6b92`)
 - **Before:** three failed attempts (`RetryError`), an HTML page instead of JSON or a cut-off answer were an unknown error, and the bot stopped. If the balance after sales was not read, the cash counted as $0: a false drawdown. `/sell_item` could run together with `/sell` or `/liquidate`. Failures of resale, repricing, prices, equity and the saved risk state were logged at debug or not at all. Price-range bounds lost a cent (19.99 was sent as 1998).
 - **After:** `classify` looks inside `RetryError` and `ExceptionGroup`; an outage is `TRANSIENT`, a bug still stops the bot. A cut-off answer is read again and counts for the breaker; a cut-off sale is not repeated. Without a balance the equity is not updated. `/sell_item` takes `SALE_LOCK`. The failures are warnings, an unsaved risk state is an error.
