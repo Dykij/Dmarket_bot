@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Core, Telegram: halted buys are visible (halt-visibility) (`636f8b10`)
+- **Before:** the health page always showed equity $0 and no halts, `/readyz` answered 200 while every buy was refused. `/status` said RUNNING. The briefing at 00:00 UTC showed the zeros of the new day and "size halved" for a stop that blocks all buys; "vs yesterday" could compare with the day before.
+- **After:** the page gets the real equity, drawdown, daily profit and halts after every cycle, `/readyz` is 503 during any halt. `/status` has the line «Покупки остановлены: причина». One Telegram message when a risk halt starts and one when it is over, not repeated after a restart. The briefing reports the finished day and its halts.
+- **How:** the reason comes from `SnipingLoop.buy_halt` (`scheduler.py`): `RiskManager.buy_halt` plus the limits outside of it (1.5% drawdown in dry-run, low cash, daily spend, inventory caps). Used-up limits are shown but not sent to Telegram. New `tests/risk/test_buy_halt.py` and `tests/unit/test_halt_visibility.py`.
+- **Why:** owner's request, 2026-12-23. Thresholds, formulas and buying decisions do not change. No backtest, by the owner's decision ("Proceed-halt-visibility без бэктеста").
+- **Verification:** `2634 passed` + `1 passed`; ruff `All checks passed!`; no new type errors; three passes of `code-auditor`, the last one PASS.
+- **Not done:** not tried with a running bot or real Telegram. After a restart right after midnight the finished day may not be reported. A message still waiting in the queue is lost when the process stops.
+
 ### 2026-12-23 — Core, API, Telegram, server: findings of the day's review (audit-fixes) (`150fdbbb`)
 - **Before:** a buy simulated in dry-run could be linked to a real item of the owner. A sale of an item with an unknown buy price counted as profit. A page of the inventory with a cursor could be taken for the last one. After a buy the balance came from the cache. A 401/403 on public data stopped every request group. Items found outside the 40 `TRACKED_TITLES` had no price and were dropped, bought ones were neither listed nor watched by the stop-loss. The panel did not check `ENVIRONMENT`, and an empty value allowed live trading. Tracebacks in the text log printed local variables, a token or a key among them.
 - **After:** all of these are fixed. Live trading needs exactly `ENVIRONMENT=production` in both entry points. Prices of held items are used for selling only, not to look for more copies. New files for a server: `docker-compose.vps.yml` (simulation only, price history recorded) and `docs/VPS.md`; `scripts/setup_server.sh` is rewritten.
