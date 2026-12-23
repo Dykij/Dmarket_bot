@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-23 — Telegram: errors of the panel start are in the log (panel-start-log) (`8dbced07`)
+- **Before:** `python -m src.telegram.control_bot` imported the whole package, with the database, before it set up logging. An error there (a read-only `data/`) was only in the terminal, while the launcher script pointed to `logs/telegram_bot.log`, which did not exist.
+- **After:** `scripts/start_telegram_bot.sh` runs the new `src/telegram/__main__.py`: logging first, then the panel. An import error is logged with its traceback, exit code 1.
+- **Why:** owner's request, 2026-12-23.
+- **Verification:** `2563 passed` + `1 passed`; the two new tests fail with the old start; ruff `All checks passed!`; shellcheck clean.
+- **Not done:** Docker still starts `src.telegram.control_bot`; there the error is in `docker logs`.
+
 ### 2026-12-23 — Config: 82 settings removed from `.env.example`, `run_dry.sh` deleted (env-cleanup) (`49899c3a`)
 - **Before:** 81 settings had no effect, and some looked like working limits: `AUTO_BUY_ENABLED=false` did not stop buying, `DAILY_LIMIT` limited nothing. `BOT_VERSION=1.0.0` replaced the real version in messages. `run_dry.sh` started `tests/sandbox/dry_run_8h.py`, deleted in `6a8991c9`.
 - **After:** they are gone. A dry run is started with `DRY_RUN=true ./scripts/start.sh --bot-only`. `docs/QUICK_START.md` says what really limits buying.
