@@ -14,7 +14,7 @@ from typing import Any
 from src.config import Config
 from src.core.target_sniping.item_utils import can_buy_and_resell, get_item_title, usable_offers
 from src.core.target_sniping.underpriced import fetch_low_fee_titles
-from src.utils.units import cents_to_usd
+from src.utils.units import cents_to_usd, usd_to_cents
 
 logger = logging.getLogger("SnipingBot")
 
@@ -136,8 +136,8 @@ class _ScannerMixin:
         if min_usd >= max_usd or max_pages <= 0 or max_titles <= 0:
             return []
 
-        price_from_cents = int(min_usd * 100)
-        price_to_cents = int(max_usd * 100)
+        price_from_cents = usd_to_cents(min_usd)  # int(0.29 * 100) is 28
+        price_to_cents = usd_to_cents(max_usd)
 
         all_listings: list[dict[str, Any]] = []
         cursor: str | None = None

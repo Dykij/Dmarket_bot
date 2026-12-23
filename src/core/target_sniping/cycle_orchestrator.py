@@ -113,7 +113,8 @@ class CycleOrchestrator:
             ctx.agg_prices = await self.client.get_aggregated_prices(
                 ctx.game_id, titles=Config.TRACKED_TITLES
             )
-        except Exception:
+        except Exception as e:
+            logger.warning(f"[PRICES] aggregated prices unavailable, no trading this cycle: {type(e).__name__}: {e}")
             ctx.agg_prices = {}
         self._current_agg_prices = ctx.agg_prices
         await CycleOrchestrator._maybe_record_price_history(self, ctx)
@@ -423,18 +424,20 @@ class CycleOrchestrator:
             try:
                 await self.auto_resale(ctx.game_id)
             except Exception as e:
-                logger.debug(f"[RESALE] failed: {e}")
+                logger.warning(f"[RESALE] failed: {type(e).__name__}: {e}", exc_info=True)
 
         # Repricing
         if self.reprice_counter % 60 == 0:
             try:
                 await self.reprice_unsold_offers(ctx.game_id)
             except Exception as e:
-                logger.debug(f"[REPRICE] failed: {e}")
+                logger.warning(f"[REPRICE] failed: {type(e).__name__}: {e}", exc_info=True)
 
         # v15.2: Balance check AFTER sells
+        balance_known = False
         try:
             ctx.balance_after = await CycleOrchestrator._cycle_balance(self)
+            balance_known = True
             ctx.total_earned = max(0.0, ctx.balance_after - ctx.balance_before + ctx.total_spent)
 
             if ctx.total_spent > 0 or ctx.total_earned > 0:
@@ -446,18 +449,20 @@ class CycleOrchestrator:
                     f"Net: ${ctx.total_earned - ctx.total_spent:+.2f}"
                 )
         except Exception as e:
-            logger.debug(f"[BALANCE] post-sell check failed: {e}")
+            logger.warning(f"[BALANCE] post-sell check failed: {type(e).__name__}: {e}")
 
         # P1g: Update equity at end of cycle for accurate drawdown calculation.
         # Same definition as the pre-trade gates (filter/execution): cash + cost basis
         # of non-sold inventory (price_db.get_total_equity). Mixing a best_bid valuation
         # here with cost basis in the gates produced false drawdowns.
         try:
-            if hasattr(self, 'risk') and hasattr(self.risk, '_update_equity'):
+            # Without the balance the cash would count as $0: a false drawdown, saved to the DB
+            if balance_known and hasattr(self, 'risk') and hasattr(self.risk, '_update_equity'):
                 equity_end = await price_db.run_in_thread(price_db.get_total_equity, ctx.balance_after)
                 self.risk._update_equity(float(equity_end["total"]))
         except Exception as e:
-            logger.debug(f"[EQUITY] update failed: {e}")
+            # The drawdown limits work from this number
+            logger.warning(f"[EQUITY] update failed: {type(e).__name__}: {e}")
 
         # Telemetry
         try:

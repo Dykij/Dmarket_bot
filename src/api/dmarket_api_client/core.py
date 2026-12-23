@@ -401,7 +401,7 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
 
                 response_bytes = await response.read()
                 return await self._handle_response_success(response_bytes, path)
-        except (asyncio.TimeoutError, aiohttp.ClientConnectionError) as e:
+        except (asyncio.TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as e:
             breaker.record_failure(e)
             raise
         except CircuitOpenError:

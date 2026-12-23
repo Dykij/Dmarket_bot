@@ -23,6 +23,9 @@ from __future__ import annotations
 
 import asyncio
 
+import msgspec
+from tenacity import RetryError
+
 
 class FatalError(Exception):
     """Marker base class for errors that must halt the bot."""
@@ -63,6 +66,8 @@ TRANSIENT_EXCEPTIONS: tuple[type[BaseException], ...] = (
     ConnectionError,
     ConnectionResetError,
     ConnectionRefusedError,
+    # Only the DMarket client decodes with msgspec: a maintenance page instead of JSON
+    msgspec.DecodeError,
 )
 
 try:
@@ -141,10 +146,18 @@ def classify(exc: BaseException) -> str:
     - TRANSIENT_EXCEPTIONS (network/CB)       → TRANSIENT
     - LOGIC_BUG_EXCEPTIONS (our bugs)          → FATAL
     - Unified hierarchy (BotError subclasses)  → mapped by type
+    - RetryError (attempts used up)            → by the error of the last attempt
+    - ExceptionGroup (TaskGroup)               → by its worst member
     - anything else                            → UNKNOWN (treat as FATAL)
 
     v14.9: Integrated unified exception hierarchy.
     """
+    if isinstance(exc, RetryError) and exc.last_attempt is not None:
+        last_error = exc.last_attempt.exception()
+        return classify(last_error) if last_error is not None else "UNKNOWN"
+    if isinstance(exc, BaseExceptionGroup):
+        kinds = {classify(member) for member in exc.exceptions}
+        return next(kind for kind in ("FATAL", "UNKNOWN", "TRANSIENT") if kind in kinds)
     # Legacy: Rate limit / circuit breaker are transient (auto-resolve)
     if isinstance(exc, (RateLimitError, CircuitBreakerOpen, QuotaExhausted)):
         return "TRANSIENT"

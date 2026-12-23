@@ -40,11 +40,12 @@ def _parse_error_body(text: str) -> tuple[str | None, str | None, dict[str, Any]
 
 
 def _retry_on_transient(exc: BaseException) -> bool:
-    """Retry only on transient errors: timeouts, connection errors, and 5xx.
-    
+    """Retry only on transient errors: timeouts, connection errors, a cut-off body, and 5xx.
+
     Non-retryable: 400, 401, 403, 404, 422 (client errors — won't succeed on retry).
     """
-    if isinstance(exc, (asyncio.TimeoutError, aiohttp.ClientConnectionError)):
+    # ClientPayloadError is not a ClientConnectionError (aiohttp docs, hierarchy of exceptions)
+    if isinstance(exc, (asyncio.TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientPayloadError)):
         return True
     if isinstance(exc, aiohttp.ClientResponseError):
         # Retry on 5xx server errors and 429 Too Many Requests

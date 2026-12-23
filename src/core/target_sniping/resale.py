@@ -175,7 +175,9 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
         """
 
         is_dry = Config.DRY_RUN
-        stale = price_db.get_stale_listings(int(Config.REPRICE_AFTER_HOURS * 3600))
+        stale = await price_db.run_in_thread(
+            price_db.get_stale_listings, int(Config.REPRICE_AFTER_HOURS * 3600)
+        )
         if not stale:
             return
 
@@ -259,7 +261,9 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
                         logger.warning(
                             f"[REPRICE] Offer ID changed for {edit['title']}: {edit['offer_id']} → {new_offer_id}"
                         )
-                    price_db.mark_listed(edit["db_id"], new_offer_id, edit["new_price_usd"])
+                    await price_db.run_in_thread(
+                        price_db.mark_listed, edit["db_id"], new_offer_id, edit["new_price_usd"]
+                    )
                     repriced += 1
                     logger.info(
                         f"[REPRICE] {edit['title']} ${edit['old_price']:.2f} → ${edit['new_price_usd']:.2f}"

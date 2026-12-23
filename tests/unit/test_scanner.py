@@ -303,3 +303,13 @@ class TestFetchLowFeeListings:
             result = await _ScannerMixin._fetch_low_fee_listings(scanner, "a8db")
 
         assert result == []
+
+
+@pytest.mark.asyncio
+async def test_price_range_is_sent_in_rounded_cents():
+    """int(0.29 * 100) is 28 and int(19.99 * 100) is 1998."""
+    scanner = _make_scanner()
+    scanner.client.get_market_items_v2 = AsyncMock(return_value=dm.offers_page())
+    await _ScannerMixin._fetch_price_range_listings(scanner, "a8db", min_usd=0.29, max_usd=19.99)
+    sent = scanner.client.get_market_items_v2.await_args.kwargs
+    assert (sent["priceFrom"], sent["priceTo"]) == ("29", "1999")

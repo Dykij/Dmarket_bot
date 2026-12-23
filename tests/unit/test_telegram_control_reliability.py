@@ -354,3 +354,17 @@ async def test_chart_is_sent_as_a_picture(chat, monkeypatch) -> None:  # noqa: F
     for command in ("/chart", "/pnl"):
         await chat.say(command)
         assert chat.api.calls[-1].photo.data.startswith(b"\x89PNG")
+
+
+async def test_sell_item_waits_for_another_sale(chat, monkeypatch) -> None:  # noqa: F811
+    """/liquidate could be selling the same item: two offers for one item."""
+    monkeypatch.setattr(control.state, "client", MagicMock())
+    sales = AsyncMock(return_value={"sold": 1, "reason": "ok", "price": 5.0, "exclusive": False})
+    monkeypatch.setattr(sell_item, "_execute_sell_item_once", sales)
+    button = SellItemCallback(action="yes", row_id=1).pack()
+    async with sell_item.SALE_LOCK:
+        shown = await chat.press(button)
+    assert "already running" in shown[-1]
+    sales.assert_not_awaited()
+    await chat.press(button)
+    sales.assert_awaited_once()

@@ -49,7 +49,8 @@ class _RiskStateStoreMixin:
             }
             price_db.save_state("risk_manager_state", json.dumps(state))
         except Exception as e:
-            logger.debug(f"[RiskManager] save_state_to_db failed: {e}")
+            # After a restart the daily loss limit would count from an old number
+            logger.error(f"[RiskManager] save_state_to_db failed: {type(e).__name__}: {e}")
 
     def restore_state_from_db(self) -> None:
         """Restore critical risk state from SQLite after restart."""

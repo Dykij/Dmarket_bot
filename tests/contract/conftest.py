@@ -39,7 +39,7 @@ class FakeDMarket:
     problems: list[str] = field(default_factory=list)
 
     def answer(self, method: str, path: str, *payloads: Any) -> None:
-        """payload: dict = 200 JSON; (status, payload) = error; ("hang",) = no answer."""
+        """payload: dict = 200 JSON; (status, payload) = error; ("hang",) = no answer; ("cut",) = half a body."""
         self.answers[method, path] = list(payloads)
 
     def _check_auth(self, request: web.Request, raw: bytes) -> None:
@@ -73,6 +73,13 @@ class FakeDMarket:
         status, payload = item if isinstance(item, tuple) and len(item) == 2 else (200, item)
         if item == ("hang",):
             await asyncio.sleep(30)
+        if item == ("cut",):
+            response = web.StreamResponse(headers={"Content-Length": "100"})
+            await response.prepare(request)
+            await response.write(b'{"usd": ')
+            assert request.transport is not None
+            request.transport.close()
+            return response
         if isinstance(payload, str):
             return web.Response(text=payload, status=status)
         return web.json_response(payload, status=status)

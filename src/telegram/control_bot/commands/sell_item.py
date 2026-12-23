@@ -20,7 +20,16 @@ from src.core.target_sniping.position_guard import _PositionGuardMixin, _run_db
 from src.utils.fee_utils import get_total_fee_rate
 
 from ..callback_data import SellItemCallback
-from ..resilience import ack, edit_text, press_is_fresh, safe_call, show_result, tell
+from ..resilience import (
+    SALE_LOCK,
+    SALE_RUNNING,
+    ack,
+    edit_text,
+    press_is_fresh,
+    safe_call,
+    show_result,
+    tell,
+)
 from ..state import state
 
 logger = logging.getLogger("TelegramControl.commands.sell_item")
@@ -244,9 +253,12 @@ async def cb_sell_item_confirm(
         await edit_text(callback.message, "❌ Bot is not running. Start the bot first with /start\\_bot")
         return
 
-    await tell(edit_text(callback.message, "⏳ *Selling item...*"))
-
-    result = await execute_sell_item(state.client, callback_data.row_id)
+    if SALE_LOCK.locked():  # /liquidate or /sell could be selling the same item
+        await callback.message.answer(SALE_RUNNING)
+        return
+    async with SALE_LOCK:
+        await tell(edit_text(callback.message, "⏳ *Selling item...*"))
+        result = await execute_sell_item(state.client, callback_data.row_id)
     reason = result["reason"]
     if reason == "ok":
         excl_tag = " ⭐" if result["exclusive"] else ""
