@@ -51,7 +51,7 @@ cp .env.example .env
 | `HEALTH_PORT`, `HEALTH_HOST`, `HEALTH_USERNAME`, `HEALTH_PASSWORD` | `src/utils/health_server.py` | HTTP `/healthz`, `/readyz`, `/metrics`; выключен, пока `HEALTH_PORT` не задан; по умолчанию `127.0.0.1` |
 | `LOG_LEVEL` | `src/__main__.py:34` | `INFO` по умолчанию |
 
-`.env.example` содержит много переменных, которые код больше не читает (`DATABASE_URL`, `REDIS_URL`, `SENTRY_DSN`, `MAX_TRADE_VALUE`, `ALLOWED_USERS` и др.) — ориентируйтесь на таблицу выше. `TELEGRAM_ADMIN_IDS` добавлена 2026-12-22.
+Из `.env.example` 2026-12-23 удалены 82 переменные: 81 ни на что не влияла, а `BOT_VERSION` подменяла версию бота. Из оставшихся бот не использует `OFI_ENABLED`, `PRICE_RANGE_MAX_TITLES` и `PRICE_RANGE_MAX_PAGES`. Старые `AUTO_BUY_ENABLED`, `DAILY_LIMIT`, `MAX_TRADE_VALUE` ничего не ограничивают, даже если остались в вашем `.env`: покупки ограничивают `DRY_RUN` и лимиты риска из раздела «Risk limits» в `.env.example`.
 
 Торговые пороги (`BALANCE_RESERVE_USD`, `MAX_SNIPING_PRICE_*`, `DRAWDOWN_FREEZE_*`, `LOCK_AWARE_*`, `CAPITAL_VELOCITY_*` и др.) — поля `Config` в `src/config.py`; менять их можно только после полного бэктеста (`AGENTS.md`).
 
