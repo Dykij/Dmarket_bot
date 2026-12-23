@@ -257,6 +257,18 @@ class _InventoryMixin:
                 (dm_item_id, row_id),
             )
 
+    @with_db_retry(operation_name="expire_pending_buys")
+    @with_db_lock
+    def expire_pending_buys(self, max_age_seconds: float) -> int:
+        """Close buys whose answer was lost and whose item never came. Returns their count."""
+        with self.state_conn:
+            cursor = self.state_conn.execute(
+                "UPDATE virtual_inventory SET status = 'failed' "
+                "WHERE status = 'pending' AND acquired_at < ?",
+                (clock.now_ts() - max_age_seconds,),
+            )
+            return cursor.rowcount
+
     @with_db_lock
     def find_by_dm_item_id(self, dm_item_id: str) -> sqlite3.Row | None:
         """Look up virtual_inventory by DMarket's itemId (for inventory sync)."""

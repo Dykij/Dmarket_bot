@@ -210,6 +210,11 @@ class _ResaleMixin(_ResaleDryMixin, _ResaleProdMixin, _PositionGuardMixin):
                 # (2026-12-16: the old floor buy_price * 1.01 ignored the fee).
                 new_price = round(old_price * (1 - REPRICE_DROP_PCT / 100.0), 2)
                 buy_price = float(it["buy_price"] or 0)
+                if buy_price <= 0:
+                    # Cost unknown (the owner's own item, sold by hand): there is no floor,
+                    # so the price would fall without end
+                    skipped += 1
+                    continue
                 fee_rate = get_total_fee_rate(it["hash_name"], new_price)
                 floor = _min_list_price(buy_price, REPRICE_MIN_NET_MARGIN_PCT, fee_rate)
                 best_ask = float((agg.get(it["hash_name"]) or {}).get("best_ask") or 0)

@@ -214,7 +214,8 @@ class TestSyncRealInventory:
     async def test_empty_inventory_returns_zero(self):
         mixin = _make_resale_mixin()
         mixin.client.get_user_inventory = AsyncMock(return_value={"objects": []})
-        with patch("src.core.target_sniping.resale_prod.price_db"):
+        with patch("src.core.target_sniping.resale_prod.price_db") as mock_db:
+            mock_db.run_in_thread = AsyncMock(return_value=0)  # no old unanswered buys to close
             result = await _ResaleProdMixin._sync_real_inventory(mixin, "a8db")
         assert result == 0
 

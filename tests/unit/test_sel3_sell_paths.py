@@ -98,7 +98,7 @@ async def test_t2_emergency_liquidate_all_bids_and_exclusive(
     guard = _PositionGuardMixin()
     guard.client = client
 
-    result = await guard.emergency_liquidate_all("a8db")
+    result = await guard.emergency_liquidate_all("a8db", include_exclusive=True)
 
     assert result["liquidated"] == 2
     assert result["skipped_no_price"] == 1
@@ -140,8 +140,8 @@ async def test_t3_cmd_liquidate_includes_all_candidates_and_exclusive(
 
     message.answer.assert_awaited_once()
     reply_text = message.answer.call_args.args[0]
-    assert "Items to sell: *4*" in reply_text
-    assert "Exclusive (keep-forever) included: 1" in reply_text
+    assert "Ordinary items: *3*, cost basis *$55.00*" in reply_text
+    assert "Exclusive (keep-forever): *1*, cost basis *$15.00*" in reply_text
 
 
 @pytest.mark.asyncio

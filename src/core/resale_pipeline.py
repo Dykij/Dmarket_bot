@@ -59,6 +59,8 @@ class ResalePipeline:
             return []
 
         items = [it for it in items if not it.get("exclusive")]  # sel3:sell-skip-exclusive
+        # Price 0 = the owner's own copy, not bought by the bot: there is no profit to compute
+        items = [it for it in items if float(it["buy_price"] or 0) > 0]
         if not items:
             return []
 
@@ -76,8 +78,7 @@ class ResalePipeline:
         if Config.DRY_RUN:
             return await self._handle_dry_run(ready_to_list, cs_prices)
 
-        asset_by_title = await self._lookup_asset_ids()
-        return await self._execute_batch_listing(ready_to_list, asset_by_title)
+        return await self._execute_batch_listing(ready_to_list)
 
     async def _fetch_reference_prices(
         self, unique_titles: list[str]
@@ -154,49 +155,20 @@ class ResalePipeline:
             )
         return listed
 
-    async def _lookup_asset_ids(self) -> dict[str, str]:
-        asset_by_title: dict[str, str] = {}
-        try:
-            inv_resp = await self.api.get_user_inventory(Config.GAME_ID)
-            for obj in inv_resp.get("objects") or inv_resp.get("items") or []:
-                title = obj.get("title", "")
-                asset_id = obj.get("assetId") or obj.get("itemId") or ""
-                if title and asset_id:
-                    asset_by_title[title] = asset_id
-
-            cursor = None
-            for _ in range(5):
-                resp = await self.api.get_user_offers(
-                    Config.GAME_ID, limit=100, cursor=cursor
-                )
-                for obj in resp.get("items") or resp.get("objects") or []:
-                    title = obj.get("title", "")
-                    asset_id = obj.get("assetId") or obj.get("itemId") or ""
-                    if title and asset_id and title not in asset_by_title:
-                        asset_by_title[title] = asset_id
-                cursor = resp.get("cursor")
-                if not cursor:
-                    break
-        except Exception as e:
-            logger.error(f"Failed to enumerate assets for lookup: {e}", exc_info=True)
-        return asset_by_title
-
     async def _execute_batch_listing(
-        self,
-        ready_to_list: list[tuple[Any, float, float]],
-        asset_by_title: dict[str, str],
+        self, ready_to_list: list[tuple[Any, float, float]]
     ) -> list[dict[str, Any]]:
         batch_payload: list[dict[str, Any]] = []
         plan: list[tuple[Any, float, float, str]] = []
         used_assets: set[str] = set()
         for item, sell_price, profit_pct in ready_to_list:
             title = item["hash_name"]
-            # Two copies share a title, so the row's own asset id comes first
-            asset_id = dict(item).get("dm_item_id") or asset_by_title.get(title)
+            # Only the row's own asset: a copy found by title could be the owner's
+            asset_id = dict(item).get("dm_item_id")
             if not asset_id or asset_id in used_assets:
                 logger.warning(
-                    f"No asset_id for {title} in user_offers — "
-                    f"skipping batch listing (item may not be on DMarket yet)"
+                    f"NOT LISTED: {title} is not linked to a DMarket item yet "
+                    f"(the inventory sync of the running bot does it)"
                 )
                 continue
             batch_payload.append({"asset_id": asset_id, "price_usd": sell_price})

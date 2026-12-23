@@ -51,14 +51,26 @@ async def _run_db(db: Any, fn: Any, *args: Any, **kwargs: Any) -> Any:
     return fn(*args, **kwargs)
 
 
-def liquidation_candidates() -> list[dict[str, Any]]:
-    """Return all inventory items eligible for emergency liquidation in order:
-    idle+only_unlocked, then selling, then listed."""
+def _unsold_items() -> list[dict[str, Any]]:
+    """Items that could be sold now: idle+only_unlocked, then selling, then listed."""
     db = _get_price_db()
     items = list(db.get_virtual_inventory(status="idle", only_unlocked=True))
     items.extend(db.get_virtual_inventory(status="selling"))  # sel3:cand-selling
     items.extend(db.get_virtual_inventory(status="listed"))
     return items
+
+
+def liquidation_candidates() -> list[dict[str, Any]]:
+    """Return all inventory items eligible for emergency liquidation (see _unsold_items).
+
+    An unknown buy price means the owner's own item: it is left out (owner decision 2026-12-23).
+    """
+    return [it for it in _unsold_items() if float(it["buy_price"] or 0) > 0]
+
+
+def owner_items() -> list[dict[str, Any]]:
+    """Items the bot did not buy: /liquidate leaves them alone."""
+    return [it for it in _unsold_items() if float(it["buy_price"] or 0) <= 0]
 
 
 def _get_notifier():
@@ -251,17 +263,23 @@ class _PositionGuardMixin:
 
         return await self._execute_liquidation(items_to_sell, game_id, "TAKE-PROFIT")
 
-    async def emergency_liquidate_all(self, game_id: str) -> dict[str, Any]:
+    async def emergency_liquidate_all(self, game_id: str, include_exclusive: bool = False) -> dict[str, Any]:
         """
-        Force-sell ALL unlocked/selling/listed inventory at current best bid.
+        Force-sell unlocked/selling/listed inventory at current best bid,
+        except the owner's own items (buy price unknown).
         Used for emergency exit or /liquidate Telegram command.
 
-        Returns {"liquidated": int, "total_value": float, "errors": int,
-                 "skipped_no_price": int, "exclusive": int, "unknown": list[str]}
+        Exclusive items were bought for a premium that the best bid does not pay:
+        they are sold only with include_exclusive (owner decision 2026-12-23).
+
+        Returns {"liquidated": int, "total_value": float, "errors": int, "skipped_no_price": int,
+                 "exclusive": int, "skipped_exclusive": int, "unknown": list[str]}
         "unknown" lists the items for which DMarket gave no answer: their offers may exist.
         """
         db = _get_price_db()
-        all_items = await _run_db(db, liquidation_candidates)
+        candidates = await _run_db(db, liquidation_candidates)
+        all_items = [it for it in candidates if include_exclusive or not it.get("exclusive")]
+        skipped_exclusive = len(candidates) - len(all_items)
 
         if not all_items:
             return {
@@ -269,6 +287,7 @@ class _PositionGuardMixin:
                 "total_value": 0.0,
                 "errors": 0,
                 "skipped_no_price": 0,
+                "skipped_exclusive": skipped_exclusive,
                 "exclusive": 0,
                 "unknown": [],
             }
@@ -297,6 +316,7 @@ class _PositionGuardMixin:
                 "total_value": 0.0,
                 "errors": 0,
                 "skipped_no_price": skipped_no_price,
+                "skipped_exclusive": skipped_exclusive,
                 "exclusive": 0,
                 "unknown": [],
             }
@@ -330,6 +350,7 @@ class _PositionGuardMixin:
             "errors": len(liquidate_list) - count - len(unknown),
             "unknown": unknown,
             "skipped_no_price": skipped_no_price,
+            "skipped_exclusive": skipped_exclusive,
             "exclusive": exclusive_count,
         }
 
@@ -413,6 +434,53 @@ class _PositionGuardMixin:
         else:
             await _run_db(db, db.update_virtual_status, row_id, "selling")
 
+    async def _reprice_on_sale(
+        self, plan: list[tuple[dict[str, Any], float, str]], tag: str
+    ) -> int:
+        """Move the existing offers of the items to the new price. Returns the confirmed count.
+
+        Spec v2.0.0: offers:batchUpdate changes the price of an offer, batchCreate is for
+        assets that have none.
+        """
+        from src.core.target_sniping.resale import _parse_batch_update_results
+
+        by_id = {int(row["id"]): (row, price, reason) for row, price, reason in plan}
+        edits = [
+            {
+                "offer_id": str(row["dm_offer_id"]),
+                "new_price_usd": round(price, 2),
+                "asset_id": row.get("dm_item_id") or "",
+                "db_id": row_id,
+            }
+            for row_id, (row, price, _reason) in by_id.items()
+        ]
+        try:
+            parsed = _parse_batch_update_results(await self.client.batch_edit_offers_v2(edits), edits)
+        except Exception as e:
+            logger.error(f"[{tag}] Repricing {len(edits)} offers failed: {e}", exc_info=True)
+            if not self._is_definite_rejection(e):
+                self._last_unknown_ids |= set(by_id)
+            return 0
+
+        for edit, refusal in parsed["failed"]:
+            logger.warning(
+                f"[{tag}] New price refused for offer {edit['offer_id']}: "
+                f"code={refusal.get('code')} {refusal.get('message') or ''}".rstrip()
+            )
+        self._last_unknown_ids |= {edit["db_id"] for edit in parsed["unconfirmed"]}
+        for edit, offer_id in parsed["confirmed"]:
+            row, price, reason = by_id[edit["db_id"]]
+            buy_price = float(row["buy_price"] or 0)
+            profit = price - buy_price - price * get_total_fee_rate(row["hash_name"], price)
+            await self._mark_offered(_get_price_db(), row["id"], {"id": offer_id}, price)
+            logger.info(
+                f"[{tag}] {row['hash_name']}: offer moved to ${price:.2f} "
+                f"(P&L ${profit:+.2f}, {reason})"
+            )
+            self._spawn_sell_notification(row["hash_name"], buy_price, price, profit, tag)
+            self._last_liquidated_ids.add(edit["db_id"])
+        return len(parsed["confirmed"])
+
     async def _execute_liquidation(
         self,
         items: list[tuple[Any, float, str]],
@@ -433,17 +501,24 @@ class _PositionGuardMixin:
         batch: list[dict[str, Any]] = []
         # Map virtual_inventory ids to plan entries
         id_to_plan: dict[int, tuple[Any, float, str]] = {}
+        on_sale: list[tuple[dict[str, Any], float, str]] = []
         for item, sell_price, reason in items:
             row = dict(item) if not isinstance(item, dict) else item
             dm_id = row.get("dm_item_id") or row.get("asset_id") or ""
             if not dm_id:
                 logger.warning(f"[{tag}] No dm_item_id for {row['hash_name']}, skipping")
                 continue
+            if not is_dry and row.get("status") == "listed" and row.get("dm_offer_id"):
+                on_sale.append((row, sell_price, reason))
+                continue
             batch.append({"asset_id": dm_id, "price_usd": round(sell_price, 2)})
             id_to_plan[row["id"]] = (row, sell_price, reason)
 
+        for start in range(0, len(on_sale), 100):  # DMarket batch limit
+            liquidated += await self._reprice_on_sale(on_sale[start:start + 100], tag)
+
         if not batch:
-            return 0
+            return liquidated
 
         if is_dry:
             for _it_id, (item, sell_price, reason) in id_to_plan.items():
@@ -496,7 +571,7 @@ class _PositionGuardMixin:
                         self._last_liquidated_ids.add(int(item["id"]))
                         liquidated += 1
                         break
-            self._last_unknown_ids = {
+            self._last_unknown_ids |= {
                 int(row_id) for row_id, (item, _price, _reason) in id_to_plan.items()
                 if int(row_id) not in self._last_liquidated_ids
                 and (item.get("dm_item_id") or item.get("asset_id")) not in failed_ids
@@ -511,7 +586,7 @@ class _PositionGuardMixin:
                     f"[{tag}] Outcome of the batch is unknown ({type(e).__name__}); "
                     f"no individual fallback for {len(batch)} items"
                 )
-                self._last_unknown_ids = {int(row_id) for row_id in id_to_plan} - self._last_liquidated_ids
+                self._last_unknown_ids |= {int(row_id) for row_id in id_to_plan} - self._last_liquidated_ids
                 return liquidated
             logger.info(f"[{tag}] Falling back to individual offers for {len(batch)} items")
             for row_id, entry in zip(id_to_plan, batch, strict=True):

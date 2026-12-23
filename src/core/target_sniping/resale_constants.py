@@ -19,4 +19,6 @@ REPRICE_MIN_NET_MARGIN_PCT = 1.0
 STOP_LOSS_MAX_LOSS_PCT = 15.0
 SELL_MAX_OPEN_LISTINGS = int(os.getenv("SELL_MAX_OPEN_LISTINGS", "50"))
 LIST_RETRY_SECONDS = 3600  # pause before listing again an item DMarket refused to list
+# A buy without an answer waits this long for its item; later a new copy is not the bot's purchase
+PENDING_BUY_SECONDS = 24 * 3600
 INVENTORY_SYNC_MAX_PAGES = int(os.getenv("INVENTORY_SYNC_MAX_PAGES", "5"))

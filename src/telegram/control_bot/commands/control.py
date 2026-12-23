@@ -185,42 +185,54 @@ async def cmd_liquidate(message):
         _get_price_db,
         _run_db,
         liquidation_candidates,
+        owner_items,
     )
 
     candidates = await _run_db(_get_price_db(), liquidation_candidates)
+    own_count = len(await _run_db(_get_price_db(), owner_items))
+    own_line = f"Your own items (buy price unknown), not sold: {own_count}" if own_count else ""
     if not candidates:
-        await message.answer("💧 *Liquidate* — No unlocked items in inventory.")
+        await message.answer(f"💧 *Liquidate* — No unlocked items in inventory.\n{own_line}".rstrip())
         return
 
-    total_value = sum(float(item.get("buy_price", 0)) for item in candidates)
-    item_count = len(candidates)
-    excl_count = sum(1 for item in candidates if item.get("exclusive"))  # sel3:cand-excl-count
-    sample_names = [str(item.get("hash_name", "?")).replace("`", "'") for item in candidates[:5]]
-    names_text = "\n".join(f"  • `{n}`" for n in sample_names)
-    if item_count > 5:
-        names_text += f"\n  ... and {item_count - 5} more"
+    ordinary = [item for item in candidates if not item.get("exclusive")]
+    exclusive = [item for item in candidates if item.get("exclusive")]  # sel3:cand-excl-count
 
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="✅ Yes, sell ALL",
-                callback_data=ConfirmCallback(action="yes", context="liquidate").pack(),
-            ),
-            InlineKeyboardButton(
-                text="❌ Cancel",
-                callback_data=ConfirmCallback(action="no", context="liquidate").pack(),
-            ),
-        ]
-    ])
+    def cost(items: list[dict[str, Any]]) -> float:
+        return sum(float(item.get("buy_price", 0)) for item in items)
+
+    names_text = "\n".join(
+        f"  • {'⭐ ' if item.get('exclusive') else ''}`{str(item.get('hash_name', '?')).replace('`', chr(39))}`"
+        for item in (ordinary + exclusive)[:5]
+    )
+    if len(candidates) > 5:
+        names_text += f"\n  ... and {len(candidates) - 5} more"
+
+    def button(text: str, action: str, context: str) -> list[InlineKeyboardButton]:
+        return [InlineKeyboardButton(text=text, callback_data=ConfirmCallback(action=action, context=context).pack())]
+
+    rows = []
+    if ordinary:
+        rows.append(button(f"✅ Продать обычные ({len(ordinary)})", "yes", "liquidate"))
+    if exclusive:
+        rows.append(button(f"⭐ Продать всё, включая ⭐ ({len(candidates)})", "yes", "liquidate_all"))
+    rows.append(button("❌ Отмена", "no", "liquidate"))
+
+    excl_text = (
+        f"⭐ Exclusive (keep-forever): *{len(exclusive)}*, cost basis *${cost(exclusive):.2f}*\n"
+        "They were bought for a premium, but best bid pays only the price of an ordinary copy. "
+        "Sold only by the ⭐ button.\n"
+        if exclusive else ""
+    )
     await message.answer(
         f"⚠️ *LIQUIDATION CONFIRMATION*\n\n"
-        f"Items to sell: *{item_count}*\n"
-        f"Exclusive (keep-forever) included: {excl_count}\n"
-        f"Total cost basis: *${total_value:.2f}*\n\n"
-        f"Items:\n{names_text}\n\n"
-        f"This will list ALL items at best bid. This action is *irreversible*.\n"
+        f"Ordinary items: *{len(ordinary)}*, cost basis *${cost(ordinary):.2f}*\n"
+        + excl_text
+        + (f"{own_line}\n" if own_line else "")
+        + f"\nItems:\n{names_text}\n\n"
+        f"The items will be listed at best bid. This action is *irreversible*.\n"
         f"Confirm?",
-        reply_markup=kb,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
 
@@ -231,6 +243,7 @@ def _liquidation_report(result: dict[str, Any]) -> str:
         f"{'⚠️' if unknown else '💧'} *Ликвидация: итог*\n\n"
         f"Выставлено или продано: {result['liquidated']}\n"
         f"Из них exclusive: {result.get('exclusive', 0)}\n"
+        f"Пропущено ⭐ exclusive: {result.get('skipped_exclusive', 0)}\n"
         f"Сумма по ценам продажи, до комиссии: ${result['total_value']:.2f}\n"
         f"Пропущено, нет заявок: {result.get('skipped_no_price', 0)}\n"
         f"Не удалось: {result['errors']}"
@@ -246,10 +259,10 @@ def _liquidation_report(result: dict[str, Any]) -> str:
     return text
 
 
-@router.callback_query(ConfirmCallback.filter((F.action == "yes") & (F.context == "liquidate")))
+@router.callback_query(ConfirmCallback.filter((F.action == "yes") & F.context.in_({"liquidate", "liquidate_all"})))
 @safe_call
-async def cb_liquidate_confirm(callback: types.CallbackQuery):
-    """Execute liquidation after confirmation."""
+async def cb_liquidate_confirm(callback: types.CallbackQuery, callback_data: ConfirmCallback):
+    """Execute liquidation after confirmation; exclusive items only by their own button."""
     if callback.message is None or not isinstance(callback.message, types.Message):
         await callback.answer()
         return
@@ -265,21 +278,21 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery):
         await callback.message.answer(SALE_RUNNING)
         return
     async with SALE_LOCK:
-        await _liquidate(callback)
+        await _liquidate(callback, callback.message, include_exclusive=callback_data.context == "liquidate_all")
 
 
-async def _liquidate(callback: types.CallbackQuery) -> None:
-    """Sell everything and show the outcome. The caller holds SALE_LOCK."""
-    message = callback.message
+async def _liquidate(callback: types.CallbackQuery, message: types.Message, include_exclusive: bool) -> None:
+    """Sell and show the outcome. The caller holds SALE_LOCK."""
+    what = "all unlocked inventory, including ⭐," if include_exclusive else "unlocked inventory without ⭐"
     # Also removes the buttons
-    await tell(message.edit_text("💧 *LIQUIDATION IN PROGRESS*\nSelling all unlocked inventory at best bid..."))
+    await tell(message.edit_text(f"💧 *LIQUIDATION IN PROGRESS*\nSelling {what} at best bid..."))
 
     from src.core.target_sniping.position_guard import _PositionGuardMixin
     guard = _PositionGuardMixin()
     guard.client = state.client
 
     try:
-        result = await guard.emergency_liquidate_all(Config.GAME_ID)
+        result = await guard.emergency_liquidate_all(Config.GAME_ID, include_exclusive=include_exclusive)
     except Exception:
         logger.exception("Liquidation failed")
         await show_result(message, "❌ Liquidation failed. Check logs for details.")

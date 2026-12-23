@@ -100,8 +100,12 @@ class _ResaleProdMixin:
         local virtual_inventory with its real dm_item_id. Returns count
         of newly linked items.
         """
-        from src.core.target_sniping.resale_constants import INVENTORY_SYNC_MAX_PAGES
+        from src.core.target_sniping.resale_constants import (
+            INVENTORY_SYNC_MAX_PAGES,
+            PENDING_BUY_SECONDS,
+        )
 
+        complete = False  # every page was read
         new_count = 0
         cursor: str | None = None
         for _ in range(INVENTORY_SYNC_MAX_PAGES):
@@ -114,6 +118,7 @@ class _ResaleProdMixin:
                 break
             items = resp.get("objects", [])
             if not items:
+                complete = True
                 break
             for it in items:
                 dm_item_id = it.get("itemId", "")
@@ -154,35 +159,30 @@ class _ResaleProdMixin:
                         await _record_confirmed_buy(title, float(unlinked["buy_price"]))
                     new_count += 1
                     continue
-                # Infer buy price from item's history (best effort):
-                # DMarket inventory items don't include buy price. Use the
-                # avg price from the most recent buy cycle as a proxy, or
-                # fall back to 0.0: such an item was not bought by the bot and is never listed.
-                inferred_price = 0.0
-                avg_row = await price_db.run_in_thread(
-                    price_db.execute_and_fetchone,
-                    "SELECT AVG(buy_price) as p FROM virtual_inventory "
-                    "WHERE hash_name = ? AND status IN ('sold','listed')",
-                    (title,),
+                # Not bought by the bot: it is the owner's own copy, even if the bot traded the
+                # same title before. Price 0.0 = unknown, and such a row is never listed.
+                logger.warning(
+                    f"[SYNC] {title} ({dm_item_id}): buy price unknown, the bot will not sell it"
                 )
-                if avg_row and avg_row["p"]:
-                    inferred_price = float(avg_row["p"])
-                else:
-                    logger.warning(
-                        f"[SYNC] {title} ({dm_item_id}): buy price unknown, the bot will not sell it"
-                    )
                 # v15.10: Single INSERT with dm_item_id to avoid phantom rows on crash
                 await price_db.run_in_thread(
                     price_db.execute_and_get_lastrowid,
                     "INSERT INTO virtual_inventory "
                     "(hash_name, buy_price, status, acquired_at, unlock_at, dm_item_id) "
-                    "VALUES (?, ?, 'idle', ?, ?, ?)",
-                    (title, inferred_price, time.time(), time.time(), dm_item_id),
+                    "VALUES (?, 0.0, 'idle', ?, ?, ?)",
+                    (title, time.time(), time.time(), dm_item_id),
                 )
                 new_count += 1
             cursor = resp.get("cursor")
             if not cursor or len(items) < 50:
+                complete = True
                 break
+        if complete:
+            # Only after the whole inventory was read: a buy may be older than the limit simply
+            # because the bot was off, and its item must be linked first
+            expired = await price_db.run_in_thread(price_db.expire_pending_buys, PENDING_BUY_SECONDS)
+            if expired:
+                logger.warning(f"[SYNC] {expired} buy(s) without an answer never arrived: closed as failed")
         return new_count
 
     async def _check_external_sales(self, game_id: str) -> int:

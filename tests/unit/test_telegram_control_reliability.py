@@ -93,7 +93,7 @@ async def test_stop_button_works_when_the_press_can_not_be_answered(chat, stop, 
 async def test_two_liquidation_dialogs_sell_once(chat, monkeypatch) -> None:  # noqa: F811
     runs = []
 
-    async def liquidate(_self, _game):
+    async def liquidate(_self, _game, include_exclusive):
         runs.append(1)
         await asyncio.sleep(0.05)
         return LIQUIDATED
@@ -107,10 +107,20 @@ async def test_two_liquidation_dialogs_sell_once(chat, monkeypatch) -> None:  # 
     assert len(runs) == 2
 
 
+@pytest.mark.parametrize(("context", "exclusive"), [("liquidate", False), ("liquidate_all", True)])
+async def test_only_the_star_button_sells_exclusive_items(chat, monkeypatch, context, exclusive) -> None:  # noqa: F811
+    sales = AsyncMock(return_value=LIQUIDATED | {"skipped_exclusive": 7})
+    monkeypatch.setattr(control.state, "client", MagicMock())
+    monkeypatch.setattr(_PositionGuardMixin, "emergency_liquidate_all", sales)
+    shown = await chat.press(ConfirmCallback(action="yes", context=context).pack())
+    assert sales.await_args.kwargs == {"include_exclusive": exclusive}
+    assert "Пропущено ⭐ exclusive: 7" in shown[-1]
+
+
 async def test_liquidation_result_is_logged_when_the_report_can_not_be_shown(chat, monkeypatch, caplog) -> None:  # noqa: F811
     monkeypatch.setattr(control.state, "client", MagicMock())
 
-    async def liquidate(_self, _game):
+    async def liquidate(_self, _game, include_exclusive):
         _refuse(chat, monkeypatch, EditMessageText, error=_no_network)
         return LIQUIDATED
 
