@@ -27,7 +27,7 @@ from ..callback_data import ConfirmCallback
 from ..formatters import escape_md
 from ..keyboards import BTN_PANIC, BTN_START, BTN_STOP
 from ..resilience import SALE_LOCK, SALE_RUNNING, press_is_fresh, safe_call, show_result, tell
-from ..state import state
+from ..state import remember_trading, state
 
 logger = logging.getLogger("TelegramControl.commands.control")
 router = Router(name="telegram-control-control")
@@ -49,6 +49,7 @@ async def start_bot(message: types.Message, user_id: int) -> None:
     if not started:
         await message.answer("⚠️ *Bot is already running!*\nUse /stop\\_bot to stop.")
         return
+    await remember_trading(True)
     mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE"
     await message.answer(
         f"✅ *Bot STARTED* in {mode} mode!\n\n"
@@ -70,6 +71,7 @@ async def cmd_stop_bot(message):
 async def stop_bot(message: types.Message, user_id: int) -> None:
     """Stop the loop. ``user_id``: see start_bot."""
     stopped = await state.stop()
+    await remember_trading(False)
     if not stopped:
         await message.answer("⚠️ *Bot is not running.*")
         return
@@ -116,6 +118,7 @@ async def cmd_panic(message):
         counts, skipped_no_id, list_complete = await _cancel_all_offers()
     except Exception:
         logger.exception("PANIC: _cancel_all_offers failed unexpectedly")
+    await remember_trading(False)
 
     logger.warning(
         "PANIC result: stop_ok=%s list_complete=%s skipped_no_id=%s %s",

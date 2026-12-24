@@ -130,6 +130,7 @@ class SnipingLoop(  # type: ignore[misc]
             6. _stage_postprocess — resale, repricing, telemetry
         """
         ctx = CycleContext(game_id=game_id)
+        self._cycle_problem = None
         try:
             ctx = await self._stage_prepare(ctx)
 
@@ -139,6 +140,7 @@ class SnipingLoop(  # type: ignore[misc]
             # find candidates even when time filter removes all market items.
             if not ctx.agg_prices and not ctx.items:
                 self.empty_page_count += 1
+                self._cycle_problem = "DMarket не отдал цены"
                 return
             self.empty_page_count = 0
 
@@ -161,6 +163,7 @@ class SnipingLoop(  # type: ignore[misc]
                 })
                 logger.error(report.format_log())
                 raise
+            self._cycle_problem = f"сбой связи с DMarket ({type(e).__name__})"
             logger.warning(
                 f"[CYCLE] Transient error ({classification}) for "
                 f"{game_id}: {type(e).__name__}: {e}",

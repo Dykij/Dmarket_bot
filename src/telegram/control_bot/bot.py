@@ -23,6 +23,7 @@ from src.utils.live_guard import force_dry_run_outside_production
 from .callback_data import MenuCallback
 from .callbacks import router as cb_router
 from .commands import router as cmds_router
+from .external_ping import ping_forever, ping_url
 from .filters import router as filter_router
 from .keyboards import BTN_PANIC, BTN_STOP
 from .lifecycle import (
@@ -30,7 +31,7 @@ from .lifecycle import (
     on_startup,
     set_commands,
 )
-from .state import _TOKEN, is_admin
+from .state import _TOKEN, is_admin, state
 
 logger = logging.getLogger("TelegramControl.bot")
 
@@ -215,6 +216,8 @@ async def main() -> None:
 
     bot, dp = _lazy_bot()
     dp.include_router(master_router)
+    url = ping_url()
+    pinging = asyncio.create_task(ping_forever(url, state)) if url else None
 
     try:
         await _drop_old_updates(bot)
@@ -233,4 +236,6 @@ async def main() -> None:
         logger.exception("Control bot crashed")
         raise  # a non-zero exit code for the launcher
     finally:
+        if pinging is not None:
+            pinging.cancel()
         await on_shutdown(bot)

@@ -80,7 +80,10 @@ async def cmd_status(message):
     is_running = st["is_running"]
     balance_data = await fetch_balance_data()
     await message.answer(
-        format_status(is_running, balance_data, crashed=st["crashed"], buy_halt=st["buy_halt"]),
+        format_status(
+            is_running, balance_data, crashed=st["crashed"], buy_halt=st["buy_halt"],
+            cycle=st["cycle"], cycle_stale=st["cycle_stale"],
+        ),
         reply_markup=get_inline_status_kb(is_running),
     )
     logger.debug("cmd_status ok — running=%s", is_running)

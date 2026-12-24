@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gc
+import html
 import logging
 import os
 import time
@@ -26,6 +27,7 @@ from typing import Any
 from src.config import Config
 from src.core.cash import get_account_cash
 from src.core.daily_briefing import DailyBriefingScheduler
+from src.core.target_sniping.cycle_watch import CycleWatch
 from src.risk.dynamic_manager import DynamicRiskManager
 from src.risk.error_reporter import ErrorReporter
 from src.risk.fatal_errors import classify
@@ -45,6 +47,7 @@ def _retention_days(name: str, default: int, minimum: int = 7) -> int:
 
 _PRUNE_BATCH_ROWS = 1000
 _HALT_KEY = "announced_buy_halt"  # scanning_state
+_WATCH_EVERY_S = 30.0
 
 
 async def _prune_in_batches(db: Any, cleanup: Any, *, days: int) -> int:
@@ -81,11 +84,16 @@ class _SchedulerMixin:
     _last_quota_warn: float
     # Reason of the halt the owner was told about, "" = none, None = not read from the DB yet
     _announced_halt: str | None = None
+    cycle_watch: CycleWatch | None = None  # set by start()
+    # Why the last cycle did no work, None = it worked. For errors that run_cycle does not raise
+    _cycle_problem: str | None = None
+    _announced_stale: bool = False
 
     async def run_cycle(self, game_id: str) -> None: ...
 
     async def start(self) -> None:
         self.running = True
+        self.cycle_watch = watch = CycleWatch()
         logger.info(
             f"Starting DMarket Intra-Spread Loop {Config.BOT_VERSION} | Targets: {self.target_games}"
         )
@@ -97,6 +105,7 @@ class _SchedulerMixin:
         try:
             async with asyncio.TaskGroup() as tg:
                 tg.create_task(self._run_maintenance_loop())
+                tg.create_task(self._run_cycle_watch())
                 # Launch daily briefing scheduler
                 try:
                     self.briefing_scheduler = DailyBriefingScheduler(
@@ -157,13 +166,18 @@ class _SchedulerMixin:
                 # Main trading loop
                 while self.running:
                     _cycle_start = _time.monotonic()
+                    watch.begin()
+                    problem: str | None = None
                     for game_id in self.target_games:
                         try:
                             await self.run_cycle(game_id)
+                            problem = problem or self._cycle_problem
                         except Exception as e:
+                            problem = f"ошибка в коде ({type(e).__name__}), подробности в логе"
                             logger.error(f"[CYCLE] run_cycle failed for {game_id}: {e}", exc_info=True)
                             await asyncio.sleep(5)  # Brief pause before retry
 
+                    watch.end(problem)
                     cycle_count += 1
                     _write_heartbeat()
                     await self._publish_risk()
@@ -387,6 +401,33 @@ class _SchedulerMixin:
             return  # not delivered: try again after the next cycle
         self._announced_halt = halt.text if halt is not None else ""
         await price_db.run_in_thread(price_db.save_state, _HALT_KEY, self._announced_halt)
+
+    async def _run_cycle_watch(self) -> None:
+        """A task of its own: a cycle that hangs cannot report itself."""
+        while self.running:
+            await asyncio.sleep(_WATCH_EVERY_S)
+            try:
+                await self._tell_about_stale_cycle()
+            except Exception as e:  # an error here would stop the whole TaskGroup
+                logger.warning(f"[CYCLE] watch failed: {type(e).__name__}: {e}")
+
+    async def _tell_about_stale_cycle(self) -> None:
+        """One message when cycles stop working and one when they work again."""
+        from src.telegram.notifier import notifier
+
+        watch = self.cycle_watch
+        if watch is None or watch.is_stale == self._announced_stale:
+            return
+        if watch.is_stale:
+            minutes = int(watch.idle_s // 60)
+            text = (
+                f"🟠 <b>Торговый цикл не работает</b>\nУже {minutes} мин нет успешного прохода.\n"
+                f"Причина: {html.escape(watch.problem)}.\nПокупки и продажи могут не идти, бот пробует снова сам."
+            )
+        else:
+            text = "✅ <b>Торговый цикл снова работает</b>"
+        if await notifier.accept(text, severity="warning"):
+            self._announced_stale = not self._announced_stale
 
     def _reporter_stats(self) -> dict[str, Any]:
         """Collect stats for TelegramReporter from current bot state."""

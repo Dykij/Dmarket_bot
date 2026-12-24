@@ -63,11 +63,15 @@ def format_status(
     balance_data: dict | None = None,
     crashed: bool = False,
     buy_halt: str | None = None,
+    cycle: str | None = None,
+    cycle_stale: bool = False,
 ) -> str:
     """Format the status text shown in /status and btn:refresh_status."""
     state_str = "🟢 RUNNING" if is_running else "🔴 STOPPED"
     if crashed:
         state_str = "💥 CRASHED, press START to run it again (details in the log)"
+    elif cycle_stale:
+        state_str = "🟠 RUNNING, but the cycles do not work"
     mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE TRADING"
 
     if balance_data is None:
@@ -82,11 +86,15 @@ def format_status(
     cs = clock_sync.get_status()
 
     frozen_line = f"\n   🔒 Frozen: {frozen_str}" if frozen_str else ""
+    cycle_line = f"🔄 *Последний успешный проход:* {escape_md(cycle)}\n" if cycle and not cycle_stale else ""
+    if cycle and cycle_stale:
+        cycle_line = f"🟠 *Торговый цикл* {escape_md(cycle)}\n"
     halt_line = f"⛔ *Покупки остановлены:* {escape_md(buy_halt)}\n" if buy_halt else ""
 
     return (
         f"📊 *Bot Status*\n\n"
         f"*State:* {escape_md(state_str)}\n"
+        f"{cycle_line}"
         f"{halt_line}"
         f"*Mode:* {escape_md(mode)}\n"
         f"*Strategy:* {escape_md(Config.ACTIVE_STRATEGY)}\n"

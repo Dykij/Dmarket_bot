@@ -18,7 +18,7 @@ from aiogram import Bot, types
 from src.config import Config
 
 from .formatters import escape_md
-from .state import _ADMIN_IDS, state
+from .state import _ADMIN_IDS, state, trading_was_on
 
 logger = logging.getLogger("TelegramControl.lifecycle")
 
@@ -66,6 +66,11 @@ async def on_startup(bot: Bot) -> None:
     logger.info(f"Bot started: @{me.username} (id={me.id})")
     logger.info(f"Admin IDs: {_ADMIN_IDS}")
     logger.info(f"Mode: {'DRY_RUN' if Config.DRY_RUN else 'LIVE TRADING'}")
+    trading = (
+        "⚠️ *Торговля стоит.* До перезапуска она была включена. Нажмите START, чтобы продолжить."
+        if await trading_was_on()
+        else "Торговля выключена. START включает её."
+    )
     for admin_id in _ADMIN_IDS:
         try:
             await bot.send_message(
@@ -74,6 +79,7 @@ async def on_startup(bot: Bot) -> None:
                 f"Version: {escape_md(Config.BOT_VERSION)}\n"
                 f"Mode: {'🧪 SIMULATION' if Config.DRY_RUN else '💸 LIVE'}\n"
                 f"Time: `{time.strftime('%Y-%m-%d %H:%M:%S')}`\n\n"
+                f"{trading}\n\n"
                 f"Commands sent while the bot was offline are ignored.\n"
                 f"Use /help for commands.",
             )

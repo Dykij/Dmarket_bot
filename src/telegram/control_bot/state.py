@@ -20,6 +20,7 @@ import os
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
+from src.db.price_history import price_db
 
 # Phase 1: Feature-flag selection (mirrors autonomous_scanner.py).
 # v12.0 SnipingLoop = batched DMarket endpoints + selective oracle top-K.
@@ -116,6 +117,25 @@ def _report_loop_end(task: asyncio.Task) -> None:
 
 _ALERTS: set[asyncio.Task] = set()
 
+_TRADING_KEY = "trading_switched_on"  # scanning_state
+
+
+async def remember_trading(on: bool) -> None:
+    """Keep the owner's last START, STOP or PANIC for the greeting after a restart. Never raises."""
+    try:
+        await price_db.run_in_thread(price_db.save_state, _TRADING_KEY, "1" if on else "0")
+    except Exception as e:
+        logger.warning("START/STOP was not saved: %s: %s", type(e).__name__, e)
+
+
+async def trading_was_on() -> bool:
+    """True when the owner had trading on and the process ended without STOP."""
+    try:
+        return await price_db.run_in_thread(price_db.get_state, _TRADING_KEY) == "1"
+    except Exception as e:
+        logger.warning("The last START/STOP was not read: %s: %s", type(e).__name__, e)
+        return False
+
 
 # ============================================================
 # BotState — thread-safe state container
@@ -200,7 +220,12 @@ class BotState:
             }
         # Reads the DB: not under the lock, /stop_bot and /panic wait for it
         halt = await loop.buy_halt() if loop else None
-        return snapshot | {"buy_halt": halt.full_text if halt else None}
+        watch = getattr(loop, "cycle_watch", None)
+        return snapshot | {
+            "buy_halt": halt.full_text if halt else None,
+            "cycle": watch.describe() if watch else None,
+            "cycle_stale": bool(watch and watch.is_stale),
+        }
 
 
 # Module-level singleton (used by handlers and lifecycle)

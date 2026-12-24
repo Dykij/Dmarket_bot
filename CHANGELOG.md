@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-24 — Core, Telegram: a trading cycle that does not work is reported (panel-liveness)
+- **Before:** an error of `run_cycle` was only in the log. `/status` said RUNNING and the plain reports went on. A server that was off or a panel that hung gave no signal. After a restart the panel said "Bot Online!" and not that trading had stopped.
+- **After:** after 10 minutes without a successful cycle (error, no prices, a hung cycle) one Telegram message with the reason, and one when it works again. `/status` shows the time of the last successful cycle. The greeting says that trading was on before the restart and is off now; it is not switched on by itself. With `EXTERNAL_PING_URL` the panel calls an outside service every minute, which tells the owner when the calls stop.
+- **How:** new `cycle_watch.py` and `external_ping.py`; `scheduler.py`, `core.py` (only notes why a cycle did no work), `state.py`, `lifecycle.py`, `control.py`, `formatters.py`. The last START/STOP is the key `trading_switched_on` in `scanning_state`.
+- **Why:** owner's request, 2026-12-24. Thresholds, formulas and buying decisions do not change.
+- **Not done:** not tried with real Telegram, a real server or a real outside service. The heartbeat file and `/healthz` still count a failed cycle as a cycle.
+
 ### 2026-12-23 — Core, Telegram: halted buys are visible (halt-visibility) (`636f8b10`)
 - **Before:** the health page always showed equity $0 and no halts, `/readyz` answered 200 while every buy was refused. `/status` said RUNNING. The briefing at 00:00 UTC showed the zeros of the new day and "size halved" for a stop that blocks all buys; "vs yesterday" could compare with the day before.
 - **After:** the page gets the real equity, drawdown, daily profit and halts after every cycle, `/readyz` is 503 during any halt. `/status` has the line «Покупки остановлены: причина». One Telegram message when a risk halt starts and one when it is over, not repeated after a restart. The briefing reports the finished day and its halts.
