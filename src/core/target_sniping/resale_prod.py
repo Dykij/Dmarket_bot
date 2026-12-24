@@ -95,6 +95,12 @@ async def _report_undelivered(bot: Any, buys: list[tuple[str, float]]) -> None:
     """DMarket accepted these buys, but the items never entered the inventory."""
     names = ", ".join(f"{title} (${price:.2f})" for title, price in buys)
     logger.warning(f"[SYNC] accepted buys without an item, closed as failed: {names}")
+    try:
+        from src.db.profit_tracker import db as profit_db
+        for title, price in buys:
+            await asyncio.to_thread(profit_db.forget_buy, title, price)
+    except Exception as e:
+        logger.warning(f"profit_tracker.forget_buy failed: {e}")
     task = asyncio.create_task(
         _get_notifier().custom(
             f"Купленные предметы не пришли в инвентарь: {names}. Проверьте, вернулись ли деньги на баланс DMarket.",

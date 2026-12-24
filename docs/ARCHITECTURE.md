@@ -6,7 +6,7 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 
 - **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.2"`, `src/collector/obi_collector.py:33`).
 - **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:135`), `PriceHistoryDB` (`src/db/price_history/core.py:54`), `ProfitTrackerDB` (`src/db/profit_tracker.py:13`), `set_commands` (`src/telegram/control_bot/lifecycle.py:30`), `obi_collector` (`src/collector/obi_collector.py:1`).
-- **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py:80-103`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `ENDPOINT_LIMITS`: `/marketplace-api/v2/offers` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS shared by all other methods, `aggregated-prices` and `offers:batch*` included. **Ранее:** у `aggregated-prices` был свой лимит 10 RPS (исправлено 2026-12-24). **Причина:** справка DMarket считает все остальные методы вместе.
+- **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `ENDPOINT_LIMITS`: `/marketplace-api/v2/offers` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS shared by all other methods, `aggregated-prices` and `offers:batch*` included. **Ранее:** у `aggregated-prices` был свой лимит 10 RPS (исправлено 2026-12-24). **Причина:** справка DMarket считает все остальные методы вместе.
 - **Ранее:** ключ `/marketplace-api/v1/fee` (`110.0` RPS) → удалён 2026-12-10. **Причина:** пути нет в официальной спецификации Trading API v2.0.0 (https://docs.dmarket.com/v1/swagger.html, сверка 2026-12-10), вызывающих в `src/` нет.
 - **Fees:** решения берут `get_sell_fee_rate(title, price)` (`src/utils/fee_utils.py:77`) из `customized-fees`; вне списка и при сбое `UNKNOWN_FEE_RATE = 0.10`. `Config.FEE_RATE = 0.05` в решениях не участвует (с 2026-12-16). `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:44`).
 - **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:48,330-354`).
@@ -120,6 +120,8 @@ src/
 │   │   ├── execution.py           # Buy execution + slippage check
 │   │   ├── position_guard.py      # Fee-aware stop-loss/take-profit
 │   │   ├── scanner.py             # Market scanner + DOM cache
+│   │   ├── crossed_bids.py        # Best bid above best ask: which bid takes any copy
+│   │   ├── cycle_watch.py         # When the last cycle worked, why later ones did not
 │   │   ├── resale.py              # Resale mixin (DRY/PROD routing)
 │   │   ├── resale_prod.py         # Production resale + A-S pricing
 │   │   ├── resale_dry.py          # DRY_RUN resale simulation
@@ -158,13 +160,13 @@ src/
 ├── api/                           # DMarket API client + parsing
 │   ├── dmarket_api_client/        # DMarket Trading API v2 (mixin-based)
 │   │   ├── core.py                # Ed25519 signing, rate limiting
-│   │   ├── market.py              # POST /marketplace-api/v1/aggregated-prices, GET /exchange/v1/customized-fees
+│   │   ├── market.py              # aggregated-prices, v2/offers, targets-by-title, last-sales
 │   │   ├── account.py             # GET /marketplace-api/v2/user/inventory
 │   │   ├── offers.py              # batchCreate/batchUpdate/batchDelete
 │   │   ├── targets.py             # PATCH /exchange/v1/offers-buy
 │   │   ├── user_targets.py        # Own buy orders; not used by the trading loop
 │   │   ├── buy_orders.py          # Which buy orders of a title accept any copy
-│   │   ├── fees.py                # Fee calculation
+│   │   ├── fees.py                # GET /exchange/v1/customized-fees
 │   │   ├── rate_limiter.py        # EndpointRateLimiter
 │   │   ├── backoff.py             # Circuit breaker
 │   │   └── exceptions.py          # API exceptions

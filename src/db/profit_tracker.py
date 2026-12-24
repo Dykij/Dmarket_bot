@@ -120,6 +120,18 @@ class ProfitTrackerDB:
         logger.info(f"[TRADE-HISTORY] BUY {item_name} @ ${buy_price:.2f} (pos_id={row_id})")
         return row_id
 
+    @with_db_retry(operation_name="profit_tracker.forget_buy")
+    @_locked
+    def forget_buy(self, item_name: str, buy_price: float) -> None:
+        """The item was never delivered: its price must not become the cost of the next copy."""
+        with self.conn:
+            self.conn.execute('''
+                DELETE FROM open_positions WHERE id = (
+                    SELECT id FROM open_positions
+                    WHERE item_name = ? AND ABS(buy_price - ?) < 0.005 AND sold = 0
+                    ORDER BY id ASC LIMIT 1)
+            ''', (item_name, buy_price))
+
     @with_db_retry(operation_name="profit_tracker.record_sell")
     @_locked
     def record_sell(self, item_name: str, sell_price: float, fee_rate: float = 0.05) -> dict:

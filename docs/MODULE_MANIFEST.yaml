@@ -21,6 +21,7 @@ active:
   - src/analytics/stickers_evaluator.py
   - src/api/dmarket_api_client/account.py
   - src/api/dmarket_api_client/backoff.py
+  - src/api/dmarket_api_client/buy_orders.py
   - src/api/dmarket_api_client/core.py
   - src/api/dmarket_api_client/exceptions.py
   - src/api/dmarket_api_client/fees.py
@@ -31,6 +32,7 @@ active:
   - src/api/dmarket_api_client/response_handler.py
   - src/api/dmarket_api_client/retry_policy.py
   - src/api/dmarket_api_client/targets.py
+  - src/api/dmarket_api_client/user_targets.py
   - src/api/dmarket_parser.py
   - src/config.py
   - src/core/autonomous_scanner.py
@@ -44,6 +46,7 @@ active:
   - src/core/shadow_stress.py
   - src/core/target_sniping/buy_decision.py
   - src/core/target_sniping/core.py
+  - src/core/target_sniping/crossed_bids.py
   - src/core/target_sniping/cycle_context.py
   - src/core/target_sniping/cycle_orchestrator.py
   - src/core/target_sniping/cycle_watch.py

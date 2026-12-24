@@ -46,6 +46,7 @@ class CycleOrchestrator:
     risk: Any
     self_reflection: Any
     _sales_cache: dict[str, Any]
+    _fetch_cheapest_listings: Any
 
     @staticmethod
     def _is_fresh_order(item: dict[str, Any], now: float, max_age_sec: float) -> bool:

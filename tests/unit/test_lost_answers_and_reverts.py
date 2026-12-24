@@ -201,6 +201,10 @@ async def test_started_buy_that_never_arrived_is_closed_after_the_lock(db, trade
     assert db.get_total_equity(100.0)["total"] == 100.0
     db.notifier.custom.assert_awaited_once()
 
+    # The price of the lost buy ($7.50) must not become the cost of the next copy
+    trades.record_buy(TITLE, 10.0)
+    assert trades.record_sell(TITLE, 9.0, 0.0)["net_profit"] == -1.0
+
 
 async def test_delivered_and_simulated_buys_are_not_closed(db) -> None:
     for _ in range(3):

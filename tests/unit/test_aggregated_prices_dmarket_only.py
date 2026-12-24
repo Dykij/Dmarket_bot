@@ -58,5 +58,6 @@ def test_a_p2p_offer_is_never_usable() -> None:
 
 
 def test_no_p2p_endpoint_in_the_source() -> None:
-    sources = [p for p in Path("src").rglob("*.py") if "/p2p" in p.read_text(encoding="utf-8")]
-    assert sources == []
+    sources = list((Path(__file__).parents[2] / "src").rglob("*.py"))
+    assert sources
+    assert [p for p in sources if "/p2p" in p.read_text(encoding="utf-8")] == []
