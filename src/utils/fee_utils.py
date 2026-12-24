@@ -69,6 +69,11 @@ async def refresh_fee_schedule(client: Any, game_id: str) -> None:
     )
 
 
+def fees_loaded() -> bool:
+    """False until the trading loop has read the list: every title then costs UNKNOWN_FEE_RATE."""
+    return _schedule is not None
+
+
 def sale_time_after_lock() -> float:
     """Earliest time an item bought now can be sold: a reduced fee must still be valid then."""
     return clock.now_ts() + Config.TRADE_LOCK_HOURS * 3600

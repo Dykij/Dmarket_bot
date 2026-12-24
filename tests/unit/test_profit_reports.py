@@ -31,6 +31,7 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PriceHistory
     monkeypatch.setattr(views, "price_db", database)
     monkeypatch.setattr(reflection_mod, "price_db", database)
     monkeypatch.setattr(formatters, "get_total_fee_rate", lambda *_a: 0.02)
+    monkeypatch.setattr(formatters, "fees_loaded", lambda: True)
     yield database
     database.close()
 
@@ -52,6 +53,16 @@ def test_locked_and_listed_items_are_held(db: PriceHistoryDB) -> None:
     text = format_profits_summary([], db.get_virtual_inventory("idle"), db.get_virtual_inventory("listed"))
     assert "Items held: 2" in text
     assert "Estimated value: `$+0.05`" in text  # locked: 5.00 * 3% = +0.15; listed: -0.10
+    assert "Комиссии" not in text
+
+
+@pytest.mark.parametrize("detailed", [True, False])
+def test_a_guessed_fee_is_marked(monkeypatch: pytest.MonkeyPatch, detailed: bool) -> None:
+    """Before START the fee list is not loaded: a 2% title is counted at 10%."""
+    monkeypatch.setattr(formatters, "fees_loaded", lambda: False)
+    item = {"hash_name": "T", "buy_price": 5.0, "sell_price": 5.26}
+    assert "взято 10%" in format_profits_summary([], [], [item], detailed)
+    assert "взято 10%" not in format_profits_summary([], [item | {"sell_price": None}], [], detailed)
 
 
 async def test_daily_counts_the_same_trades(db: PriceHistoryDB, monkeypatch: pytest.MonkeyPatch) -> None:

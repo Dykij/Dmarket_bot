@@ -30,6 +30,7 @@ from src.api.dmarket_api_client import DMarketAPIClient
 from src.core.daily_briefing import DailyBriefingScheduler
 from src.core.event_shield import event_shield
 from src.core.target_sniping.cycle_orchestrator import CycleContext, CycleOrchestrator
+from src.core.target_sniping.cycle_watch import ConnectionProblem
 from src.core.target_sniping.execution import _ExecutionMixin
 from src.core.target_sniping.filter import _FilterMixin
 from src.core.target_sniping.inventory import _InventoryMixin
@@ -72,6 +73,7 @@ class SnipingLoop(  # type: ignore[misc]
         self.deep_scan_counter = 0
         self.buy_budget = Config.MAX_PRICE_USD
         self.running = False
+        self._connection_problem = ConnectionProblem()
         self.empty_page_count = 0
         self.resale_cycle_limit = 1
         self.reprice_counter = 0
@@ -163,7 +165,7 @@ class SnipingLoop(  # type: ignore[misc]
                 })
                 logger.error(report.format_log())
                 raise
-            self._cycle_problem = f"сбой связи с DMarket ({type(e).__name__})"
+            self._cycle_problem = self._connection_problem.name(e)
             logger.warning(
                 f"[CYCLE] Transient error ({classification}) for "
                 f"{game_id}: {type(e).__name__}: {e}",

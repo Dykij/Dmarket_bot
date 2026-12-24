@@ -8,11 +8,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
+from tenacity import Future, RetryError
 
+from src.api.dmarket_api_client.backoff import CircuitOpenError
 from src.core.target_sniping import core, cycle_watch, scheduler
 from src.core.target_sniping.core import SnipingLoop
 from src.core.target_sniping.cycle_context import CycleContext
-from src.core.target_sniping.cycle_watch import STALE_AFTER_S, CycleWatch
+from src.core.target_sniping.cycle_watch import STALE_AFTER_S, ConnectionProblem, CycleWatch
 from src.db.price_history import price_db
 from src.telegram.control_bot import external_ping, lifecycle
 from src.telegram.control_bot.commands import control
@@ -86,6 +88,29 @@ async def test_hung_cycle_is_named(now, sent) -> None:
     assert "завис" in sent.await_args.args[0]
 
 
+async def test_hang_after_a_failed_cycle_is_named(now) -> None:
+    watch = CycleWatch()
+    watch.begin()
+    watch.end("сбой связи")
+    assert watch.describe() == "ещё не было: сбой связи"
+    watch.begin()
+    now.t += STALE_AFTER_S
+    assert "завис" in watch.problem
+
+
+async def test_refused_keys_are_not_called_a_network_failure() -> None:
+    """The client stops asking after 5 refusals: the reason must survive the open circuit."""
+    def http(status: int) -> aiohttp.ClientResponseError:
+        return aiohttp.ClientResponseError(MagicMock(), (), status=status)
+
+    last_attempt = Future(3)
+    last_attempt.set_exception(http(503))
+    name = ConnectionProblem().name
+    assert "HTTP 401" in name(http(401)) and "ключи API" in name(CircuitOpenError("trade", 30.0))
+    assert name(RetryError(last_attempt)) == "сбой связи с DMarket (HTTP 503)"
+    assert name(CircuitOpenError("trade", 30.0)) == "сбой связи с DMarket (CircuitOpenError)"
+
+
 async def test_undelivered_message_is_sent_again(now, sent) -> None:
     loop = _loop()
     now.t += STALE_AFTER_S
@@ -120,6 +145,7 @@ async def test_run_cycle_says_why_it_did_no_work(monkeypatch, outcome, expected)
     loop.empty_page_count = 0
     loop.deep_scan_counter = 0
     loop._cycle_problem = "from the cycle before"
+    loop._connection_problem = ConnectionProblem()
 
     async def stage(ctx: CycleContext) -> CycleContext:
         if isinstance(outcome, Exception):

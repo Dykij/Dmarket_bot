@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from src.config import Config
 from src.core.target_sniping.resale_constants import LIST_MIN_MARGIN_PCT
 from src.utils.clock_sync import clock_sync
-from src.utils.fee_utils import get_sell_fee_rate, get_total_fee_rate
+from src.utils.fee_utils import UNKNOWN_FEE_RATE, fees_loaded, get_sell_fee_rate, get_total_fee_rate
 
 if TYPE_CHECKING:
     from src.analytics.self_reflection import ReflectionResult
@@ -208,6 +208,10 @@ def format_profits_summary(
     unrealized = _unrealized(idle, on_sale)
     held = sum(1 for it in (*idle, *on_sale) if (it["buy_price"] or 0) > 0)
 
+    note = ""
+    if not fees_loaded() and any(it.get("sell_price") for it in on_sale):
+        note = f"\n_Комиссии ещё не загружены (загрузит START), для выставленных взято {UNKNOWN_FEE_RATE:.0%}_"
+
     total = realized + unrealized
     total_fees = sum(it['fee_paid'] or 0 for it in trades)
 
@@ -222,14 +226,14 @@ def format_profits_summary(
             f"   Fees paid: `${total_fees:.2f}`{rollback_line}\n\n"
             f"📊 *Unrealized (if sold at the list price):*\n"
             f"   Items held: {held}\n"
-            f"   Estimated value: `${unrealized:+.2f}`\n\n"
+            f"   Estimated value: `${unrealized:+.2f}`{note}\n\n"
             f"💎 *Total P&L:* `${total:+.2f}`\n"
         )
     else:
         return (
             f"📈 *P&L Summary*\n\n"
             f"💵 Realized: `${realized:+.2f}` ({realized_count} trades, {win_rate:.0f}% win){rollback_line}\n"
-            f"📊 Unrealized: `${unrealized:+.2f}` ({held} items)\n"
+            f"📊 Unrealized: `${unrealized:+.2f}` ({held} items){note}\n"
             f"💎 *Total:* `${total:+.2f}`"
         )
 
@@ -279,7 +283,7 @@ def format_daily_summary(
 
 def format_analysis(report: ReflectionResult | None) -> str:
     """Format the strategy analysis shown in /analyze and btn:analyze."""
-    if report is None or report.confidence <= 0:
+    if report is None or report.confidence <= 0 or report.total_trades_analyzed == 0:
         return (
             "🧠 *Strategy Analysis* — Not enough trade data yet.\n"
             f"Minimum {Config.MIN_TRADES_FOR_ADJUSTMENT} trades required."

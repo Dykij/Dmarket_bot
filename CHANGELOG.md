@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-24 — Telegram: review of the four patches of the day (review-fixes)
+- **Before:** when DMarket refused the API keys, the owner was told "сбой связи", and TROUBLESHOOTING.md said that it passes by itself. A cycle that hung after a failed one was reported with the reason of the failed one. Failed first cycles showed "первый проход ещё не закончен". `/profits` counted listed items at a 10% fee until START loads the fee list and did not say so. `/analyze` showed zeros when only the owner's own items had been sold.
+- **After:** "DMarket отказал в доступе (HTTP 401), проверьте ключи API", also while the client pauses its requests after the refusals; a hanging cycle is named; the failure is shown in `/status` before the 10 minutes are over; `/profits` marks the assumed fee; `/analyze` says that there is not enough data.
+- **How:** `ConnectionProblem` and `CycleWatch` in `cycle_watch.py`, `fees_loaded` in `fee_utils.py`, `formatters.py`.
+- **Why:** deep check of the patches asked for by the owner, 2026-12-24. Buys, sales and the profit figures of closed sales do not change.
+
 ### 2026-12-24 — Telegram and backtest: reports of the profit (profit-reports)
 - **Before:** `/profits` and `/daily` counted the owner's own items and reverted sales as trades, so the win rate was too low (1 win of 2 showed as 25%). `/analyze` took the whole price of such an item for a profit of the bot. `/profits` left out locked and listed items. The backtest charged 10% on every held item, also on titles that pay 2%.
 - **After:** a trade is an item the bot bought and really sold. Held items include locked and listed ones; a listed item is valued at its own list price after the fee, so a stop-loss offer shows its loss. The backtest marks a held item with the fee of its title.
