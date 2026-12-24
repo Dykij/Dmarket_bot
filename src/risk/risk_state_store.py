@@ -16,6 +16,9 @@ class _RiskStateStoreMixin:
     _daily_blocked: int
     _halts_today: dict[str, str]
     _current_date: Any
+    _peak_equity: Any  # a property of RiskManager
+    _equity_peaks: dict[frozenset[int], float]
+    _open_buys: frozenset[int]
     # True: the saved state could not be read. Buys are blocked and nothing is saved over it.
     _state_restore_failed: bool = False
 
@@ -36,6 +39,8 @@ class _RiskStateStoreMixin:
             from src.db.price_history import price_db
             state = {
                 "peak_equity": self._peak_equity,
+                "equity_peaks": [[sorted(buys), value] for buys, value in self._equity_peaks.items()],
+                "open_buys": sorted(self._open_buys),
                 "current_equity": self._current_equity,
                 "daily_realized_pnl": self._daily_realized_pnl,
                 "daily_trade_count": self._daily_trade_count,
@@ -91,6 +96,9 @@ class _RiskStateStoreMixin:
                 )
             # Always restore cross-day state (peak equity, drawdown freeze, Kelly)
             self._peak_equity = state.get("peak_equity", self._peak_equity)
+            if state.get("equity_peaks"):  # absent in a state saved before 2026-12-24
+                self._equity_peaks = {frozenset(buys): value for buys, value in state["equity_peaks"]}
+            self._open_buys = frozenset(state.get("open_buys", ()))
             self._current_equity = state.get("current_equity", self._current_equity)
             self._drawdown_freeze_active = state.get("drawdown_freeze_active", False)
             self._max_drawdown_seen = state.get("max_drawdown_seen", self._max_drawdown_seen)

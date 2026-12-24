@@ -34,6 +34,9 @@ class ResalePipeline:
     End-to-end buy-sell pipeline using DMarket aggregated-prices best_bid as reference price.
     """
 
+    # (title, reason) of the items the last sell_inventory_items had no price to list at
+    no_price: tuple[tuple[str, str], ...] = ()
+
     def __init__(self, api_client: DMarketAPIClient, risk=None):
         from src.risk.risk_manager import RiskManager
 
@@ -53,6 +56,7 @@ class ResalePipeline:
           1. DMarket best_bid (aggregated prices) for all unique titles in 1 call
           2. DMarket batch_create_offers_v2 for all items in 1 call
         """
+        self.no_price = ()
         items = await price_db.run_in_thread(
             price_db.get_virtual_inventory, status="idle", only_unlocked=True
         )
@@ -71,13 +75,12 @@ class ResalePipeline:
         if not items:
             return []
 
-        # Slice the candidate set first — we only price-check the first
-        # max_items to keep API usage bounded.
-        candidates = items[:max_items]
-        unique_titles = list({it["hash_name"] for it in candidates})
+        # Prices of all titles come in one request per 100. The slice is after them: items without
+        # a bid stay idle and would use up the places on every call
+        unique_titles = list({it["hash_name"] for it in items})
 
         cs_prices = await self._fetch_reference_prices(unique_titles)
-        ready_to_list = self._build_ready_to_list(candidates, cs_prices)
+        ready_to_list = self._build_ready_to_list(items, cs_prices)[:max_items]
 
         if not ready_to_list:
             return []
@@ -97,12 +100,10 @@ class ResalePipeline:
             )
             await correct_crossed_bids(self.api, Config.GAME_ID, agg)
             cs_prices = {
-                title: data.get("best_bid", 0.0)
-                for title, data in agg.items()
-                if data.get("best_bid", 0) > 0
+                title: data.get("best_bid", 0.0) for title, data in agg.items()
             }
         except Exception as e:
-            logger.debug(f"[RESALE] Aggregated prices fetch failed: {e}")
+            logger.warning(f"[RESALE] Aggregated prices fetch failed: {type(e).__name__}: {e}")
         return cs_prices
 
     def _build_ready_to_list(
@@ -114,12 +115,12 @@ class ResalePipeline:
             buy_price = item["buy_price"]
             reference_price = cs_prices.get(title, 0.0)
             if reference_price <= 0:
-                target_margin = (
-                    Config.MIN_SPREAD_PCT / 100.0
-                    + get_sell_fee_rate(title, buy_price)
-                    + Config.WITHDRAWAL_FEE_RATE
-                )
-                reference_price = buy_price * (1 + target_margin)
+                # A price made up from the cost may be far below the market: auto-listing skips it too
+                # The client leaves out the titles of a failed request
+                reason = "нет обычной заявки на покупку" if title in cs_prices else "цены от DMarket не получены"
+                logger.warning(f"NOT LISTED: {title}: {reason}")
+                self.no_price = (*self.no_price, (title, reason))
+                continue
 
             sell_price = self._calculate_sell_price(
                 buy_price=buy_price,

@@ -14,6 +14,7 @@ state.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -288,6 +289,19 @@ class _InventoryMixin:
                 (clock.now_ts() - max_age_seconds,),
             ).fetchall()
         return [(row["hash_name"], float(row["buy_price"])) for row in rows]
+
+    @with_db_lock
+    def get_open_and_lost_buys(self, known: set[int]) -> tuple[set[int], dict[int, float]]:
+        """Bought rows that may still be cancelled, and the price of those of `known` written off."""
+        open_rows = self.state_conn.execute(
+            "SELECT id FROM virtual_inventory WHERE status = 'idle' AND simulated = 0 AND buy_price > 0"
+        ).fetchall()
+        lost = self.state_conn.execute(
+            "SELECT id, buy_price FROM virtual_inventory "
+            "WHERE status IN ('failed', 'phantom') AND id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(known)),),
+        ).fetchall()
+        return {int(r["id"]) for r in open_rows}, {int(r["id"]): float(r["buy_price"]) for r in lost}
 
     @with_db_lock
     def find_by_dm_item_id(self, dm_item_id: str) -> sqlite3.Row | None:

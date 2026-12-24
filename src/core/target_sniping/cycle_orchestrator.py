@@ -73,6 +73,15 @@ class CycleOrchestrator:
         """Cash of the account; in DRY_RUN the simulated trades are counted."""
         return await get_account_cash(self.client)
 
+    async def _track_open_buys(self) -> None:
+        """Tell the risk manager which buys may still be cancelled and which were written off."""
+        try:
+            known = self.risk.known_buys()
+            open_buys, lost = await price_db.run_in_thread(price_db.get_open_and_lost_buys, known)
+            self.risk.track_open_buys(open_buys, lost)
+        except Exception as e:
+            logger.warning(f"[EQUITY] open buys not read: {type(e).__name__}: {e}")
+
     async def _stage_prepare(self, ctx: CycleContext) -> CycleContext:
         """Stage 1: Prepare cycle — counters, balance."""
         self.deep_scan_counter += 1
@@ -86,6 +95,7 @@ class CycleOrchestrator:
         ctx.current_balance = await CycleOrchestrator._cycle_balance(self)
         ctx.balance_before = ctx.current_balance
         ctx.effective_balance = max(0.0, ctx.current_balance - Config.BALANCE_RESERVE_USD)
+        await CycleOrchestrator._track_open_buys(self)
         # Total equity for pre-trade drawdown checks: full cash (reserve included) +
         # open inventory at cost. Cash alone would turn every buy into a "drawdown".
         try:
@@ -519,6 +529,7 @@ class CycleOrchestrator:
         except Exception as e:
             logger.warning(f"[BALANCE] post-sell check failed: {type(e).__name__}: {e}")
 
+        await CycleOrchestrator._track_open_buys(self)  # the resale stage closes undelivered ones
         # P1g: Update equity at end of cycle for accurate drawdown calculation.
         # Same definition as the pre-trade gates (filter/execution): cash + cost basis
         # of non-sold inventory (price_db.get_total_equity). Mixing a best_bid valuation

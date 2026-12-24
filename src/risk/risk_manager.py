@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -159,7 +160,10 @@ class RiskManager(_RiskStateStoreMixin):
         self._daily_passed: int = 0
 
         # Drawdown tracking
-        self._peak_equity: float = initial_equity_usd
+        # The highest equity seen for each set of bought rows (ids) that could still be cancelled,
+        # see track_open_buys. The peak is the highest of them.
+        self._equity_peaks: dict[frozenset[int], float] = {frozenset(): initial_equity_usd}
+        self._open_buys: frozenset[int] = frozenset()
         self._current_equity: float = initial_equity_usd
         self._current_drawdown_pct: float = 0.0
         self._max_drawdown_seen: float = 0.0
@@ -593,10 +597,59 @@ class RiskManager(_RiskStateStoreMixin):
     def _update_equity(self, current_equity_usd: float) -> None:
         """Update peak/current equity and recompute drawdown."""
         self._current_equity = current_equity_usd
-        if current_equity_usd > self._peak_equity:
-            self._peak_equity = current_equity_usd
+        self._set_equity_peaks([*self._equity_peaks.items(), (self._open_buys, current_equity_usd)])
+        self._recompute_drawdown()
+        # Not in track_open_buys: there the cash may be older than the refund
+        self._max_drawdown_seen = max(self._max_drawdown_seen, self._current_drawdown_pct / 100.0)
+
+    @property
+    def _peak_equity(self) -> float:
+        return max(self._equity_peaks.values())
+
+    @_peak_equity.setter
+    def _peak_equity(self, value: float) -> None:
+        self._equity_peaks = {frozenset(): value}
+
+    def _set_equity_peaks(self, peaks: Iterable[tuple[frozenset[int], float]]) -> None:
+        """Keep only the peaks that can still become the highest one."""
+        best: dict[frozenset[int], float] = {}
+        for buys, value in peaks:
+            best[buys] = max(value, best.get(buys, value))
+        # Writing buys off lowers a peak by their prices, so a peak that is not higher than one
+        # counted with fewer of the same buys will never be above it
+        self._equity_peaks = {
+            buys: value for buys, value in best.items()
+            if not any(fewer < buys and other >= value for fewer, other in best.items())
+        }
+
+    def known_buys(self) -> set[int]:
+        return set(self._open_buys).union(*self._equity_peaks)
+
+    def confirm_buys(self, seen: set[int]) -> None:
+        """These items are in the real inventory: the equity they were counted in so far was true."""
+        self._set_equity_peaks((buys - seen, value) for buys, value in self._equity_peaks.items())
+
+    def track_open_buys(self, open_buys: set[int], lost: dict[int, float]) -> None:
+        """Take the written-off buys (row id -> price) out of the equity they were counted in.
+
+        A cancelled buy is refunded while its row is still open, and the equity holds its price twice.
+        Left in the peak, that sum is a false drawdown when the row is written off. If the money did
+        not come back, the peak from before the buy or its last confirmation stays: the loss is seen.
+        """
+        def price_of(buys: frozenset[int]) -> float:
+            return sum(lost.get(row_id, 0.0) for row_id in buys)
+
+        old_peak = self._peak_equity
+        self._current_equity -= price_of(self._open_buys)
+        self._set_equity_peaks(
+            (buys & open_buys, value - price_of(buys)) for buys, value in self._equity_peaks.items()
+        )
+        self._open_buys = frozenset(open_buys)
+        if lost:
+            logger.info(f"[RiskManager] buys written off: peak ${old_peak:.2f} -> ${self._peak_equity:.2f}")
+            self._recompute_drawdown()
+
+    def _recompute_drawdown(self) -> None:
         if self._peak_equity > 0:
-            dd = (self._peak_equity - current_equity_usd) / self._peak_equity
+            dd = (self._peak_equity - self._current_equity) / self._peak_equity
             self._current_drawdown_pct = dd * 100.0
-            if self._current_drawdown_pct > self._max_drawdown_seen * 100.0:
-                self._max_drawdown_seen = dd

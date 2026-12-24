@@ -209,11 +209,19 @@ async def sell_top() -> str:
         return SALE_RUNNING
     from src.core.resale_pipeline import ResalePipeline
     async with SALE_LOCK, dmarket_client() as client:
-        result = await ResalePipeline(client).sell_inventory_items(max_items=5)
+        pipeline = ResalePipeline(client)
+        result = await pipeline.sell_inventory_items(max_items=5)
     listed_count = len(result) if isinstance(result, list) else (result if isinstance(result, int) else 0)
     logger.info("sell_top ok — listed=%s", result)
+    no_price = [f"{code_md(title)}: {reason}" for title, reason in dict.fromkeys(pipeline.no_price)]
+    skipped = "Не выставлены:\n" + "\n".join(no_price[:10])
+    if len(no_price) > 10:
+        skipped += f"\nи ещё {len(no_price) - 10}"
     if listed_count > 0:
-        return f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
+        text = f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
+        return f"{text}\n\n{skipped}" if no_price else text
+    if no_price:
+        return f"🔍 *Sell*\n\n{skipped}"
     return "🔍 *Sell* — No idle items to list or all are trade-locked."
 
 

@@ -23,6 +23,7 @@ class _InventoryMixin:
 
     # These attributes are set on the instance by SnipingLoop.__init__
     client: Any  # DMarketAPIClient
+    risk: Any
 
     # ------------------------------------------------------------------
     # v12.2 Phase 2.1: Inventory Status Sync (trade_protected, reverted)
@@ -47,6 +48,7 @@ class _InventoryMixin:
 
             # Build set of real item IDs from DMarket
             real_item_ids: set[str] = set()
+            gone_ids: set[str] = set()  # still shown, but the money may be back already
             updated_count = 0
             for item in inv_items:
                 item_id = item.get("itemId", "")
@@ -54,6 +56,8 @@ class _InventoryMixin:
                     continue
                 real_item_ids.add(item_id)
                 status = item.get("status", "active")
+                if status in ("reverted", "sold"):
+                    gone_ids.add(item_id)
                 finalization_time = item.get("FinalizationTime", 0.0)
                 title = get_item_title(item)
 
@@ -77,6 +81,7 @@ class _InventoryMixin:
             # 2. v16.3: State Reconciliation — detect phantom items
             virtual_idle = await price_db.run_in_thread(price_db.get_virtual_inventory, "idle", False)  # P2-17: async
             phantom_count = 0
+            confirmed: set[int] = set()
             for vitem in virtual_idle:
                 dm_item_id = vitem.get("dm_item_id", "")
                 if dm_item_id and dm_item_id not in real_item_ids:
@@ -87,6 +92,9 @@ class _InventoryMixin:
                         f"[RECONCILE] Phantom item detected: {vitem.get('hash_name', '?')} "
                         f"(dm_item_id={dm_item_id}) — marked as phantom"
                     )
+                elif dm_item_id and dm_item_id not in gone_ids:
+                    confirmed.add(int(vitem["id"]))
+            self.risk.confirm_buys(confirmed)
 
             if phantom_count > 0:
                 logger.warning(f"[RECONCILE] {phantom_count} phantom items detected")
