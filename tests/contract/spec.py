@@ -3,17 +3,34 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 SPEC: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "dmarket_spec_v2.json").read_text(encoding="utf-8")
 )
+# Not in the fixture yet: taken by hand on 2026-12-24 from a public copy of the spec
+# (artifacts.apis.io/dmarket/openapi/dmarket-buy-items-api-openapi.yml, MarketAPI_GetTargetsByTitle).
+# Remove it when the fixture is regenerated from the full spec.
+_STRING = {"type": "string"}
+SPEC["paths"]["/marketplace-api/v1/targets-by-title/{game_id}/{title}"] = {"get": {
+    "parameters": [],
+    "responses": {"200": {"content": {"application/json": {"schema": {"type": "object", "properties": {
+        "orders": {"type": "array", "items": {"type": "object", "properties": {
+            "amount": {"type": "string", "format": "uint64"}, "price": _STRING, "title": _STRING,
+            "attributes": {"type": "object"},
+        }}},
+    }}}}}},
+}}
 _INT_FORMATS = ("int32", "int64", "uint64")
 
 
 def operation(method: str, path: str) -> dict[str, Any] | None:
-    return SPEC["paths"].get(path, {}).get(method.lower())
+    for template, operations in SPEC["paths"].items():
+        if re.fullmatch(re.sub(r"\\{\w+\\}", "[^/]+", re.escape(template)), path):
+            return operations.get(method.lower())
+    return None
 
 
 def _resolve(schema: dict[str, Any]) -> dict[str, Any]:

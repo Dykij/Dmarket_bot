@@ -24,6 +24,7 @@ from typing import Any
 import src.db.price_history as _price_history_mod
 from src.analysis.algo_pack.ewma import ewma_volatility
 from src.config import Config  # noqa: F401
+from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.core.target_sniping.resale_constants import STOP_LOSS_MAX_LOSS_PCT
 from src.core.target_sniping.resale_results import _min_list_price
 from src.db.price_history import price_db
@@ -297,6 +298,7 @@ class _PositionGuardMixin:
         if unique_titles:
             try:
                 bids = await self.client.get_aggregated_prices(game_id, titles=unique_titles)  # sel3:liq-fetch-bids
+                await correct_crossed_bids(self.client, game_id, bids)
             except Exception as e:
                 logger.warning(f"[EMERGENCY-LIQ] Aggregated prices fetch failed: {e}")
 

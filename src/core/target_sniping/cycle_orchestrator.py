@@ -21,6 +21,7 @@ from typing import Any
 
 from src.config import Config
 from src.core.cash import get_account_cash
+from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.core.target_sniping.cycle_context import (
     CycleContext,  # noqa: F401
 )
@@ -28,6 +29,7 @@ from src.core.target_sniping.item_utils import get_item_title
 from src.db.price_history import price_db
 from src.utils import clock
 from src.utils.fee_utils import refresh_fee_schedule
+from src.utils.units import usd_to_cents
 
 logger = logging.getLogger("SnipingBot")
 
@@ -110,6 +112,7 @@ class CycleOrchestrator:
         except Exception as e:
             reason = f"{type(e).__name__}: {e}"
             ctx.agg_prices = {}
+        await correct_crossed_bids(self.client, ctx.game_id, ctx.agg_prices)
         if not ctx.agg_prices:
             logger.warning(f"[PRICES] aggregated prices unavailable, no trading this cycle: {reason}")
         self._current_agg_prices = dict(ctx.agg_prices)
@@ -156,6 +159,7 @@ class CycleOrchestrator:
         except Exception as e:
             logger.warning(f"[PRICES] no prices for {len(missing)} more titles: {type(e).__name__}: {e}")
             return {}
+        await correct_crossed_bids(self.client, ctx.game_id, prices)
         self._current_agg_prices.update(prices)
         await CycleOrchestrator._maybe_record_price_history(self, prices)
         return prices
@@ -182,6 +186,22 @@ class CycleOrchestrator:
         await CycleOrchestrator._fetch_prices_of(self, ctx, titles)
         for title in titles & self._current_agg_prices.keys():
             ctx.agg_prices.setdefault(title, self._current_agg_prices[title])
+        await CycleOrchestrator._replace_dear_offers(self, ctx)
+
+    async def _replace_dear_offers(self, ctx: CycleContext) -> None:
+        """The price-range scan sees some offers of a title, not the cheapest: buy the cheapest one."""
+        def is_dear(item: dict[str, Any]) -> bool:
+            price = ctx.agg_prices.get(get_item_title(item)) or {}
+            bid, ask = price.get("best_bid") or 0.0, price.get("best_ask") or 0.0
+            cents = int(item.get("priceCents") or 0)
+            return item.get("offerId") in ctx.price_range_ids and 0 < ask < bid and cents > usd_to_cents(ask)
+
+        dear = {get_item_title(it) for it in ctx.items if is_dear(it)}
+        if not dear:
+            return
+        ctx.items = [it for it in ctx.items if not is_dear(it)]
+        missing = dear - {get_item_title(it) for it in ctx.items}
+        ctx.items += await self._fetch_cheapest_listings(ctx.game_id, sorted(missing))
 
     async def _log_obi_ofi_metrics(self, ctx: CycleContext) -> None:
         if not Config.DEMAND_STRATEGY_ENABLED:
@@ -332,6 +352,7 @@ class CycleOrchestrator:
                     min_usd=Config.PRICE_RANGE_MIN_USD,
                     max_usd=min(Config.PRICE_RANGE_MAX_USD, ctx.dynamic_max_price),
                 )
+                ctx.price_range_ids = {it.get("offerId", "") for it in pr_items}
                 for cand in pr_items:
                     cid = cand.get("offerId", "") or cand.get("itemId", "")
                     if cid and cid not in seen:

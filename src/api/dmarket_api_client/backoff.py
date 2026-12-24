@@ -266,6 +266,8 @@ _GROUP_BY_PATH = {
 
 def breaker_group(path: str) -> str:
     """Breaker group of an endpoint; everything not listed is market data."""
+    if "/targets-by-title/" in path:
+        return "statistics"  # without the buy orders nothing is bought, but selling goes on
     return _GROUP_BY_PATH.get(path, "market")
 
 

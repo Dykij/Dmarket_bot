@@ -14,6 +14,7 @@ def _make_ctx(game_id: str = "a8db", balance: float = 100.0) -> CycleContext:
 def _make_orchestrator() -> MagicMock:
     orch = MagicMock()
     orch.client = AsyncMock()
+    orch.client.get_ordinary_bid = AsyncMock(return_value=None)
     orch.deep_scan_counter = 0
     orch.reprice_counter = 0
     orch.empty_page_count = 0

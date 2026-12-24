@@ -41,6 +41,16 @@ async def test_aggregated_prices(client: DMarketAPIClient, dmarket: FakeDMarket)
     assert [len(r[3]["filter"]["titles"]) for r in dmarket.requests] == [100, 50]
 
 
+async def test_ordinary_bid(client: DMarketAPIClient, dmarket: FakeDMarket) -> None:
+    path = f"/marketplace-api/v1/targets-by-title/a8db/{TITLE}"
+    orders = [
+        {"amount": "1", "price": "2700", "title": TITLE, "attributes": {"phase": "ruby"}},
+        {"amount": "4", "price": "1850", "title": TITLE, "attributes": {}},
+    ]
+    dmarket.answer("GET", path, {"orders": orders})
+    assert await client.get_ordinary_bid("a8db", TITLE) == 18.5
+
+
 async def test_last_sales(client: DMarketAPIClient, dmarket: FakeDMarket) -> None:
     dmarket.answer("GET", "/trade-aggregator/v1/last-sales", dm.last_sales(("10.50", 1795258947, "Target")))
     sales = await client.get_last_sales("a8db", TITLE, limit=500)

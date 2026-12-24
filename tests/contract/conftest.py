@@ -50,7 +50,9 @@ class FakeDMarket:
             self.problems.append("wrong X-Api-Key")
         if abs(time.time() - int(stamp)) > 120:
             self.problems.append(f"X-Sign-Date {stamp} is outside the 2-minute window")
-        message = request.method.encode() + request.raw_path.encode() + raw + stamp.encode()
+        # DMarket signs the decoded path and the query as sent (README of dmarket/dm-trading-tools)
+        _, mark, query = request.raw_path.partition("?")
+        message = request.method.encode() + (request.path + mark + query).encode() + raw + stamp.encode()
         try:
             PUBLIC.verify(message, bytes.fromhex(signature.removeprefix("dmar ed25519 ")))
         except Exception as e:

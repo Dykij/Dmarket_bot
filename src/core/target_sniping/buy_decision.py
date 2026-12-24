@@ -43,6 +43,7 @@ class _BuyDecisionMixin:
         cvd_val: float,
         vpin_val: float,
         ms_result: Any,
+        is_rare: bool = False,
     ) -> bool:
         if list_price < base_price * 1.02:
             if is_sandbox:
@@ -62,6 +63,19 @@ class _BuyDecisionMixin:
             logger.debug(f"[NET-MARGIN-GATE] {title}: {details} <= 0 — REJECTED")
             if is_sandbox:
                 price_db.log_decision(title, "skip", "No profit after fee", details)
+            return False
+
+        # list_price may hold a premium for the float, stickers or demand, but the sale never asks
+        # for it (resale_prod.py lists at the best bid): the bid alone must return the money.
+        # A rare item is not listed by the bot at all, the owner sells it
+        bid_fee = get_sell_fee_rate(title, best_bid, sale_time_after_lock()) + Config.WITHDRAWAL_FEE_RATE
+        bid_net = best_bid * (1 - bid_fee)
+        if bid_net <= base_price and not is_rare:
+            if is_sandbox:
+                price_db.log_decision(
+                    title, "skip", "Loss at the best bid",
+                    f"bid={best_bid:.2f} net={bid_net:.2f} buy={base_price:.2f}",
+                )
             return False
 
         fee_result = evaluate_fee_slippage_tod(

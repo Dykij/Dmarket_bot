@@ -20,6 +20,7 @@ class CycleContext:
     dynamic_max_price: float = 0.0
     agg_prices: dict[str, Any] = field(default_factory=dict)
     items: list[dict[str, Any]] = field(default_factory=list)
+    price_range_ids: set[str] = field(default_factory=set)  # offers of the price-range scan
     current_margin: float = 0.0
     instant_buys: list[dict[str, Any]] = field(default_factory=list)
     is_fresh_cycle: bool = False

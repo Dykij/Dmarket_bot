@@ -22,6 +22,7 @@ from typing import Any
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
+from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.db.price_history import price_db
 from src.utils.fee_utils import get_sell_fee_rate
 
@@ -94,6 +95,7 @@ class ResalePipeline:
             agg = await self.api.get_aggregated_prices(
                 Config.GAME_ID, titles=unique_titles
             )
+            await correct_crossed_bids(self.api, Config.GAME_ID, agg)
             cs_prices = {
                 title: data.get("best_bid", 0.0)
                 for title, data in agg.items()

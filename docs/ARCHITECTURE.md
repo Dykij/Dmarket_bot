@@ -28,14 +28,14 @@ Key architectural properties:
 - **Primary signal**: OBI/OFI/Queue Imbalance (Gould & Bonart 2016, Cont et al. 2014)
 - **Data source**: DMarket aggregated prices only (bid_count, ask_count, best_bid, best_ask)
 - **6-stage cycle pipeline**: Prepare → Scan → Prefetch → Evaluate → Execute → Postprocess
-- **16 active filters**: Spread entropy, PVC, dynamic liquidity, time filter, OBI risk-gate, OFI momentum, Z-score, peak avoidance, dynamic stop-loss, Kelly+OFI, GARCH+PVC, HMM+VPIN, Hawkes+entropy, demand expansion, targets-by-title
+- **16 active filters**: Spread entropy, PVC, dynamic liquidity, time filter, OBI risk-gate, OFI momentum, Z-score, peak avoidance, dynamic stop-loss, Kelly+OFI, GARCH+PVC, HMM+VPIN, Hawkes+entropy, demand expansion
 
 ## Signal Sources v18
 
 | Source | Status | Used By | Notes |
 |--------|--------|---------|-------|
 | DMarket aggregated prices | **PRIMARY** | demand_strategy, filter | bid_count, ask_count, best_bid, best_ask |
-| DMarket targets-by-title | **REMOVED** (2026-12-13: `get_targets_by_title` удалён — вызовов в `src/` не было с добавления в `4234f76a`) | — | Direct demand signal (buy orders) |
+| DMarket targets-by-title | **ACTIVE** (2026-12-24: `get_ordinary_bid`) | `src/core/target_sniping/crossed_bids.py` | Лучшая заявка, под которую подходит любой экземпляр. Запрашивается, только если `best_bid` выше `best_ask`; заявки на особый float, паттерн или фазу не считаются |
 
 **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено на DMarket-only логику (`agg_prices` в `filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; архивация в `8e793a9` 2026-08-03, `WITHDRAWAL_FEE_RATE=0.0` в `25aad53` 2026-11-21, очистка остаточных комментариев и `*_API_KEY` в `cb70b75`–`36de495` 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket по стакану OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
 
@@ -302,6 +302,7 @@ Composite score    — reject if < 0.2
 | **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py:83` |
 | **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py:97` |
 | **Aggregated prices** | POST | `/marketplace-api/v1/aggregated-prices` | `market.py:69` |
+| **Buy orders of a title** | GET | `/marketplace-api/v1/targets-by-title/{game_id}/{title}` | `market.py`, `get_ordinary_bid` |
 | **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:181,225` |
 | **User offers** | GET | `/exchange/v1/user-offers` | `offers.py` |
 | **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py` |

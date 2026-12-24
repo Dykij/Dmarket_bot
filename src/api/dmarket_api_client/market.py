@@ -28,6 +28,20 @@ def _epoch_seconds(value: Any) -> float | None:
     return ts if ts > 0 else None
 
 
+# Attributes a buy order can demand (spec v2.0.0, create-targets `Attrs`)
+_SPECIAL_ATTRIBUTES = {"floatpartvalue", "floatpart", "paintseed", "phase"}
+
+
+def _wants_ordinary_item(order: dict[str, Any]) -> bool:
+    """True if any copy of the title fits the buy order: no float range, pattern or phase is set."""
+    attributes = order.get("attributes") or {}
+    return not any(
+        str(name).lower() in _SPECIAL_ATTRIBUTES
+        and str(value if value is not None else "").strip().lower() not in ("", "any", "0")
+        for name, value in attributes.items()
+    )
+
+
 class _MarketMixin:
     """Read-only market data endpoints (no writes)."""
 
@@ -134,6 +148,28 @@ class _MarketMixin:
                 # should treat as "price unknown" (skip trade).
 
         return results
+
+    async def get_ordinary_bid(self, game_id: str, title: str) -> float | None:
+        """Best buy order in USD that any copy of `title` fits; 0.0 if there is none, None if unknown.
+
+        orderBestPrice of aggregated-prices is the best of ALL buy orders, also of those that
+        accept one float range, pattern or phase only. An ordinary item cannot be sold to them.
+        Endpoint: GET /marketplace-api/v1/targets-by-title/{game_id}/{title}, spec v2.0.0:
+        orders[] = {amount, price, title, attributes}, price of each set of attributes. The spec
+        does not name the unit; the project's unit map has cents as a string. If they were
+        dollars, the bid would come out 100 times too low and nothing would be bought.
+        """
+        try:
+            answer = await self.make_request(
+                "GET", f"/marketplace-api/v1/targets-by-title/{game_id}/{title}"
+            )
+            orders = answer["orders"] or []
+            return max(
+                (cents_to_usd(o["price"]) for o in orders if _wants_ordinary_item(o)), default=0.0
+            )
+        except Exception as e:
+            logger.warning(f"Buy orders of {title} not read: {type(e).__name__}: {e}")
+            return None
 
     # --- v12.0: Last Sales (Strategy B) ---
     async def get_last_sales(

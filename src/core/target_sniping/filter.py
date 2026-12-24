@@ -432,6 +432,7 @@ class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _Fil
             cvd_val=cvd_val,
             vpin_val=vpin_val,
             ms_result=ms_result,
+            is_rare=is_rare,
         ):
             return None
 

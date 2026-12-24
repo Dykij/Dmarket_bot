@@ -93,6 +93,12 @@ class FakeDMarketClient(_FeesMixin):
             }
         return result
 
+    async def get_ordinary_bid(self, game_id: str, title: str) -> float | None:
+        """The collected data does not say which buy orders want a special float or pattern: every bid counts."""
+        self._record_call("get_ordinary_bid")
+        q = self._quotes.get(title)
+        return q.best_bid if q is not None else None
+
     async def get_market_items_v2(
         self,
         game_id: str,

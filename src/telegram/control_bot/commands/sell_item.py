@@ -16,6 +16,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 import src.db.price_history as _price_history_mod
 from src.config import Config
+from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.core.target_sniping.position_guard import _PositionGuardMixin, _run_db
 from src.utils.fee_utils import get_total_fee_rate
 
@@ -72,6 +73,7 @@ async def prepare_sell_item(
     agg: dict[str, Any] = {}
     try:
         agg = await client.get_aggregated_prices(Config.GAME_ID, titles=[hash_name])
+        await correct_crossed_bids(client, Config.GAME_ID, agg)
     except Exception as e:
         logger.warning(f"[SELL-ITEM] Price fetch failed for {hash_name}: {e}")
 
@@ -144,6 +146,7 @@ async def _execute_sell_item_once(client: Any, row_id: int) -> dict[str, Any]:
     agg: dict[str, Any] = {}
     try:
         agg = await client.get_aggregated_prices(Config.GAME_ID, titles=[hash_name])
+        await correct_crossed_bids(client, Config.GAME_ID, agg)
     except Exception as e:
         logger.warning(f"[SELL-ITEM] Price fetch failed for {hash_name}: {e}")
 
