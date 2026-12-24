@@ -4,14 +4,14 @@ rate_limiter.py — Token Bucket Rate Limiter for DMarket API (v15.6)
 Implements per-endpoint token bucket rate limiting to completely eliminate
 429 errors from DMarket API.
 
-Source: DMarket docs (March 2026):
+Source: DMarket help, "What are the rate limits for requests?" (read 2026-12-24), signed requests:
 - Market items: 10 RPS
 - Fee: 110 RPS
 - Last sales: 6 RPS
-- Other methods: 20 RPS
+- Other methods: 20 RPS combined, so they share one bucket
 
-Algorithm: Token bucket, refill rate = documented limit x adaptive safety margin.
-This provides a safety margin to prevent 429 errors.
+Algorithm: Token bucket, refill rate = documented limit x adaptive safety margin. The bucket
+holds no more than the rest of the limit, so a burst plus the refill stays within one second's limit.
 
 v15.6: Added 429 error monitoring and adaptive safety margin.
 """
@@ -81,6 +81,7 @@ class EndpointRateLimiter:
     """Per-endpoint rate limiter using token buckets.
 
     Maps DMarket API endpoints to their documented rate limits.
+    Every path that is not listed shares the default bucket.
     Starts at SAFETY_MARGIN (0.5); without 429s +0.02/min up to 0.7 (~10 min); 429 bursts lower it to 0.3.
 
     v15.6: Added 429 error monitoring with sliding window.
@@ -90,12 +91,11 @@ class EndpointRateLimiter:
     ENDPOINT_LIMITS: dict[str, float] = {
         "/marketplace-api/v2/offers": 10.0,           # v2 marketplace listing
         # F10: removed dead endpoint /exchange/v1/market/items (never called)
-        "/marketplace-api/v1/aggregated-prices": 10.0,
         "/exchange/v1/customized-fees": 6.0,
         "/trade-aggregator/v1/last-sales": 6.0,
         # 2026-12-10: removed /marketplace-api/v1/fee (110 RPS) - not in spec v2.0.0, no caller
     }
-    DEFAULT_LIMIT = 20.0  # 20 RPS for other endpoints
+    DEFAULT_LIMIT = 20.0  # 20 RPS for all other endpoints together
     SAFETY_MARGIN = 0.5  # Start value; without 429s rises to ADAPTIVE_MARGIN_MAX
     ADAPTIVE_MARGIN_MIN = 0.3  # Minimum safety margin under high 429 rate
     ADAPTIVE_MARGIN_MAX = 0.7  # Maximum safety margin when no 429s
@@ -103,17 +103,10 @@ class EndpointRateLimiter:
 
     def __init__(self) -> None:
         self._buckets: dict[str, TokenBucket] = {}
-        self._default_bucket = TokenBucket(
-            rate=self.DEFAULT_LIMIT * self.SAFETY_MARGIN,
-            capacity=self.DEFAULT_LIMIT * self.SAFETY_MARGIN,
-        )
+        self._default_bucket = TokenBucket(*self._rate_and_capacity(self.DEFAULT_LIMIT, self.SAFETY_MARGIN))
         # Create buckets for known endpoints
         for endpoint, limit in self.ENDPOINT_LIMITS.items():
-            safe_limit = limit * self.SAFETY_MARGIN
-            self._buckets[endpoint] = TokenBucket(
-                rate=safe_limit,
-                capacity=safe_limit,
-            )
+            self._buckets[endpoint] = TokenBucket(*self._rate_and_capacity(limit, self.SAFETY_MARGIN))
 
         # v15.6: 429 error monitoring
         self._429_timestamps: deque[float] = deque()  # Sliding window
@@ -122,12 +115,15 @@ class EndpointRateLimiter:
         self._current_safety_margin = self.SAFETY_MARGIN
         self._last_adaptation = time.monotonic()
 
+    @staticmethod
+    def _rate_and_capacity(limit: float, margin: float) -> tuple[float, float]:
+        """Refill rate and bucket size: together never more than `limit` requests in one second."""
+        rate = limit * margin
+        return rate, min(rate, limit - rate)
+
     def _get_bucket(self, path: str) -> TokenBucket:
-        """Get the token bucket for a given API path."""
-        for endpoint, bucket in self._buckets.items():
-            if path.startswith(endpoint):
-                return bucket
-        return self._default_bucket
+        """Get the token bucket of an API path. Exact match: offers:batchCreate is not a market scan."""
+        return self._buckets.get(path, self._default_bucket)
 
     async def acquire(self, path: str) -> float:
         """Acquire a token for the given endpoint. Returns wait time."""
@@ -206,15 +202,14 @@ class EndpointRateLimiter:
         to prevent data races with concurrent acquire() calls.
         """
         for endpoint, limit in self.ENDPOINT_LIMITS.items():
-            safe_limit = limit * self._current_safety_margin
             if endpoint in self._buckets:
                 bucket = self._buckets[endpoint]
                 async with bucket._lock:
-                    bucket.rate = safe_limit
-                    bucket.capacity = safe_limit
+                    bucket.rate, bucket.capacity = self._rate_and_capacity(limit, self._current_safety_margin)
         async with self._default_bucket._lock:
-            self._default_bucket.rate = self.DEFAULT_LIMIT * self._current_safety_margin
-            self._default_bucket.capacity = self.DEFAULT_LIMIT * self._current_safety_margin
+            self._default_bucket.rate, self._default_bucket.capacity = self._rate_and_capacity(
+                self.DEFAULT_LIMIT, self._current_safety_margin
+            )
 
     def status(self) -> dict[str, dict]:
         """Return status of all buckets for diagnostics."""

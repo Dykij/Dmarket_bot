@@ -3,6 +3,9 @@ fees.py — DMarket sell fees (GET /exchange/v1/customized-fees).
 
 Mixin with the fee endpoint. Mixed into `DMarketAPIClient` (see `core.py`).
 Decisions read the fee through `src/utils/fee_utils.py`, not from here.
+
+`offerType` is sent explicitly although "dmarket" is the default (spec v2.0.0): other offer
+types have fees of their own.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ class _FeesMixin:
             res = await self.make_request(
                 "GET",
                 "/exchange/v1/customized-fees",
-                params={"gameId": game_id, "limit": limit},
+                params={"gameId": game_id, "offerType": "dmarket", "limit": limit},
             )
             normalized = []
             for it in res.get("reducedFees") or []:
@@ -62,7 +65,9 @@ class _FeesMixin:
             res = await self.make_request(
                 "GET",
                 "/exchange/v1/customized-fees",
-                params={"gameId": game_id, "limit": page_limit, "offset": offset},
+                params={
+                    "gameId": game_id, "offerType": "dmarket", "limit": page_limit, "offset": offset,
+                },
             )
             if not isinstance(res, dict):
                 break

@@ -42,7 +42,7 @@ CS2 обозначается `a8db`.
 
 ## Лимиты
 
-По справке DMarket, для запросов с ключом, в секунду: предложения рынка 10, `last-sales` 6, комиссии 110, все остальные вместе 20. Остаток приходит в заголовках `RateLimit-*`. Бот берёт от 30 до 70% лимита (`rate_limiter.py`) и держит не больше трёх запросов одновременно. Для `customized-fees` в боте стоит 6, это меньше разрешённого и ничему не мешает.
+По справке DMarket, для запросов с ключом, в секунду: предложения рынка 10, `last-sales` 6, комиссии 110, все остальные вместе 20. Остаток приходит в заголовках `RateLimit-*`. Бот берёт от 30 до 70% лимита (`rate_limiter.py`), вместе со всплеском не превышает его ни в одну секунду и держит не больше трёх запросов одновременно. `aggregated-prices` и `offers:batch…` входят в общие 20. Для `customized-fees` в боте стоит 6, это меньше разрешённого и ничему не мешает.
 
 ## Адреса, которые вызывает бот
 
@@ -50,12 +50,12 @@ CS2 обозначается `a8db`.
 |---|---|---|---|
 | `GET /account/v1/balance` | `get_real_balance` | `account.py` | живой ответ содержит ещё `usdTradeProtected`, в спецификации его нет |
 | `GET /marketplace-api/v2/user/inventory` | `get_user_inventory`, `get_user_inventory_detailed` | `account.py` | `limit` 1..100 обязателен, дальше по `cursor` |
-| `POST /marketplace-api/v1/aggregated-prices` | `get_aggregated_prices` | `market.py` | до 100 названий; `includeP2p` по умолчанию true, бот шлёт false; `orderBestPrice` считает и заявки на особый float, паттерн, фазу |
+| `POST /marketplace-api/v1/aggregated-prices` | `get_aggregated_prices` | `market.py` | до 100 названий; `orderBestPrice` считает и заявки на особый float, паттерн, фазу |
 | `GET /marketplace-api/v1/targets-by-title/{game_id}/{title}` | `get_ordinary_bid` | `market.py`, `buy_orders.py` | одна строка на набор атрибутов; `attributes` в спецификации без схемы |
-| `GET /marketplace-api/v2/offers` | `get_market_items_v2` | `market.py` | `offerType` dmarket, p2p, all; фильтры в `treeFilters`, в том числе `tradeLockFrom` и `tradeLockTo` в днях |
+| `GET /marketplace-api/v2/offers` | `get_market_items_v2` | `market.py` | название ищется по началу, точное совпадение проверяет бот; фильтры в `treeFilters`, в том числе `tradeLockFrom` и `tradeLockTo` в днях |
 | `GET /trade-aggregator/v1/last-sales` | `get_last_sales` | `market.py` | `limit` до 20; `Offer` = куплено с витрины, `Target` = продано в заявку; `orderAttributes.isAdvanced` = заявка с условиями |
 | `GET /exchange/v1/customized-fees` | `get_low_fee_items`, `get_customized_fees_all` | `fees.py` | `defaultFee` для всех, `reducedFees` по названиям со сроком и диапазоном цен |
-| `PATCH /exchange/v1/offers-buy` | `buy_items` | `targets.py` | `type` dmarket и p2p нельзя смешивать в одном запросе |
+| `PATCH /exchange/v1/offers-buy` | `buy_items` | `targets.py` | `TxPending` ещё не итог: если предмет не пришёл за 8 дней, бот закрывает запись и пишет в Telegram |
 | `POST /marketplace-api/v2/offers:batchCreate` | `batch_create_offers_v2` | `offers.py` | ответ `offers[]` и `failed[]`: отказ одному предмету не отменяет остальные |
 | `POST /marketplace-api/v2/offers:batchUpdate` | `batch_edit_offers_v2` | `offers.py` | то же |
 | `POST /marketplace-api/v2/offers:batchDelete` | `batch_delete_offers_v2` | `offers.py` | то же |
@@ -87,7 +87,9 @@ CS2 обозначается `a8db`.
 | `GET /account/v1/user` | ответ содержит почту и чужие боту ключи; для торговли не нужен, а в журнал попасть не должен |
 | `POST /marketplace-api/v1/deposit-assets`, `GET …/deposit-status/{DepositID}`, `GET /marketplace-api/v2/deposit-blocked-titles` | перенос предметов из Steam; бот работает только внутри DMarket |
 | `POST /exchange/v1/withdraw-assets`, `POST /marketplace-api/v1/user-inventory/sync` | вывод в Steam и сверка с ним; то же |
-| `GET /marketplace-api/v2/p2p/deals`, `GET …/deals/{dealId}`, `POST …/{dealId}:accept`, `:decline`, `:cancel`, `:createTrade`, `GET /marketplace-api/v2/p2p/terms` | сделки P2P требуют сеанса Steam и Steam Guard; бот покупает и продаёт только предложения DMarket |
+| 7 операций `/marketplace-api/v2/p2p/…` | владелец P2P не пользуется (2026-12-24) |
+
+P2P исключён и в самих запросах: `includeP2p: false` в `aggregated-prices` (по умолчанию там true), `offerType=dmarket` в `v2/offers`, `customized-fees` и `batchCreate`, `type: dmarket` в `offers-buy`. Чужое предложение P2P, если сервер всё же его пришлёт, бот не купит.
 
 Удалены самим DMarket, не использовать: `POST /marketplace-api/v1/user-offers/create`, `POST …/user-offers/edit`, `DELETE /exchange/v1/offers` (31.03.2026), `/price-aggregator/v1/aggregated-prices`, `/exchange/v1/market/items`. Голого `GET /marketplace-api/v1/user-targets` в спецификации нет.
 

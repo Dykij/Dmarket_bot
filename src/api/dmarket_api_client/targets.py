@@ -33,9 +33,8 @@ class _TargetsMixin:
         NOTE: Kept on v1 as v2 does not exist for this functionality.
 
         Body per spec v2.0.0 (entity.OfferPrice): offerId, price{amount (cents,
-        string), currency}, type. `type` defaults to "dmarket" here (a P2P
-        offer sent as dmarket fails; pass type="p2p" explicitly and buy P2P in
-        a request of its own). `clientOrderId` is NOT sent: it appears nowhere
+        string), currency}, type. `type` is always "dmarket", whatever the caller
+        passes: the owner does not trade P2P. `clientOrderId` is NOT sent: it appears nowhere
         in the spec and the server's reaction is unverified. A repeated buy of
         the same offerId cannot succeed twice (the offer is gone), so a retry
         after a timeout may report a failure for a purchase that went through;
@@ -45,7 +44,7 @@ class _TargetsMixin:
         for o in offers:
             o_copy = dict(o)
             o_copy.pop("clientOrderId", None)
-            o_copy.setdefault("type", "dmarket")
+            o_copy["type"] = "dmarket"
             enriched.append(o_copy)
         try:
             return await self.make_request(

@@ -57,7 +57,8 @@ class _OffersMixin:
         v2: Batch list up to 100 items in a single request.
 
         Endpoint: POST /marketplace-api/v2/offers:batchCreate
-        Body: {"requests": [{"assetId": "...", "priceCents": 12345}, ...]}
+        Body: {"requests": [{"assetId": "...", "priceCents": 12345, "offerType": "dmarket"}, ...]}
+        `offerType` is "dmarket" by default; sent explicitly, the owner does not trade P2P.
 
         The spec (v2.0.0) has no idempotency key, so none is sent. A repeated
         listing of an already listed asset is rejected by the server (`failed[]`).
@@ -68,6 +69,7 @@ class _OffersMixin:
                 {
                     "assetId": o["asset_id"],
                     "priceCents": usd_to_cents(o["price_usd"]),
+                    "offerType": "dmarket",
                 }
             )
         return await self.make_request(

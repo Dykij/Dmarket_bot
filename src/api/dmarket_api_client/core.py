@@ -233,12 +233,9 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
 
         Rates from EndpointRateLimiter: documented limit x margin; the margin
         starts at 0.5 and without 429s reaches 0.7 in ~10 min. RPS at 0.5 -> 0.7:
-        - offers v2, aggregated-prices: 5 -> 7 (10 RPS limit)
+        - offers v2: 5 -> 7 (10 RPS limit)
         - customized-fees, last-sales: 3 -> 4.2 (6 RPS limit)
-        - fee: 55 -> 77 (110 RPS limit)
-        - other endpoints: 10 -> 14 (20 RPS limit)
-
-        Completely eliminates 429 errors by enforcing limits before requests.
+        - all other endpoints together: 10 -> 14 (20 RPS limit)
         """
         wait_time = await rate_limiter.acquire(path)
         if wait_time > 0.1:

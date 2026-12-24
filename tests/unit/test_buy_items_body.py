@@ -1,7 +1,7 @@
 """PATCH /exchange/v1/offers-buy request body (real client, make_request stubbed).
 
 Spec v2.0.0 entity.OfferPrice: offerId, price{amount: cents string, currency},
-type (`dmarket` default | `p2p`; "Sending a P2P offer as `dmarket` fails").
+type (`dmarket` default | `p2p`). The owner does not trade P2P: always `dmarket`.
 `clientOrderId` appears nowhere in the spec, so it is not sent.
 """
 
@@ -35,11 +35,11 @@ async def test_body_has_type_dmarket_and_no_client_order_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_explicit_type_is_kept() -> None:
+async def test_p2p_cannot_be_requested() -> None:
     client = _client()
     await client.buy_items([{**OFFER, "type": "p2p"}])
     sent = client.make_request.await_args.kwargs["body"]["offers"][0]
-    assert sent["type"] == "p2p"
+    assert sent["type"] == "dmarket"
 
 
 @pytest.mark.asyncio

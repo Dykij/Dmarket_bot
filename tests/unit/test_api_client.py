@@ -40,3 +40,30 @@ class TestEndpointRateLimiter:
         erl = EndpointRateLimiter()
         status = erl.status()
         assert isinstance(status, dict)
+
+    @pytest.mark.parametrize("margin", [0.3, 0.5, 0.7])
+    async def test_one_second_never_exceeds_the_documented_limit(self, margin):
+        """A full bucket plus a second of refill: 10 market, 6 last-sales, 20 all other methods."""
+        erl = EndpointRateLimiter()
+        erl._current_safety_margin = margin
+        await erl._update_bucket_rates()
+        documented = {"/marketplace-api/v2/offers": 10, "/trade-aggregator/v1/last-sales": 6, "/account/v1/balance": 20}
+        for path, limit in documented.items():
+            bucket = erl._get_bucket(path)
+            assert bucket.rate == pytest.approx(limit * margin)
+            assert 1 <= bucket.capacity <= limit - bucket.rate + 1e-9
+
+    def test_methods_without_a_limit_of_their_own_share_one(self):
+        """Help article "What are the rate limits for requests?": "Other methods" are cumulative."""
+        erl = EndpointRateLimiter()
+        shared = {
+            id(erl._get_bucket(path))
+            for path in (
+                "/account/v1/balance",
+                "/marketplace-api/v1/aggregated-prices",
+                "/marketplace-api/v2/offers:batchCreate",
+                "/marketplace-api/v2/offers:batchDelete",
+                "/marketplace-api/v2/user/offers",
+            )
+        }
+        assert shared == {id(erl._default_bucket)}

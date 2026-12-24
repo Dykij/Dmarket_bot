@@ -1,4 +1,4 @@
-"""aggregated-prices and the offers scan must cover DMarket-held offers only (no P2P).
+"""The bot sees, buys and lists DMarket-held offers only: the owner does not trade P2P.
 
 Spec v2.0.0 ListAggregatedPricesRequestFilter.includeP2p defaults to true, which mixes
 P2P listings into offerBestPrice; the bot buys only type "dmarket" offers. Live check
@@ -7,12 +7,14 @@ P2P listings into offerBestPrice; the bot buys only type "dmarket" offers. Live 
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.api.dmarket_api_client.market import _MarketMixin
 from src.collector import obi_collector as oc
+from src.core.target_sniping.item_utils import can_buy_and_resell, usable_offers
 
 
 class _Client(_MarketMixin):
@@ -47,3 +49,14 @@ async def test_bot_requests_exclude_p2p(titles: list[str] | None) -> None:
 def test_collector_excludes_p2p_and_records_it() -> None:
     assert oc.INCLUDE_P2P is False
     assert oc.VERSION == "1.3"
+
+
+def test_a_p2p_offer_is_never_usable() -> None:
+    offers = [{"title": "T", "offerId": kind, "offerType": kind} for kind in ("p2p", "dmarket")]
+    assert [o["offerId"] for o in usable_offers({"items": offers}, "T")] == ["dmarket"]
+    assert can_buy_and_resell({"title": "T"})  # an answer without the field is not refused
+
+
+def test_no_p2p_endpoint_in_the_source() -> None:
+    sources = [p for p in Path("src").rglob("*.py") if "/p2p" in p.read_text(encoding="utf-8")]
+    assert sources == []

@@ -64,6 +64,7 @@ async def test_customized_fees(client: DMarketAPIClient, dmarket: FakeDMarket) -
     fees = await client.get_customized_fees_all("a8db")
     assert fees["defaultFee"]["fraction"] == "0.1"
     assert [f["title"] for f in fees["reducedFees"]] == ["A"]
+    assert [r[2]["offerType"] for r in dmarket.requests] == ["dmarket", "dmarket"]
 
 
 async def test_inventory_follows_the_cursor(client: DMarketAPIClient, dmarket: FakeDMarket) -> None:
@@ -103,7 +104,7 @@ async def test_write_requests(client: DMarketAPIClient, dmarket: FakeDMarket) ->
     assert bought["status"] == "TxSuccess"
 
     bodies = [r[3] for r in dmarket.requests]
-    assert bodies[0] == {"requests": [{"assetId": "a1", "priceCents": 1064}]}
+    assert bodies[0] == {"requests": [{"assetId": "a1", "priceCents": 1064, "offerType": "dmarket"}]}
     assert bodies[1] == {"requests": [{"offerId": "o1", "priceCents": 1064}]}
     assert bodies[3]["offers"][0]["type"] == "dmarket"
 

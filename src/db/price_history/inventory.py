@@ -272,6 +272,23 @@ class _InventoryMixin:
             )
             return cursor.rowcount
 
+    @with_db_retry(operation_name="close_undelivered_buys")
+    @with_db_lock
+    def close_undelivered_buys(self, max_age_seconds: float) -> list[tuple[str, float]]:
+        """Close accepted buys whose item has not come `max_age_seconds` after its lock ended.
+
+        Returns (title, price paid) of each. Such a row is counted in the equity but can never be sold.
+        """
+        with self.state_conn:
+            rows = self.state_conn.execute(
+                "UPDATE virtual_inventory SET status = 'failed' "
+                "WHERE status = 'idle' AND simulated = 0 AND buy_price > 0 "
+                "AND (dm_item_id IS NULL OR dm_item_id = '') AND unlock_at < ? "
+                "RETURNING hash_name, buy_price",
+                (clock.now_ts() - max_age_seconds,),
+            ).fetchall()
+        return [(row["hash_name"], float(row["buy_price"])) for row in rows]
+
     @with_db_lock
     def find_by_dm_item_id(self, dm_item_id: str) -> sqlite3.Row | None:
         """Look up virtual_inventory by DMarket's itemId (for inventory sync)."""

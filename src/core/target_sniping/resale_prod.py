@@ -91,6 +91,21 @@ async def _record_revert(bot: Any, row: Any, *, counted_as_sale: bool) -> None:
     task.add_done_callback(bot._background_tasks.discard)
 
 
+async def _report_undelivered(bot: Any, buys: list[tuple[str, float]]) -> None:
+    """DMarket accepted these buys, but the items never entered the inventory."""
+    names = ", ".join(f"{title} (${price:.2f})" for title, price in buys)
+    logger.warning(f"[SYNC] accepted buys without an item, closed as failed: {names}")
+    task = asyncio.create_task(
+        _get_notifier().custom(
+            f"Купленные предметы не пришли в инвентарь: {names}. Проверьте, вернулись ли деньги на баланс DMarket.",
+            severity="warning",
+        )
+    )
+    bot._background_tasks = getattr(bot, "_background_tasks", set())
+    bot._background_tasks.add(task)
+    task.add_done_callback(bot._background_tasks.discard)
+
+
 class _ResaleProdMixin:
     """Production resale — real DMarket API calls."""
 
@@ -187,6 +202,10 @@ class _ResaleProdMixin:
             expired = await price_db.run_in_thread(price_db.expire_pending_buys, PENDING_BUY_SECONDS)
             if expired:
                 logger.warning(f"[SYNC] {expired} buy(s) without an answer never arrived: closed as failed")
+            # An accepted buy (TxPending) is not final either: the purchase may have been cancelled
+            lost = await price_db.run_in_thread(price_db.close_undelivered_buys, PENDING_BUY_SECONDS)
+            if lost:
+                await _report_undelivered(self, lost)
         return new_count
 
     async def _check_external_sales(self, game_id: str) -> int:

@@ -34,11 +34,13 @@ def can_buy_and_resell(offer: dict[str, Any]) -> bool:
 
     Spec v2.0.0 (marketplacev2OfferV2): `locked` — "cannot be bought"; attributes
     `saleRestricted`, `overstocked`, `sellUnavailable` — the item or title cannot be sold.
+    `offerType` "p2p" is refused too: the owner does not trade P2P.
     """
     attrs = offer.get("attributes")
     flags = attrs if isinstance(attrs, dict) else {}
     return not (
         offer.get("locked")
+        or offer.get("offerType") == "p2p"
         or flags.get("saleRestricted")
         or flags.get("overstocked")
         or flags.get("sellUnavailable")

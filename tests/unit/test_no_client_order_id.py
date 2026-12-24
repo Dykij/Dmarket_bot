@@ -27,7 +27,7 @@ async def test_batch_create_offers_has_no_client_order_id() -> None:
     c = _C()
     await c.batch_create_offers_v2([{"asset_id": "A1", "price_usd": 1.23}])
     assert c.sent["path"] == "/marketplace-api/v2/offers:batchCreate"
-    assert c.sent["body"] == {"requests": [{"assetId": "A1", "priceCents": 123}]}
+    assert c.sent["body"] == {"requests": [{"assetId": "A1", "priceCents": 123, "offerType": "dmarket"}]}
 
 
 @pytest.mark.asyncio

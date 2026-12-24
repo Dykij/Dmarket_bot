@@ -170,3 +170,45 @@ async def test_refused_buy_leaves_no_row(db, monkeypatch, error) -> None:
     await _buy(bot, error, monkeypatch)
     assert _rows(db) == []
     bot.liquidity.record_spend.assert_not_called()
+
+
+async def test_started_buy_that_never_arrived_is_closed_after_the_lock(db, trades, monkeypatch) -> None:
+    """TxPending is not final (spec v2.0.0): the offer started, the item never came."""
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    bot = _Bot([_candidate()])
+    bot.client.buy_items = AsyncMock(
+        return_value={"status": "TxPending", "orderId": "o", "txId": "t", "dmOffersStatus": {"off-9": {"started": True}}}
+    )
+    await bot._execute_instant_buys(instant_buys=[_candidate()], current_balance=100.0, game_id="a8db")
+    await asyncio.sleep(0)
+    bot.inventory()
+    db.notifier.custom.reset_mock()
+
+    await bot._sync_real_inventory("a8db")  # protected items may still be on their way
+    assert _rows(db)[0]["status"] == "idle"
+    assert db.get_total_equity(100.0)["total"] == 107.5
+
+    ends = time.time() - (Config.TRADE_LOCK_HOURS + 25) * 3600
+    db.state_conn.execute("UPDATE virtual_inventory SET acquired_at = ?, unlock_at = ?", (ends, time.time() - 25 * 3600))
+    bot.client.get_user_inventory = AsyncMock(side_effect=OSError("network"))
+    await bot._sync_real_inventory("a8db")  # the inventory was not read: no conclusion
+    assert _rows(db)[0]["status"] == "idle"
+
+    bot.inventory()
+    await bot._sync_real_inventory("a8db")
+    await asyncio.sleep(0)
+    assert _rows(db)[0]["status"] == "failed"
+    assert db.get_total_equity(100.0)["total"] == 100.0
+    db.notifier.custom.assert_awaited_once()
+
+
+async def test_delivered_and_simulated_buys_are_not_closed(db) -> None:
+    for _ in range(3):
+        db.add_virtual_item(TITLE, 10.0, 0)
+    db.attach_dm_item_id(1, ITEM)
+    db.state_conn.execute("UPDATE virtual_inventory SET unlock_at = 1, simulated = 0")
+    db.state_conn.execute("UPDATE virtual_inventory SET simulated = 1 WHERE id = 2")
+    bot = _Bot([])
+    bot.inventory(ITEM, "arrived-now")
+    await bot._sync_real_inventory("a8db")
+    assert [r["status"] for r in _rows(db)] == ["idle", "idle", "idle"]
