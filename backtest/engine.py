@@ -436,15 +436,11 @@ async def run_backtest(
 
             # Mark equity at end of tick
             open_items = _held_positions()
-            open_val = sum(
-                (
-                    last_valid_quote[str(it["hash_name"])][0]
-                    if str(it["hash_name"]) in last_valid_quote
-                    else float(it["buy_price"])  # type: ignore[arg-type]
-                )
-                * (1 - get_sell_fee_rate())
-                for it in open_items
-            )
+            open_val = 0.0
+            for it in open_items:
+                name = str(it["hash_name"])
+                mark = last_valid_quote[name][0] if name in last_valid_quote else float(it["buy_price"])
+                open_val += mark * (1 - get_sell_fee_rate(name, mark))
             cash = _compute_cash_balance(start_balance)
             equity = cash + open_val
             if equity > peak_equity:

@@ -25,6 +25,7 @@ from ..formatters import (
     format_inventory_summary,
     format_portfolio_summary,
     format_profits_summary,
+    trades_of_the_bot,
     format_status,
 )
 from ..keyboards import (
@@ -110,10 +111,10 @@ async def cmd_inventory(message):
 async def cmd_profits(message):
     logger.info("cmd_profits by user %s", message.from_user.id)
     sold = await read_db(price_db.get_virtual_inventory, status="sold")
-    idle = await read_db(price_db.get_virtual_inventory, status="idle", only_unlocked=True)
-    selling = await read_db(price_db.get_virtual_inventory, status="selling")
+    idle = await read_db(price_db.get_virtual_inventory, status="idle")
+    on_sale = [it for st in ("listed", "selling") for it in await read_db(price_db.get_virtual_inventory, status=st)]
     await message.answer(
-        format_profits_summary(sold, idle, selling, detailed=True),
+        format_profits_summary(sold, idle, on_sale, detailed=True),
         reply_markup=get_inline_profits_kb(),
     )
     logger.debug("cmd_profits ok — sold=%d idle=%d", len(sold), len(idle))
@@ -139,7 +140,7 @@ async def cmd_portfolio(message):
 
 async def build_daily_text() -> str:
     """Daily briefing for /daily and btn:daily; without DMarket the equity is N/A."""
-    sold_today = await read_db(price_db.get_recent_sales, time.time() - 86400)
+    sold_today = trades_of_the_bot(await read_db(price_db.get_recent_sales, time.time() - 86400))
     profits = [it["profit"] or 0 for it in sold_today]
     equity = await read_db(price_db.get_total_equity, 0.0)
     total = None

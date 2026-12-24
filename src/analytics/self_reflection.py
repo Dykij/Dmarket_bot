@@ -165,15 +165,18 @@ class SelfReflectionEngine:
     def _calculate_metrics(self, trades: list[TradeRecord]) -> ReflectionResult:
         """Calculate Sharpe, Sortino, drawdown, and parameter recommendations."""
         result = ReflectionResult()
-        result.total_trades_analyzed = len(trades)
+        # The owner's own items (buy price 0) are not trades of the bot: a $50 sale looked like a
+        # $50 profit. The confidence below still counts them, it moves MIN_SPREAD_PCT.
+        bought = [t for t in trades if t.buy_price > 0]
+        result.total_trades_analyzed = len(bought)
 
         # --- Basic Stats ---
-        profits = [t.profit for t in trades]
+        profits = [t.profit for t in bought]
         result.profitable_trades = sum(1 for p in profits if p > 0)
         result.losing_trades = sum(1 for p in profits if p < 0)
         result.avg_profit_per_trade = sum(profits) / len(profits) if profits else 0.0
-        result.win_rate = result.profitable_trades / len(trades) if trades else 0.0
-        result.avg_hold_days = sum(t.hold_days for t in trades) / len(trades) if trades else 0.0
+        result.win_rate = result.profitable_trades / len(bought) if bought else 0.0
+        result.avg_hold_days = sum(t.hold_days for t in bought) / len(bought) if bought else 0.0
 
         # --- Returns Series (percentage) ---
         returns = []

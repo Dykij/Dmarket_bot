@@ -1,0 +1,77 @@
+"""Profit shown to the owner (/profits, /daily, /analyze), every number computed by hand.
+
+Sold: 10 -> 12 minus 0.24 = +1.76; 10 -> 11 minus 1.10 = -0.10; the owner's own item for 50;
+one sale that DMarket reverted. So the bot made 2 trades, won 1 and earned 1.66.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from src.analytics import self_reflection as reflection_mod
+from src.config import Config
+from src.db.price_history.core import PriceHistoryDB
+from src.telegram.control_bot import formatters
+from src.telegram.control_bot.commands import views
+from src.telegram.control_bot.formatters import format_profits_summary
+
+
+@pytest.fixture
+def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PriceHistoryDB]:
+    database = PriceHistoryDB(state_db=str(tmp_path / "s.db"), history_db=str(tmp_path / "h.db"))
+    for i, (buy, sell, fee) in enumerate([(10.0, 12.0, 0.24), (10.0, 11.0, 1.10), (0.0, 50.0, 1.0), (10.0, 13.0, 0.26)], 1):
+        database.add_virtual_item(f"T{i}", buy, 0)
+        database.record_virtual_sale(i, sell, fee)
+    database.mark_listed(4, "offer-4", 13.0)
+    database.record_virtual_sale(4, 13.0, 0.26)
+    database.set_rollback_refund("offer-4")
+    monkeypatch.setattr(views, "price_db", database)
+    monkeypatch.setattr(reflection_mod, "price_db", database)
+    monkeypatch.setattr(formatters, "get_total_fee_rate", lambda *_a: 0.02)
+    yield database
+    database.close()
+
+
+@pytest.mark.parametrize("detailed", [True, False])
+def test_own_and_reverted_items_are_not_trades(db: PriceHistoryDB, detailed: bool) -> None:
+    text = format_profits_summary(db.get_virtual_inventory("sold"), [], [], detailed)
+    assert "$+1.66" in text
+    assert ("Trades: 2 (win rate: 50.0%)" if detailed else "2 trades, 50% win") in text
+    assert not detailed or "Fees paid: `$1.34`" in text
+    assert "Rollbacks (refunded): 1" in text
+
+
+def test_locked_and_listed_items_are_held(db: PriceHistoryDB) -> None:
+    db.add_virtual_item("locked", 5.0, 9_000_000_000)
+    db.add_virtual_item("own", 0.0, 0)
+    db.add_virtual_item("listed", 5.0, 0)
+    db.mark_listed(7, "offer-7", 5.0)  # a stop-loss price: 5.00 * 0.98 - 5.00 = -0.10
+    text = format_profits_summary([], db.get_virtual_inventory("idle"), db.get_virtual_inventory("listed"))
+    assert "Items held: 2" in text
+    assert "Estimated value: `$+0.05`" in text  # locked: 5.00 * 3% = +0.15; listed: -0.10
+
+
+async def test_daily_counts_the_same_trades(db: PriceHistoryDB, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_dmarket() -> None:
+        raise ConnectionError
+
+    monkeypatch.setattr(views, "fetch_equity", no_dmarket)
+    text = await views.build_daily_text()
+    assert "$+1.66" in text
+    assert "Trades today: 2 (win: 1, 50%)" in text
+
+
+async def test_analysis_does_not_take_the_owners_sale_for_a_profit(
+    db: PriceHistoryDB, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Config, "MIN_TRADES_FOR_ADJUSTMENT", 1)
+    monkeypatch.setattr(Config, "SELF_REFLECTION_WINDOW", 50)
+    report = await reflection_mod.SelfReflectionEngine().analyze_recent_trades()
+    assert report is not None
+    assert (report.total_trades_analyzed, report.win_rate) == (2, 0.5)
+    assert report.avg_profit_per_trade == pytest.approx(0.83)
+    # The confidence moves MIN_SPREAD_PCT, so it still counts all 3 sales of 50
+    assert report.confidence == pytest.approx((3 / 50 + 1 - 5 * report.max_drawdown) / 2)

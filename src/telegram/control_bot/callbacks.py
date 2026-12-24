@@ -113,8 +113,9 @@ async def cb_profits(callback: types.CallbackQuery):
     logger.info("cb_profits triggered")
     await ack(callback)
     sold = await read_db(price_db.get_virtual_inventory, status='sold')
-    idle = await read_db(price_db.get_virtual_inventory, status='idle', only_unlocked=True)
-    text = format_profits_summary(sold, idle, [], detailed=False)
+    idle = await read_db(price_db.get_virtual_inventory, status='idle')
+    on_sale = [it for st in ("listed", "selling") for it in await read_db(price_db.get_virtual_inventory, status=st)]
+    text = format_profits_summary(sold, idle, on_sale, detailed=False)
     await edit_text(callback.message, text, reply_markup=get_inline_profits_kb())
     logger.debug("cb_profits ok — sold=%d idle=%d", len(sold), len(idle))
 

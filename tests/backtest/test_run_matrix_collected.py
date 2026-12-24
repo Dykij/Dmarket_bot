@@ -108,6 +108,8 @@ def test_portfolio_cell_reads_the_collected_fees_too(v2_repo: dict[str, Any]) ->
     run = json.loads((out / "runs" / "M1_1000.json").read_text(encoding="utf-8"))
     assert run["no_capital_limit"] is False
     assert run["closed_trades"][0]["fee"] == pytest.approx(9.60 * 0.02)
+    # A held item is marked with the fee of its title too: the only loss is 9.60 * 0.98 - 10.00 = -0.592
+    assert run["max_drawdown"] == pytest.approx(0.000592)
     assert "market_return" not in run["closed_trades"][0]
 
 

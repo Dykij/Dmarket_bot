@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-24 — Telegram and backtest: reports of the profit (profit-reports)
+- **Before:** `/profits` and `/daily` counted the owner's own items and reverted sales as trades, so the win rate was too low (1 win of 2 showed as 25%). `/analyze` took the whole price of such an item for a profit of the bot. `/profits` left out locked and listed items. The backtest charged 10% on every held item, also on titles that pay 2%.
+- **After:** a trade is an item the bot bought and really sold. Held items include locked and listed ones; a listed item is valued at its own list price after the fee, so a stop-loss offer shows its loss. The backtest marks a held item with the fee of its title.
+- **How:** `trades_of_the_bot` and `_unrealized` in `formatters.py`; `self_reflection.py` counts bought items only, the confidence that moves `MIN_SPREAD_PCT` is unchanged; equity mark in `backtest/engine.py`. Tests: `tests/unit/test_profit_reports.py`, `test_run_matrix_collected.py`.
+- **Why:** check of the profit calculation asked for by the owner, 2026-12-24. The profit of one sale and the sums were right before and stay the same.
+- **Not done, because it changes the size of buys:** money on hold is counted before the fee; the Kelly statistics skip the history if a sale is found before the first buy after a start, keep reverted sales, and take the oldest buy price when two copies are held.
+
 ### 2026-12-24 — Backtest: the scheme "buy with a target, sell from the showcase" goes through the signal test (maker-signal)
 - **Before:** `backtest/maker_run.py` used one flat fee, compared nothing with the market, accepted orders until the last day and had no command line. Its result could only be a description.
 - **After:** `signal_run` takes the fee of the title from the list known at that moment, adds the market return and writes the form that `signal_metrics.py` reads. No orders in the last 24 days: deals closed by the end of the data would be the quick, better ones. The command line refuses collected data without the approved criteria document and its sha256, and prints no returns.

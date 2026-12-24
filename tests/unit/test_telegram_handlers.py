@@ -57,7 +57,7 @@ def chat(monkeypatch) -> Chatting:
     monkeypatch.setattr(price_db, "get_simulated_cash_delta", lambda: -4.0, raising=False)
     monkeypatch.setattr(price_db, "get_total_equity", lambda cash: EQUITY | {"cash": cash, "total": cash + 4.0})
     monkeypatch.setattr(price_db, "get_virtual_inventory", lambda status="idle", only_unlocked=False: [ITEM] if status == "idle" else [])
-    monkeypatch.setattr(price_db, "get_recent_sales", lambda _since: [{"profit": 1.0}, {"profit": -0.5}])
+    monkeypatch.setattr(price_db, "get_recent_sales", lambda _since: [ITEM | {"profit": 1.0}, ITEM | {"profit": -0.5}])
     monkeypatch.setattr(bot_mod.ThrottlingMiddleware, "__init__", lambda self, rate_limit=0.0: setattr(self, "rate_limit", 0.0) or setattr(self, "_user_last", {}))
     bot, dp = bot_mod.create_bot()
     bot_mod.master_router._parent_router = None  # a router belongs to one dispatcher only

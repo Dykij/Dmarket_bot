@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
 
 from src.config import Config
 from src.core.target_sniping.resale_constants import LIST_MIN_MARGIN_PCT
 from src.utils.clock_sync import clock_sync
-from src.utils.fee_utils import get_sell_fee_rate
+from src.utils.fee_utils import get_sell_fee_rate, get_total_fee_rate
 
 if TYPE_CHECKING:
     from src.analytics.self_reflection import ReflectionResult
@@ -169,25 +170,46 @@ def format_inventory_summary(
     return text
 
 
+def trades_of_the_bot(sold: Iterable[Any]) -> list[Any]:
+    """Sales that count as trades: not the owner's own items (buy price 0) and not reverted sales."""
+    return [it for it in sold if (it["buy_price"] or 0) > 0 and not dict(it).get("rollback_refund")]
+
+
+def _unrealized(idle: list, on_sale: list) -> float:
+    """Profit after the sell fee if every item sells: at its list price, or at the lowest price
+    the bot would list it for (buy price + LIST_MIN_MARGIN_PCT after the fee)."""
+    total = 0.0
+    for it in (*idle, *on_sale):
+        buy, price = it["buy_price"] or 0, it.get("sell_price") or 0
+        if buy <= 0:
+            continue
+        if price > 0:
+            total += price * (1 - get_total_fee_rate(it["hash_name"], price)) - buy
+        else:
+            total += buy * LIST_MIN_MARGIN_PCT / 100
+    return total
+
+
 def format_profits_summary(
     sold: list,
     idle: list,
-    selling: list,
+    on_sale: list,
     detailed: bool = True,
 ) -> str:
-    """Format P&L text. Used by /profits and btn:profits."""
-    realized = sum(it['profit'] or 0 for it in sold)
-    realized_count = len(sold)
-    win_count = sum(1 for it in sold if (it['profit'] or 0) > 0)
+    """Format P&L text. Used by /profits and btn:profits. `idle` includes locked items."""
+    trades = trades_of_the_bot(sold)
+    realized = sum(it['profit'] or 0 for it in trades)
+    realized_count = len(trades)
+    win_count = sum(1 for it in trades if (it['profit'] or 0) > 0)
     win_rate = (win_count / realized_count * 100) if realized_count > 0 else 0
 
     rollback_count = sum(1 for it in sold if it.get("rollback_refund"))
 
-    # Unrealized estimate: the bot never lists below buy price + this margin AFTER the sell fee
-    unrealized = sum(it['buy_price'] or 0 for it in idle) * LIST_MIN_MARGIN_PCT / 100
+    unrealized = _unrealized(idle, on_sale)
+    held = sum(1 for it in (*idle, *on_sale) if (it["buy_price"] or 0) > 0)
 
     total = realized + unrealized
-    total_fees = sum(it['fee_paid'] or 0 for it in sold)
+    total_fees = sum(it['fee_paid'] or 0 for it in trades)
 
     rollback_line = f"\n   Rollbacks (refunded): {rollback_count}" if rollback_count > 0 else ""
 
@@ -198,8 +220,8 @@ def format_profits_summary(
             f"   Total: `${realized:+.2f}`\n"
             f"   Trades: {realized_count} (win rate: {win_rate:.1f}%)\n"
             f"   Fees paid: `${total_fees:.2f}`{rollback_line}\n\n"
-            f"📊 *Unrealized (if sold at the minimum list price):*\n"
-            f"   Items held: {len(idle) + len(selling)}\n"
+            f"📊 *Unrealized (if sold at the list price):*\n"
+            f"   Items held: {held}\n"
             f"   Estimated value: `${unrealized:+.2f}`\n\n"
             f"💎 *Total P&L:* `${total:+.2f}`\n"
         )
@@ -207,7 +229,7 @@ def format_profits_summary(
         return (
             f"📈 *P&L Summary*\n\n"
             f"💵 Realized: `${realized:+.2f}` ({realized_count} trades, {win_rate:.0f}% win){rollback_line}\n"
-            f"📊 Unrealized: `${unrealized:+.2f}` ({len(idle)} items)\n"
+            f"📊 Unrealized: `${unrealized:+.2f}` ({held} items)\n"
             f"💎 *Total:* `${total:+.2f}`"
         )
 
