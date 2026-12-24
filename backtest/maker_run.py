@@ -4,20 +4,37 @@ Quotes: best ask / bid of collected snapshots (snap_*.csv.gz). Ticks with ask <=
 (inverted quotes, not usable as a market). Trades: deduplicated last-sales from collected_data.py.
 Trade times are market history, not decisions, so trades are not cut by visibility here; every
 decision (target price, order) uses only the quote at that moment (maker_scheme._quote).
+
+signal_run and the command line write the result in the form of run_one.py --no-capital-limit, so
+backtest/signal_metrics.py judges this scheme by the same formulas and in the same correction for
+many checks as the variants of the bot. Its rules are fixed in the criteria document.
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import gzip
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from backtest.collected_data import CollectedSalesIndex
-from backtest.maker_scheme import Rules, bootstrap_ci, items, simulate
+from backtest.collected_data import CollectedSalesIndex, FeesTimeline, load_collected_dir
+from backtest.maker_scheme import DAY, Array, Deal, FeeOf, Rules, bootstrap_ci, items, simulate
+from backtest.matrix_config import DATASETS
+from backtest.signal_metrics import MIN_MARKET_TITLES, VISIBILITIES
 from backtest.snapshots import extract_run_id
+from src.utils.fee_schedule import FeeSchedule, parse_customized_fees
+from src.utils.fee_utils import UNKNOWN_FEE_RATE
+from src.utils.units import usd_to_cents
+
+THRESHOLD = 0.06  # MIN_SPREAD_PCT of the bot: no new number is chosen for this scheme
+MARKET_QUOTE_AGE_S = 3600  # an older quote is not the market price of that moment
+
+Quotes = dict[str, tuple[Array, Array, Array]]
 
 
 def load_quotes(snapshot_dir: Path, min_run_id: int) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], dict[str, int]]:
@@ -93,3 +110,115 @@ def run_maker(
         "window_days": (end - start) / 86400,
         "quotes": qstats,
     }
+
+
+def fee_by_title(fees: FeesTimeline) -> FeeOf:
+    """The fee as in src/utils/fee_utils.py: the list known at the decision, 10% when there is none."""
+    parsed: dict[int, FeeSchedule] = {}
+
+    def fee(title: str, price: float, known_at: float, sold_at: float) -> float:
+        raw = fees.at(int(known_at))
+        if raw is None:
+            return UNKNOWN_FEE_RATE
+        schedule = parsed.get(id(raw))
+        if schedule is None:
+            schedule = parsed[id(raw)] = parse_customized_fees(raw)
+        rate = schedule.fee_fraction(title, usd_to_cents(price), int(sold_at))
+        return rate if 0 < rate < 1 else UNKNOWN_FEE_RATE
+
+    return fee
+
+
+def market_return(quotes: Quotes, title: str, start: float, end: float) -> float | None:
+    """Mean change of the middle price of the OTHER titles; None if fewer than MIN_MARKET_TITLES have it."""
+    changes = []
+    for other, (t, ask, bid) in quotes.items():
+        if other == title:
+            continue
+        i, j = (int(np.searchsorted(t, when, side="right")) - 1 for when in (start, end))
+        if i >= 0 and start - t[i] <= MARKET_QUOTE_AGE_S and end - t[j] <= MARKET_QUOTE_AGE_S:
+            changes.append((ask[j] + bid[j]) / (ask[i] + bid[i]) - 1.0)
+    return float(np.mean(changes)) if len(changes) >= MIN_MARKET_TITLES else None
+
+
+def last_order_ts(window_end_ts: float, rules: Rules) -> float:
+    """No orders after it: a later one may stay open at the end of the data, and the deals that did
+    close by then would be the quick, better ones."""
+    return window_end_ts - (rules.wait_days + rules.lock_days + rules.sell_days) * DAY
+
+
+def signal_run(
+    quotes: Quotes, index: CollectedSalesIndex, fees: FeesTimeline, start_ts: float, end_ts: float, *, careful: bool
+) -> dict[str, Any]:
+    """The scheme without a limit of money, in the form that signal_metrics.py reads."""
+    rules = Rules(threshold=THRESHOLD, careful=careful, fee=fee_by_title(fees))
+    trades = {name: index.trades_for(name) for name in quotes}
+    orders, unresolved = 0, []
+    deals: list[Deal] = []
+    for item in items(quotes, trades):
+        n, found = simulate(item, start_ts, last_order_ts(end_ts, rules), rules, unresolved)
+        orders += n
+        deals.extend(found)
+    return {
+        "no_capital_limit": True,
+        "variant": "C-careful" if careful else "C-optimistic",
+        "threshold": THRESHOLD,
+        "window": [start_ts, end_ts],
+        "orders": orders,
+        "unsold_deals": sum(1 for d in deals if not d.sold),
+        "closed_trades": [
+            {
+                "title": d.title,
+                "buy_price": d.paid,
+                "sell_price": d.received / (1 - d.fee),
+                "fee_rate": d.fee,
+                "acquired_at": d.bought,
+                "exit_ts": d.closed,
+                "sold": d.sold,
+                "market_return": market_return(quotes, d.title, d.bought, d.closed),
+            }
+            for d in deals
+        ],
+        "open_positions": [{"title": t, "acquired_at": at, "buy_price": paid} for t, at, paid in unresolved],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    v2 = DATASETS["data-v2"]
+    parser = argparse.ArgumentParser(description="Variant C (own targets) on collected data, for signal_metrics.py")
+    parser.add_argument("--collected-dir", type=Path, required=True)
+    parser.add_argument("--window-end-ts", type=int, required=True)
+    parser.add_argument("--visibility", choices=VISIBILITIES, required=True)
+    parser.add_argument("--fill", choices=("careful", "optimistic"), default="careful")
+    parser.add_argument("--output-json", type=Path, required=True)
+    parser.add_argument("--synthetic", action="store_true", help="Generated data: no criteria needed, marked in the result")
+    parser.add_argument("--criteria", type=Path, default=None, help="The approved criteria document")
+    parser.add_argument("--criteria-sha256", default=None, help="Its sha256 as approved")
+    args = parser.parse_args(argv)
+    if not args.synthetic:
+        if args.criteria is None or args.criteria_sha256 is None:
+            parser.error("collected data needs --criteria and --criteria-sha256 of the approved document")
+        if hashlib.sha256(args.criteria.read_bytes()).hexdigest() != args.criteria_sha256:
+            parser.error("the criteria document differs from the approved one")
+    index, fees, stats = load_collected_dir(args.collected_dir, v2.min_run_id, visibility=args.visibility)
+    quotes, quote_stats = load_quotes(args.collected_dir, v2.min_run_id)
+    end = args.window_end_ts
+    quotes = {n: (t[t <= end], a[t <= end], b[t <= end]) for n, (t, a, b) in quotes.items()}
+    result = {
+        **signal_run(quotes, index, fees, v2.window_start_ts, end, careful=args.fill == "careful"),
+        "synthetic": args.synthetic,
+        "criteria_sha256": args.criteria_sha256,
+        "visibility": args.visibility,
+        "collected": stats,
+        "quotes": quote_stats,
+    }
+    with open(args.output_json, "x", encoding="utf-8") as f:
+        f.write(json.dumps(result, sort_keys=True, indent=2))
+    # No returns here: the only place that shows them is signal_metrics.py, all variants together.
+    print(json.dumps({"orders": result["orders"], "deals": len(result["closed_trades"]),
+                      "open": len(result["open_positions"])}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

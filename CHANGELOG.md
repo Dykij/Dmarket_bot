@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-24 — Backtest: the scheme "buy with a target, sell from the showcase" goes through the signal test (maker-signal)
+- **Before:** `backtest/maker_run.py` used one flat fee, compared nothing with the market, accepted orders until the last day and had no command line. Its result could only be a description.
+- **After:** `signal_run` takes the fee of the title from the list known at that moment, adds the market return and writes the form that `signal_metrics.py` reads. No orders in the last 24 days: deals closed by the end of the data would be the quick, better ones. The command line refuses collected data without the approved criteria document and its sha256, and prints no returns.
+- **How:** `Rules.fee` in `maker_scheme.py` is a number or a function of title, price and time; the expected return an order needs is 6%, the `MIN_SPREAD_PCT` of the bot. 9 tests in `tests/backtest/test_maker_signal_run.py`, numbers computed by hand.
+- **Why:** owner's decision, 2026-12-24: test this scheme as its own hypothesis. The bot still cannot place targets; no file of the bot in `src/` changes.
+- **Not done:** not run on collected data (waits for the approved criteria). The fill of our order is a model: the place in the queue is unknown.
+
 ### 2026-12-24 — Core: `src/__main__.py` has tests and is split into steps (main-split)
 - **Before:** `run_bot` (126 lines) held the start of the services, the restarts and the shutdown, `main` (85) the lock file and the start. Two tests of the signals ran them in another process, nothing tested the restarts, the order of the shutdown or the lock.
 - **After:** `run_bot` (15) calls `_start_services`, `_restart_until_stopped` and `_stop_services`; `main` (18) calls `_exit_if_already_running`, `_write_lock` and `_remove_own_lock`. The behaviour is the same; only the log lines "Graceful shutdown" come once, not twice.

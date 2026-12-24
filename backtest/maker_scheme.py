@@ -13,7 +13,7 @@ The bot cannot place targets yet; nothing here is used by the trading code.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +23,8 @@ DAY = 86400
 TICK = 0.01
 
 Array = NDArray[np.float64]
+# (title, price, known_at, sold_at) -> sell fee, by the fee list a bot has at known_at
+FeeOf = Callable[[str, float, float, float], float]
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class Rules:
 
     threshold: float
     careful: bool
-    fee: float = 0.10
+    fee: float | FeeOf = 0.10
     wait_days: int = 3  # a target is placed again every day at the new best target + 1c
     lock_days: int = 7  # the bought item cannot be listed
     sell_days: int = 14  # then the rest is valued at the best target
@@ -40,6 +42,9 @@ class Rules:
     min_price: float = 0.50
     max_price: float = 20.0
     premium: float = 0.05  # careful only: purchases above our price by more than this are ignored
+
+    def fee_at(self, title: str, price: float, known_at: float, sold_at: float) -> float:
+        return self.fee(title, price, known_at, sold_at) if callable(self.fee) else self.fee
 
 
 @dataclass(frozen=True)
@@ -65,6 +70,7 @@ class Deal:
     paid: float
     received: float
     sold: bool  # False: not sold in time, valued at the best target
+    fee: float = 0.0  # sell fee inside `received`
 
     @property
     def ret(self) -> float:
@@ -95,13 +101,13 @@ def target_price(item: Item, when: float, rules: Rules) -> float | None:
     price = bid + TICK
     if price >= ask or not rules.min_price <= price <= rules.max_price:
         return None
-    expected = (ask - TICK) * (1 - rules.fee) / price - 1
+    fee = rules.fee_at(item.title, ask - TICK, when, when + rules.lock_days * DAY)
+    expected = (ask - TICK) * (1 - fee) / price - 1
     return price if expected >= rules.threshold else None
 
 
-def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float, float, bool] | None:
-    """(time, money received, sold); None if the snapshots end before the result is known."""
-    floor = (1 - rules.max_loss) * paid / (1 - rules.fee)
+def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float, float, bool, float] | None:
+    """(time, money received, sold, fee); None if the snapshots end before the result is known."""
     seen: int = 0
     need = 2 if rules.careful else 1
     for day in range(rules.sell_days):
@@ -109,16 +115,20 @@ def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float
         quote = _quote(item, start)
         if quote is None:
             return None
-        price = max(quote[0] - TICK, floor)
+        fee = rules.fee_at(item.title, quote[0] - TICK, start, start)
+        price = max(quote[0] - TICK, (1 - rules.max_loss) * paid / (1 - fee))
         low = price + TICK if rules.careful else price
         high = price * (1 + rules.premium) if rules.careful else np.inf
         hits = _fill(item.offer_t, item.offer_price, start, start + DAY, low, high, need - seen)
         seen += len(hits)
         if seen >= need:
-            return hits[-1], price * (1 - rules.fee), True
+            return hits[-1], price * (1 - fee), True, fee
     end = unlocked + rules.sell_days * DAY
     quote = _quote(item, end)
-    return None if quote is None else (end, quote[1] * (1 - rules.fee), False)
+    if quote is None:
+        return None
+    fee = rules.fee_at(item.title, quote[1], end, end)
+    return end, quote[1] * (1 - fee), False, fee
 
 
 def simulate(
@@ -153,8 +163,8 @@ def simulate(
             if unresolved is not None:
                 unresolved.append((item.title, bought, paid))
             break
-        closed, received, sold = result
-        deals.append(Deal(item.title, ordered, bought, closed, paid, received, sold))
+        closed, received, sold, fee = result
+        deals.append(Deal(item.title, ordered, bought, closed, paid, received, sold, fee))
         now = closed
     return orders, deals
 
