@@ -256,10 +256,14 @@ _GROUP_BY_PATH = {
     "/marketplace-api/v2/offers:batchCreate": "trade",
     "/marketplace-api/v2/offers:batchUpdate": "trade",
     "/marketplace-api/v2/offers:batchDelete": "trade",
+    "/marketplace-api/v1/user-targets/create": "trade",
+    "/marketplace-api/v1/user-targets/delete": "trade",
     "/account/v1/balance": "account",
     "/marketplace-api/v2/user/inventory": "account",
     "/marketplace-api/v2/user/offers": "account",
     "/marketplace-api/v1/user-offers/closed": "account",
+    "/marketplace-api/v2/user/targets": "account",
+    "/marketplace-api/v1/user-targets/closed": "account",
     "/trade-aggregator/v1/last-sales": "statistics",
 }
 

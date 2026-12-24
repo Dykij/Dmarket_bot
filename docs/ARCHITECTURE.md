@@ -161,7 +161,9 @@ src/
 │   │   ├── market.py              # POST /marketplace-api/v1/aggregated-prices, GET /exchange/v1/customized-fees
 │   │   ├── account.py             # GET /marketplace-api/v2/user/inventory
 │   │   ├── offers.py              # batchCreate/batchUpdate/batchDelete
-│   │   ├── targets.py             # PATCH /exchange/v1/offers-buy (target methods removed in `58fc474`)
+│   │   ├── targets.py             # PATCH /exchange/v1/offers-buy
+│   │   ├── user_targets.py        # Own buy orders; not used by the trading loop
+│   │   ├── buy_orders.py          # Which buy orders of a title accept any copy
 │   │   ├── fees.py                # Fee calculation
 │   │   ├── rate_limiter.py        # EndpointRateLimiter
 │   │   ├── backoff.py             # Circuit breaker
@@ -295,18 +297,24 @@ Composite score    — reject if < 0.2
 
 ## API Endpoints (Verified)
 
-| Operation | Method | Endpoint | File |
+All 30 operations of the spec with units and limits: [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md).
+
+| Operation | Method | Endpoint | File, method |
 |-----------|--------|----------|------|
-| **Buy (instant)** | PATCH | `/exchange/v1/offers-buy` | `targets.py` (`buy_items`) |
-| **Sell (batch)** | POST | `/marketplace-api/v2/offers:batchCreate` | `offers.py:62` |
-| **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py:83` |
-| **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py:97` |
-| **Aggregated prices** | POST | `/marketplace-api/v1/aggregated-prices` | `market.py:69` |
-| **Buy orders of a title** | GET | `/marketplace-api/v1/targets-by-title/{game_id}/{title}` | `market.py`, `get_ordinary_bid` |
-| **Customized fees** | GET | `/exchange/v1/customized-fees` | `market.py:181,225` |
-| **User offers** | GET | `/exchange/v1/user-offers` | `offers.py` |
-| **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py` |
-| **User inventory** | GET | `/marketplace-api/v2/user/inventory` | `account.py:136` |
+| **Balance** | GET | `/account/v1/balance` | `account.py`, `get_real_balance` |
+| **User inventory** | GET | `/marketplace-api/v2/user/inventory` | `account.py`, `get_user_inventory` |
+| **Market scan** | GET | `/marketplace-api/v2/offers` | `market.py`, `get_market_items_v2` |
+| **Aggregated prices** | POST | `/marketplace-api/v1/aggregated-prices` | `market.py`, `get_aggregated_prices` |
+| **Buy orders of a title** | GET | `/marketplace-api/v1/targets-by-title/{game_id}/{title}` | `market.py`, `get_ordinary_bid`; `buy_orders.py` |
+| **Last sales** | GET | `/trade-aggregator/v1/last-sales` | `market.py`, `get_last_sales` |
+| **Customized fees** | GET | `/exchange/v1/customized-fees` | `fees.py`, `get_customized_fees_all` |
+| **Buy (instant)** | PATCH | `/exchange/v1/offers-buy` | `targets.py`, `buy_items` |
+| **Sell (batch)** | POST | `/marketplace-api/v2/offers:batchCreate` | `offers.py`, `batch_create_offers_v2` |
+| **Reprice (batch)** | POST | `/marketplace-api/v2/offers:batchUpdate` | `offers.py`, `batch_edit_offers_v2` |
+| **Cancel (batch)** | POST | `/marketplace-api/v2/offers:batchDelete` | `offers.py`, `batch_delete_offers_v2` |
+| **User offers** | GET | `/marketplace-api/v2/user/offers` | `offers.py`, `get_user_offers` |
+| **Closed offers** | GET | `/marketplace-api/v1/user-offers/closed` | `offers.py`, `get_user_closed_offers` |
+| **Own targets** (not used by the trading loop) | GET, POST | `/marketplace-api/v2/user/targets`, `/marketplace-api/v1/user-targets/closed`, `/create`, `/delete` | `user_targets.py` |
 
 ## External Oracles History
 
@@ -344,7 +352,7 @@ Composite score    — reject if < 0.2
 
 **Archived:** Target-based buying (limit orders via `batch_create_targets`/`batch_delete_targets`) was implemented in the DMarket API client but never integrated into the main trading loop. Related code (`limit_orders.py`, `check_stale_targets()`, legacy `DMarketAPI` client) archived to `trash/dead_code_2026_07_22/` for potential future use.
 
-The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()`. **Ранее:** it also had `batch_create_targets()`, `batch_delete_targets()` and `get_user_targets()` (this document said the last one was used by the Telegram control bot) → removed in `58fc474` (2026-12-02). **Причина:** 0 callers in `src/` and `scripts/` (scan 2026-12-02); `/marketplace-api/v1/user-targets` is not in spec v2.0.0.
+Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create and delete own targets as spec v2.0.0 describes them. No trading code calls it: buying with own targets waits for the backtest and the owner's decision. **Ранее:** older target methods in `targets.py` → removed in `58fc474` (2026-12-02), 0 callers and a path that is not in the spec.
 
 ---
 
@@ -456,6 +464,8 @@ The API client (`src/api/dmarket_api_client/targets.py`) keeps only `buy_items()
 | `src/core/target_sniping/execution.py` | Buy execution + slippage check |
 | `src/core/target_sniping/position_guard.py` | Fee-aware stop-loss/take-profit |
 | `src/api/dmarket_api_client/targets.py` | PATCH /exchange/v1/offers-buy |
+| `src/api/dmarket_api_client/user_targets.py` | Own buy orders: list, history, create, delete; not used by the trading loop |
+| `src/api/dmarket_api_client/buy_orders.py` | Which buy orders of a title accept any copy |
 | `src/api/dmarket_api_client/offers.py` | Sell/reprice/cancel batch endpoints |
 | `src/db/price_history/core.py` | SQLite connection, WAL, migrations |
 | `src/risk/risk_manager.py` | Central risk orchestrator |

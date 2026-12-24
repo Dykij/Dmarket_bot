@@ -1,0 +1,673 @@
+{
+ "source": "Public copy of the DMarket trading API spec: https://artifacts.apis.io/dmarket/openapi/dmarket-buy-items-api-openapi.yml; list of operations and descriptions: https://docs.dmarket.com/v1/swagger.html",
+ "version": "v2.0.0",
+ "fetched": "2026-12-24",
+ "note": "Buy orders (targets) only, written by hand from the copy; the copy is older than the live page in other sections. dmarket_spec_v2.json holds the rest. Price units as in the live page of 2026-11-30: targets-by-title and v2/user/targets in cents, create and closed in dollars.",
+ "paths": {
+  "/marketplace-api/v1/targets-by-title/{game_id}/{title}": {
+   "get": {
+    "parameters": [
+     {
+      "name": "game_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "title",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TargetsByTitleResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v2/user/targets": {
+   "get": {
+    "parameters": [
+     {
+      "name": "gameId",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "a8db",
+        "9a92",
+        "tf2",
+        "rust"
+       ]
+      }
+     },
+     {
+      "name": "title",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "treeFilters",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "priceFrom",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "priceTo",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "orderBy",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "price",
+        "title",
+        "createdAt"
+       ]
+      }
+     },
+     {
+      "name": "orderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "format": "int32",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserTargetsResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v1/user-targets/closed": {
+   "get": {
+    "parameters": [
+     {
+      "name": "Limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uint64"
+      }
+     },
+     {
+      "name": "OrderDir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "desc",
+        "asc"
+       ],
+       "default": "desc"
+      }
+     },
+     {
+      "name": "TargetCreated.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "TargetCreated.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "TargetClosed.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "TargetClosed.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Finalization.From",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Finalization.To",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "int64"
+      }
+     },
+     {
+      "name": "Cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "Status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "successful",
+         "reverted",
+         "trade_protected"
+        ]
+       }
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClosedTargetsResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v1/user-targets/create": {
+   "post": {
+    "parameters": [],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CreateTargetsRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreateTargetsResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/marketplace-api/v1/user-targets/delete": {
+   "post": {
+    "parameters": [],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DeleteTargetsRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DeleteTargetsResponse"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "TargetsByTitleResponse": {
+    "type": "object",
+    "properties": {
+     "orders": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "amount": {
+         "type": "string",
+         "format": "uint64"
+        },
+        "price": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "attributes": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   },
+   "TargetMoney": {
+    "type": "object",
+    "properties": {
+     "Currency": {
+      "type": "string"
+     },
+     "Amount": {
+      "type": "number",
+      "format": "double"
+     }
+    }
+   },
+   "TargetError": {
+    "type": "object",
+    "properties": {
+     "Code": {
+      "type": "string"
+     },
+     "Message": {
+      "type": "string"
+     }
+    }
+   },
+   "UserTargetsResponse": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "targetId": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "integer",
+         "format": "int32"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "TARGET_STATUS_UNSPECIFIED",
+          "TARGET_STATUS_ACTIVE",
+          "TARGET_STATUS_INACTIVE"
+         ]
+        },
+        "priceCents": {
+         "type": "string",
+         "format": "int64"
+        },
+        "attributes": {
+         "type": "object",
+         "properties": {
+          "categoryPath": {
+           "type": "string"
+          },
+          "image": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          },
+          "cs2": {
+           "type": "object",
+           "properties": {
+            "category": {
+             "type": "string"
+            },
+            "exterior": {
+             "type": "string"
+            },
+            "phase": {
+             "type": "string"
+            },
+            "paintSeed": {
+             "type": "integer",
+             "format": "int32"
+            },
+            "floatPart": {
+             "type": "string"
+            },
+            "isAdvanced": {
+             "type": "boolean"
+            }
+           }
+          }
+         }
+        },
+        "createdAt": {
+         "type": "string"
+        },
+        "updatedAt": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "total": {
+      "type": "string",
+      "format": "int64"
+     },
+     "cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "ClosedTargetsResponse": {
+    "type": "object",
+    "properties": {
+     "Trades": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "OfferID": {
+         "type": "string"
+        },
+        "TargetID": {
+         "type": "string"
+        },
+        "AssetID": {
+         "type": "string"
+        },
+        "Price": {
+         "$ref": "#/components/schemas/TargetMoney"
+        },
+        "CurrencyCode": {
+         "type": "string"
+        },
+        "Amount": {
+         "type": "string",
+         "format": "uint64"
+        },
+        "Title": {
+         "type": "string"
+        },
+        "ClosedAt": {
+         "type": "string",
+         "format": "int64"
+        },
+        "Status": {
+         "type": "string",
+         "enum": [
+          "successful",
+          "reverted",
+          "trade_protected"
+         ]
+        },
+        "FinalizationTime": {
+         "type": "string",
+         "format": "int64"
+        }
+       }
+      }
+     },
+     "Total": {
+      "type": "string",
+      "format": "uint64"
+     },
+     "Cursor": {
+      "type": "string"
+     }
+    }
+   },
+   "TargetAttrs": {
+    "type": "object",
+    "properties": {
+     "paintSeed": {
+      "type": "integer",
+      "format": "int32"
+     },
+     "phase": {
+      "type": "string",
+      "enum": [
+       "",
+       "phase-1",
+       "phase-2",
+       "phase-3",
+       "phase-4",
+       "ruby",
+       "emerald",
+       "sapphire",
+       "black-pearl"
+      ]
+     },
+     "floatPartValue": {
+      "type": "string",
+      "enum": [
+       "",
+       "FN-0",
+       "FN-1",
+       "FN-2",
+       "FN-3",
+       "FN-4",
+       "FN-5",
+       "FN-6",
+       "MW-0",
+       "MW-1",
+       "MW-2",
+       "MW-3",
+       "MW-4",
+       "FT-0",
+       "FT-1",
+       "FT-2",
+       "FT-3",
+       "FT-4",
+       "WW-0",
+       "WW-1",
+       "WW-2",
+       "WW-3",
+       "WW-4",
+       "BS-0",
+       "BS-1",
+       "BS-2",
+       "BS-3",
+       "BS-4"
+      ]
+     }
+    }
+   },
+   "NewTarget": {
+    "type": "object",
+    "properties": {
+     "Amount": {
+      "type": "string",
+      "format": "uint64",
+      "minimum": 1,
+      "maximum": 100
+     },
+     "Price": {
+      "$ref": "#/components/schemas/TargetMoney"
+     },
+     "Title": {
+      "type": "string"
+     },
+     "Attrs": {
+      "$ref": "#/components/schemas/TargetAttrs"
+     }
+    }
+   },
+   "CreateTargetsRequest": {
+    "type": "object",
+    "properties": {
+     "GameID": {
+      "type": "string"
+     },
+     "Targets": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/NewTarget"
+      }
+     }
+    }
+   },
+   "CreateTargetsResponse": {
+    "type": "object",
+    "properties": {
+     "Result": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "CreateTarget": {
+         "$ref": "#/components/schemas/NewTarget"
+        },
+        "TargetID": {
+         "type": "string"
+        },
+        "Successful": {
+         "type": "boolean"
+        },
+        "Error": {
+         "$ref": "#/components/schemas/TargetError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "TargetId": {
+    "type": "object",
+    "properties": {
+     "TargetID": {
+      "type": "string"
+     }
+    }
+   },
+   "DeleteTargetsRequest": {
+    "type": "object",
+    "properties": {
+     "Targets": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/TargetId"
+      }
+     }
+    }
+   },
+   "DeleteTargetsResponse": {
+    "type": "object",
+    "properties": {
+     "Result": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "DeleteTarget": {
+         "$ref": "#/components/schemas/TargetId"
+        },
+        "Successful": {
+         "type": "boolean"
+        },
+        "Error": {
+         "$ref": "#/components/schemas/TargetError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

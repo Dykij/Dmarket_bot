@@ -8,7 +8,9 @@ focused mixins:
     market.py   — Market data (scans, aggregated prices, last sales)
     account.py  — Balance, inventory, transactions
     offers.py   — Sell-side offers (single, batch, v2)
-    targets.py  — Buy-side targets and instant purchase
+    targets.py  — Instant purchase of offers
+    user_targets.py — Own buy orders; not used by the trading loop
+    buy_orders.py — Which buy orders of a title accept any copy
     fees.py     — Fee lookups (single + bulk, with 12h cache)
     exceptions.py — SecurityViolation
 """
@@ -22,6 +24,7 @@ from .fees import _FeesMixin
 from .market import _MarketMixin
 from .offers import _OffersMixin
 from .targets import _TargetsMixin
+from .user_targets import _UserTargetsMixin
 
 __all__ = [
     "DMarketAPIClient",
@@ -31,5 +34,6 @@ __all__ = [
     "_AccountMixin",
     "_OffersMixin",
     "_TargetsMixin",
+    "_UserTargetsMixin",
     "_FeesMixin",
 ]

@@ -1,4 +1,4 @@
-"""Minimal validator for the DMarket OpenAPI subset in tests/fixtures/dmarket_spec_v2.json."""
+"""Minimal validator for the DMarket OpenAPI subset in tests/fixtures/dmarket_spec_v2*.json."""
 
 from __future__ import annotations
 
@@ -7,22 +7,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-SPEC: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "dmarket_spec_v2.json").read_text(encoding="utf-8")
-)
-# Not in the fixture yet: taken by hand on 2026-12-24 from a public copy of the spec
-# (artifacts.apis.io/dmarket/openapi/dmarket-buy-items-api-openapi.yml, MarketAPI_GetTargetsByTitle).
-# Remove it when the fixture is regenerated from the full spec.
-_STRING = {"type": "string"}
-SPEC["paths"]["/marketplace-api/v1/targets-by-title/{game_id}/{title}"] = {"get": {
-    "parameters": [],
-    "responses": {"200": {"content": {"application/json": {"schema": {"type": "object", "properties": {
-        "orders": {"type": "array", "items": {"type": "object", "properties": {
-            "amount": {"type": "string", "format": "uint64"}, "price": _STRING, "title": _STRING,
-            "attributes": {"type": "object"},
-        }}},
-    }}}}}},
-}}
+_FIXTURES = Path(__file__).parents[1] / "fixtures"
+SPEC: dict[str, Any] = {"paths": {}, "components": {"schemas": {}}}
+for _file in ("dmarket_spec_v2.json", "dmarket_spec_v2_targets.json"):  # the source is named in each file
+    _part = json.loads((_FIXTURES / _file).read_text(encoding="utf-8"))
+    SPEC["paths"].update(_part["paths"])
+    SPEC["components"]["schemas"].update(_part["components"]["schemas"])
 _INT_FORMATS = ("int32", "int64", "uint64")
 
 
@@ -86,7 +76,7 @@ def request_errors(method: str, path: str, query: dict[str, str], body: Any) -> 
     op = operation(method, path)
     if op is None:
         return [f"{method} {path}: not in the spec"]
-    params = {p["name"]: p for p in op["parameters"]}
+    params = {p["name"]: p for p in op["parameters"] if p["in"] == "query"}
     errors = [f"query {n}: required" for n, p in params.items() if p.get("required") and n not in query]
     for name, value in query.items():
         if name not in params:

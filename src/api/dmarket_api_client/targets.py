@@ -1,8 +1,7 @@
 """
 targets.py — Instant purchase (offers-buy).
 
-Target (buy order) methods were removed 2026-12-02: unused and not
-matching spec v2.0.0. Mixed into `DMarketAPIClient` (see `core.py`).
+Own targets (buy orders) are in `user_targets.py`. Mixed into `DMarketAPIClient` (see `core.py`).
 """
 
 from __future__ import annotations

@@ -29,7 +29,13 @@ def _client(answer) -> _MarketMixin:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("special", [{"floatPartValue": "MW-0"}, {"phase": "ruby"}, {"paintSeed": 661}])
+@pytest.mark.parametrize("special", [
+    {"floatPartValue": "MW-0"}, {"phase": "ruby"}, {"paintSeed": 661},
+    # the same demands as the list of own targets and last-sales write them
+    {"cs2": {"category": "CATEGORY_NORMAL", "floatPart": "FLOAT_PART_MW_0"}}, {"phaseTitle": "PHASE_TITLE_RUBY"},
+    {"isAdvanced": True}, {"cs2": {"isAdvanced": True, "phase": "", "paintSeed": 0}},
+    {"sticker": "Natus Vincere"},  # a name we do not know
+])
 async def test_an_order_for_a_special_copy_is_not_an_ordinary_bid(special):
     client = _client({"orders": [_order(270, **special), _order(180), _order(170)]})
     assert await client.get_ordinary_bid("a8db", TITLE) == 1.80
@@ -41,6 +47,10 @@ async def test_an_order_for_a_special_copy_is_not_an_ordinary_bid(special):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [
     {}, {"exterior": "Minimal Wear"}, {"floatPartValue": "", "phase": None, "paintSeed": 0}, {"paintSeed": "any"},
+    {"title": TITLE, "quality": "QUALITY_MIL_SPEC", "cs2": {
+        "exterior": "EXTERIOR_MINIMAL_WEAR", "floatPart": "FLOAT_PART_UNSPECIFIED", "phase": "", "paintSeed": 0,
+        "isAdvanced": False,
+    }},
 ])
 async def test_an_order_without_demands_is_an_ordinary_bid(empty):
     assert await _client({"orders": [_order(270, **empty), _order(180)]}).get_ordinary_bid("a8db", TITLE) == 2.70
@@ -53,6 +63,13 @@ async def test_an_order_without_demands_is_an_ordinary_bid(empty):
 ])
 async def test_no_ordinary_order_is_not_the_same_as_no_answer(answer, expected):
     assert await _client(answer).get_ordinary_bid("a8db", TITLE) == expected
+
+
+@pytest.mark.asyncio
+async def test_orders_of_another_item_are_not_a_bid():
+    """A title encoded twice in the path gets 200 and the orders of another item."""
+    foreign = {**_order(999), "title": "AWP | Asiimov (Field-Tested)"}
+    assert await _client({"orders": [_order(180), foreign]}).get_ordinary_bid("a8db", TITLE) is None
 
 
 def test_a_failing_order_list_does_not_stop_selling():

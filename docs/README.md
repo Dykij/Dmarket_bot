@@ -7,7 +7,7 @@
 | Документ | Описание |
 |----------|----------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура и текущее состояние (Current State) |
-| [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 (первичный источник — https://docs.dmarket.com/v1/swagger.html) |
+| [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Справочник API DMarket v2.0.0: все 30 операций, единицы цен, лимиты, что использует бот (первичный источник — https://docs.dmarket.com/v1/swagger.html) |
 | [DATABASE_ANALYSIS.md](DATABASE_ANALYSIS.md) | Схема баз SQLite |
 | [CS2_FINANCIAL_INSTRUMENTS.md](CS2_FINANCIAL_INSTRUMENTS.md) | Рыночные метрики CS2 (стакан, VPIN, CVD, float) |
 | [SECURITY.md](SECURITY.md) | Безопасность: DRY_RUN, ключи, доступ к Telegram |

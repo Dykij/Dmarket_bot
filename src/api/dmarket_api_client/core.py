@@ -46,6 +46,7 @@ from .market import _MarketMixin
 from .offers import _OffersMixin
 from .rate_limiter import rate_limiter
 from .targets import _TargetsMixin
+from .user_targets import _UserTargetsMixin
 
 logger = structlog.get_logger("DMarketAPI")
 
@@ -56,6 +57,7 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
     _AccountMixin,
     _OffersMixin,
     _TargetsMixin,
+    _UserTargetsMixin,
     _FeesMixin,
 ):
     """DMarket Trading API v2 Client (TargetSniper Optimized Async)."""
