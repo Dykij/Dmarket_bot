@@ -1,11 +1,14 @@
 """Entry point for the DMarket bot application."""
 
 import asyncio
+import atexit
 import contextlib
+import hashlib
 import logging
 import os
 import signal
 import sys
+import time
 
 # v15.5: uvloop — 2-4x faster event loop (Linux/macOS)
 try:
@@ -15,6 +18,7 @@ except ImportError:
     pass  # fallback to default asyncio event loop
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 # Fix path: use project root relative to this file, not hardcoded D:\\ path
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -101,6 +105,9 @@ def _configure_logging() -> None:
 _configure_logging()
 logger = logging.getLogger(__name__)
 
+RETRY_DELAY_S = 5
+MAX_RETRY_DELAY_S = 300  # Cap backoff at 5 minutes
+
 # v15.6: Module-level shutdown flag for graceful shutdown
 _shutdown_requested = False
 
@@ -143,202 +150,199 @@ def _stop_on_signals() -> None:
             loop.add_signal_handler(sig, stop, sig.name)
 
 
-async def run_bot() -> None:
-    """Runs the bot in a safe infinite loop (NO recursion).
+async def _cancel_pending_tasks() -> None:
+    """Cancel all other asyncio tasks and wait for them to finish."""
+    try:
+        logger.info("Graceful shutdown: cancelling pending tasks...")
+        # Get all tasks except the current one
+        current_task = asyncio.current_task()
+        tasks = [t for t in asyncio.all_tasks() if t is not current_task and not t.done()]
+        if tasks:
+            logger.info(f"Cancelling {len(tasks)} pending tasks...")
+            for task in tasks:
+                task.cancel()
+            # Wait for all tasks to finish with timeout
+            try:
+                await asyncio.wait(tasks, timeout=10.0, return_when=asyncio.ALL_COMPLETED)
+            except asyncio.TimeoutError:
+                logger.warning("Some tasks did not finish within 10s timeout")
+            except Exception as e:
+                logger.debug(f"Error waiting for tasks: {e}")
+        logger.info("Graceful shutdown complete.")
+    except RuntimeError as e:
+        # Event loop is already closed — can't cancel tasks
+        logger.debug(f"Graceful shutdown skipped (event loop closing): {e}")
+    except Exception as e:
+        logger.debug(f"Graceful shutdown error: {e}")
 
-    v15.6: Improved graceful shutdown — properly cancels all pending tasks
-    on SIGTERM to avoid 'Task was destroyed but it is pending!' errors.
-    """
-    from src.utils.live_guard import force_dry_run_outside_production
 
-    _stop_on_signals()
-
-    retry_delay = 5
-    max_retry_delay = 300  # Cap backoff at 5 minutes
-    consecutive_crashes = 0
-
-    # Honor the safe-default from .env; refuse to start in production mode
-    # if the env is misconfigured.
-    force_dry_run_outside_production()
-
+async def _start_services() -> Any:
+    """Start what runs beside the trading loop. Returns the runner of the health server, if any."""
     # v12.7: Optional HTTP /healthz + /readyz + /metrics server. Starts
     # only when HEALTH_PORT is set in the env. Defaults OFF so we don't
     # expose the port to the network unless an operator wants it. The
     # watchdog can then curl /readyz instead of reading the heartbeat
     # file.
-    from src.utils.health_server import (
-        health_state,
-        start_health_server,
-        stop_health_server,
-    )
-    from src.utils.health_server import (
-        is_enabled as health_server_enabled,
-    )
+    from src.utils.health_server import health_state, is_enabled, start_health_server
     health_runner = None
-    if health_server_enabled():
+    if is_enabled():
         health_runner = await start_health_server()
     health_state.set_shutting_down(False)
 
     # v14.5: Config hot-reload — watch .env for changes
-    from src.utils.config_watcher import config_watcher as _cfg_watcher
-    await _cfg_watcher.start()
+    from src.utils.config_watcher import config_watcher
+    await config_watcher.start()
 
     # v14.5: Live shadow mode (paper trading alongside real bot)
-    from src.core.live_shadow import live_shadow as _shadow
-    _shadow.start()
+    from src.core.live_shadow import live_shadow
+    live_shadow.start()
+    return health_runner
 
-    # v15.6: Graceful shutdown helper — cancel all pending tasks
-    async def _graceful_shutdown() -> None:
-        """Cancel all pending asyncio tasks and wait for them to finish."""
+
+async def _stop_services(health_runner: Any) -> None:
+    """Cancel pending tasks, then stop everything that _start_services started."""
+    from src.core.live_shadow import live_shadow
+    from src.telegram.notifier import notifier
+    from src.utils.config_watcher import config_watcher
+    from src.utils.health_server import health_state, stop_health_server
+
+    await _cancel_pending_tasks()
+    # Mark as shutting down BEFORE stopping the server so the
+    # endpoint reports 503 during the brief drain window (lets
+    # any monitoring dashboard know the bot is going down).
+    health_state.set_shutting_down(True)
+    if health_runner is not None:
+        await stop_health_server(health_runner)
+    await config_watcher.stop()
+    await notifier.close()
+    live_shadow.stop()
+
+
+async def _restart_until_stopped() -> None:
+    """Start the trading loop again after every crash, with a growing pause, until a stop."""
+    retry_delay = RETRY_DELAY_S
+    consecutive_crashes = 0
+
+    while True:
+        # v15.6: Check shutdown flag
+        if _shutdown_requested:
+            logger.info("Shutdown requested. Exiting cleanly...")
+            return
+
         try:
-            logger.info("Graceful shutdown: cancelling pending tasks...")
-            # Get all tasks except the current one
-            current_task = asyncio.current_task()
-            tasks = [t for t in asyncio.all_tasks() if t is not current_task and not t.done()]
-            if tasks:
-                logger.info(f"Cancelling {len(tasks)} pending tasks...")
-                for task in tasks:
-                    task.cancel()
-                # Wait for all tasks to finish with timeout
-                try:
-                    await asyncio.wait(tasks, timeout=10.0, return_when=asyncio.ALL_COMPLETED)
-                except asyncio.TimeoutError:
-                    logger.warning("Some tasks did not finish within 10s timeout")
-                except Exception as e:
-                    logger.debug(f"Error waiting for tasks: {e}")
-            logger.info("Graceful shutdown complete.")
-        except RuntimeError as e:
-            # Event loop is already closed — can't cancel tasks
-            logger.debug(f"Graceful shutdown skipped (event loop closing): {e}")
-        except Exception as e:
-            logger.debug(f"Graceful shutdown error: {e}")
-
-    try:
-        while True:
-            # v15.6: Check shutdown flag
+            logger.info("Starting DMarket trading bot...")
+            await _run_trading_loop()
             if _shutdown_requested:
-                logger.info("Shutdown requested. Exiting cleanly...")
-                break
+                continue  # the check at the top of the loop ends it
+            # If bot_main returns normally (shouldn't happen), restart
+            logger.warning(
+                "Bot main loop exited unexpectedly. Restarting in %ss...",
+                retry_delay,
+            )
+            consecutive_crashes = 0
+            retry_delay = RETRY_DELAY_S  # reset after successful run
+        except KeyboardInterrupt:
+            logger.info("Bot stopped by user (KeyboardInterrupt).")
+            return
+        except asyncio.CancelledError:
+            logger.info("Bot task cancelled. Shutting down gracefully...")
+            return
+        except SystemExit as e:
+            logger.info(f"SystemExit({e.code}). Shutting down...")
+            raise  # Re-raise to exit the loop
+        except Exception as e:
+            consecutive_crashes += 1
+            logger.exception(
+                "Bot crashed with error: %s. Restarting in %ss (crash #%d)...",
+                e,
+                retry_delay,
+                consecutive_crashes,
+            )
+            # Exponential backoff capped at 5 min; reset on first success
+            retry_delay = min(retry_delay * 2, MAX_RETRY_DELAY_S)
 
-            try:
-                logger.info("Starting DMarket trading bot...")
-                await _run_trading_loop()
-                if _shutdown_requested:
-                    continue  # the check at the top of the loop ends it
-                # If bot_main returns normally (shouldn't happen), restart
-                logger.warning(
-                    "Bot main loop exited unexpectedly. Restarting in %ss...",
-                    retry_delay,
-                )
-                consecutive_crashes = 0
-                retry_delay = 5  # reset after successful run
-            except KeyboardInterrupt:
-                logger.info("Bot stopped by user (KeyboardInterrupt).")
-                break
-            except asyncio.CancelledError:
-                logger.info("Bot task cancelled. Shutting down gracefully...")
-                await _graceful_shutdown()
-                break
-            except SystemExit as e:
-                logger.info(f"SystemExit({e.code}). Shutting down...")
-                await _graceful_shutdown()
-                raise  # Re-raise to exit the loop
-            except Exception as e:
-                consecutive_crashes += 1
-                logger.exception(
-                    "Bot crashed with error: %s. Restarting in %ss (crash #%d)...",
-                    e,
-                    retry_delay,
-                    consecutive_crashes,
-                )
-                # Exponential backoff capped at 5 min; reset on first success
-                retry_delay = min(retry_delay * 2, max_retry_delay)
+        await asyncio.sleep(retry_delay)
+        logger.info("Restarting bot...")
 
-            await asyncio.sleep(retry_delay)
-            logger.info("Restarting bot...")
+
+async def run_bot() -> None:
+    """Runs the bot until it is told to stop: guard, services, trading loop, shutdown."""
+    from src.utils.live_guard import force_dry_run_outside_production
+
+    _stop_on_signals()
+
+    # Honor the safe-default from .env; refuse to start in production mode
+    # if the env is misconfigured.
+    force_dry_run_outside_production()
+
+    health_runner = await _start_services()
+    try:
+        await _restart_until_stopped()
     finally:
-        # v15.6: Graceful shutdown — cancel pending tasks
-        await _graceful_shutdown()
-        # Mark as shutting down BEFORE stopping the server so the
-        # endpoint reports 503 during the brief drain window (lets
-        # any monitoring dashboard know the bot is going down).
-        health_state.set_shutting_down(True)
-        if health_runner is not None:
-            await stop_health_server(health_runner)
-        await _cfg_watcher.stop()
-        from src.telegram.notifier import notifier
-        await notifier.close()
-        _shadow.stop()
+        await _stop_services(health_runner)
+
+
+def _lock_checksum(pid: str) -> str:
+    return hashlib.sha256(f"{pid}\n".encode()).hexdigest()[:16]
+
+
+def _exit_if_already_running(lock_file: Path) -> None:
+    """Exit with code 1 when the lock belongs to another live process. A stale lock is ignored."""
+    if not lock_file.exists():
+        return
+    try:
+        lines = lock_file.read_text(encoding="utf-8").strip().split("\n")
+        pid_str = lines[0].strip()
+        stored_hash = lines[2].strip() if len(lines) > 2 else ""
+
+        # v12.9: Integrity check — verify the stored hash
+        if stored_hash and stored_hash != _lock_checksum(pid_str):
+            logger.warning("Lock file integrity check FAILED (tampered?). Overwriting.")
+            return
+
+        import psutil
+        if not (pid_str.isdigit() and psutil.pid_exists(int(pid_str))):
+            return
+        other_pid = int(pid_str)
+        if other_pid == os.getpid():
+            logger.warning("Lock file points to our own PID; reusing.")
+            return
+        try:
+            p = psutil.Process(other_pid)
+            cmd = " ".join(p.cmdline()[:3]) if p.cmdline() else "?"
+            logger.error("Bot already running with PID %s (%s). Exiting.", other_pid, cmd)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            logger.error("Bot already running with PID %s. Exiting.", other_pid)
+        sys.exit(1)
+    except Exception as e:
+        logger.warning("Could not read lock file: %s. Proceeding.", e)
+
+
+def _write_lock(lock_file: Path) -> None:
+    """Our PID, the start time and a checksum, readable only by the owner."""
+    pid = str(os.getpid())
+    lock_file.write_text(f"{pid}\n{int(time.time())}\n{_lock_checksum(pid)}\n", encoding="utf-8")
+    lock_file.chmod(0o600)
+
+
+def _remove_own_lock(lock_file: Path) -> None:
+    """Remove the lock unless another process has taken it."""
+    try:
+        if lock_file.exists():
+            current = lock_file.read_text(encoding="utf-8").split("\n")[0].strip()
+            if current == str(os.getpid()):
+                lock_file.unlink()
+    except OSError as e:
+        logger.debug(f"Lock file cleanup failed: {e}")
 
 
 def main() -> None:
     """Main entry point with lock file protection."""
-    import atexit
-    import hashlib
-    import time
     lock_file = PROJECT_ROOT / "bot.lock"
-    our_pid = os.getpid()
-
     try:
-        # Check for existing lock file (prevent double-start)
-        if lock_file.exists():
-            try:
-                content = lock_file.read_text(encoding="utf-8").strip()
-                lines = content.split("\n")
-                pid_str = lines[0].strip()
-                stored_hash = lines[2].strip() if len(lines) > 2 else ""
-
-                # v12.9: Integrity check — verify the stored hash
-                expected_hash = hashlib.sha256(
-                    f"{pid_str}\n".encode()
-                ).hexdigest()[:16]
-                if stored_hash and stored_hash != expected_hash:
-                    logger.warning(
-                        "Lock file integrity check FAILED (tampered?). Overwriting."
-                    )
-                else:
-                    import psutil
-                    if pid_str.isdigit() and psutil.pid_exists(int(pid_str)):
-                        other_pid = int(pid_str)
-                        if other_pid == our_pid:
-                            logger.warning("Lock file points to our own PID; reusing.")
-                        else:
-                            try:
-                                p = psutil.Process(other_pid)
-                                cmd = " ".join(p.cmdline()[:3]) if p.cmdline() else "?"
-                                logger.error(
-                                    "Bot already running with PID %s (%s). Exiting.",
-                                    other_pid, cmd,
-                                )
-                            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                                logger.error(
-                                    "Bot already running with PID %s. Exiting.",
-                                    other_pid,
-                                )
-                            sys.exit(1)
-            except Exception as e:
-                logger.warning("Could not read lock file: %s. Proceeding.", e)
-
-        # Create lock file with current PID + start time + integrity hash
-        integrity_hash = hashlib.sha256(
-            f"{our_pid}\n".encode()
-        ).hexdigest()[:16]
-        lock_file.write_text(
-            f"{our_pid}\n{int(time.time())}\n{integrity_hash}\n",
-            encoding="utf-8",
-        )
-        lock_file.chmod(0o600)
-
-        def _cleanup() -> None:
-            try:
-                if lock_file.exists():
-                    current = lock_file.read_text(encoding="utf-8").split("\n")[0].strip()
-                    if current == str(our_pid):
-                        lock_file.unlink()
-            except OSError as e:
-                logger.debug(f"Lock file cleanup failed: {e}")
-
-        atexit.register(_cleanup)
+        _exit_if_already_running(lock_file)  # prevent double-start
+        _write_lock(lock_file)
+        atexit.register(_remove_own_lock, lock_file)
 
         # Start the bot (infinite restart loop, not recursion). It stops on SIGINT and SIGTERM
         # (_stop_on_signals); the lock file goes only after that, in the finally below.
@@ -349,13 +353,7 @@ def main() -> None:
     except Exception as e:
         logger.exception("Critical startup error: %s", e)
     finally:
-        try:
-            if lock_file.exists():
-                current = lock_file.read_text(encoding="utf-8").split("\n")[0].strip()
-                if current == str(our_pid):
-                    lock_file.unlink()
-        except OSError as e:
-            logger.debug(f"Final lock cleanup failed: {e}")
+        _remove_own_lock(lock_file)
 
 
 if __name__ == "__main__":

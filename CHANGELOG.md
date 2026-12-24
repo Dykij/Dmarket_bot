@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-24 — Core: `src/__main__.py` has tests and is split into steps (main-split)
+- **Before:** `run_bot` (126 lines) held the start of the services, the restarts and the shutdown, `main` (85) the lock file and the start. Two tests of the signals ran them in another process, nothing tested the restarts, the order of the shutdown or the lock.
+- **After:** `run_bot` (15) calls `_start_services`, `_restart_until_stopped` and `_stop_services`; `main` (18) calls `_exit_if_already_running`, `_write_lock` and `_remove_own_lock`. The behaviour is the same; only the log lines "Graceful shutdown" come once, not twice.
+- **How:** 23 tests in `tests/unit/test_main_entry_point.py` were written against the old code and pass on the old and on the new code. Ten errors put into the new code on purpose were all caught.
+- **Why:** step 1 of the refactoring plan, owner's request, 2026-12-24. This file keeps the bot running. Trading code is not touched.
+- **Not done:** two oddities are kept and described by tests: the first pause after a crash is 10 s while the log says 5 s, and a startup error that `main` logs as critical ends with exit code 0.
+
 ### 2026-12-24 — Core, Telegram: a trading cycle that does not work is reported (panel-liveness)
 - **Before:** an error of `run_cycle` was only in the log. `/status` said RUNNING and the plain reports went on. A server that was off or a panel that hung gave no signal. After a restart the panel said "Bot Online!" and not that trading had stopped.
 - **After:** after 10 minutes without a successful cycle (error, no prices, a hung cycle) one Telegram message with the reason, and one when it works again. `/status` shows the time of the last successful cycle. The greeting says that trading was on before the restart and is off now; it is not switched on by itself. With `EXTERNAL_PING_URL` the panel calls an outside service every minute, which tells the owner when the calls stop.

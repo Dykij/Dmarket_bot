@@ -49,7 +49,7 @@ cp .env.example .env
 | `TELEGRAM_ADMIN_IDS` (или устаревшая `TELEGRAM_ADMIN_ID`) | `src/telegram/control_bot/state.py:51,61` | Кто может управлять ботом; без неё панель не стартует |
 | `TELEGRAM_CHAT_ID` | `src/risk/error_reporter.py:272` | Куда слать отчёты об ошибках |
 | `HEALTH_PORT`, `HEALTH_HOST`, `HEALTH_USERNAME`, `HEALTH_PASSWORD` | `src/utils/health_server.py` | HTTP `/healthz`, `/readyz`, `/metrics`; выключен, пока `HEALTH_PORT` не задан; по умолчанию `127.0.0.1` |
-| `LOG_LEVEL` | `src/__main__.py:34` | `INFO` по умолчанию |
+| `LOG_LEVEL` | `src/__main__.py:40` | `INFO` по умолчанию |
 
 Из `.env.example` 2026-12-23 удалены 82 переменные: 81 ни на что не влияла, а `BOT_VERSION` подменяла версию бота. Из оставшихся бот не использует `OFI_ENABLED`, `PRICE_RANGE_MAX_TITLES` и `PRICE_RANGE_MAX_PAGES`. Старые `AUTO_BUY_ENABLED`, `DAILY_LIMIT`, `MAX_TRADE_VALUE` ничего не ограничивают, даже если остались в вашем `.env`: покупки ограничивают `DRY_RUN` и лимиты риска из раздела «Risk limits» в `.env.example`.
 
