@@ -121,7 +121,7 @@ async def test_t5_detailed_error_on_second_page_returns_nothing() -> None:
     page1 = {"items": [sample["items"][0]], "total": "2", "cursor": "c2"}
     client = _client(page1, RuntimeError("network timeout"))
 
-    assert await client.get_user_inventory_detailed("a8db", limit=1) == []
+    assert await client.get_user_inventory_detailed("a8db", limit=1) is None
 
     client_inv = _client(RuntimeError("404"))
     with pytest.raises(RuntimeError):

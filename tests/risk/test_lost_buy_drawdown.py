@@ -37,6 +37,7 @@ class _Bot(CycleOrchestrator, _InventoryMixin, _ResaleProdMixin):
         objects = [{"itemId": i, "title": t, "inMarket": True} for i, t in self.arrived]
         self.client.get_user_inventory = AsyncMock(return_value={"objects": objects, "cursor": None})
         await self._sync_real_inventory(game_id)
+        self._sales_checked = True  # nothing is sold here
 
     async def reconcile(self, cash: float) -> None:
         """A cycle that also compares the open rows with the real inventory (every 20th one)."""
@@ -232,6 +233,7 @@ async def test_item_shown_as_gone_does_not_confirm_the_false_peak(bot, status) -
 async def test_item_gone_without_a_refund_is_a_real_loss(bot) -> None:
     """Also when the account grew while the item was held: that peak was confirmed."""
     row = await _delivered(bot)
+    await bot.cycle(CASH - PRICE + 5.0)
     await bot.cycle(CASH - PRICE + 5.0)
     await bot.reconcile(CASH - PRICE + 5.0)
     bot.arrived = []

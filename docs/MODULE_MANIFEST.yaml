@@ -39,6 +39,7 @@ active:
   - src/core/cash.py
   - src/core/daily_briefing.py
   - src/core/event_shield.py
+  - src/core/held_money.py
   - src/core/live_shadow.py
   - src/core/resale_pipeline.py
   - src/core/sandbox_scenarios.py

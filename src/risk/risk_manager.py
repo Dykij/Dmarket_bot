@@ -22,6 +22,7 @@ Public API:
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -164,6 +165,12 @@ class RiskManager(_RiskStateStoreMixin):
         # see track_open_buys. The peak is the highest of them.
         self._equity_peaks: dict[frozenset[int], float] = {frozenset(): initial_equity_usd}
         self._open_buys: frozenset[int] = frozenset()
+        # The last equity read at the end of a cycle that had checked the sales, see settle_equity
+        self._last_reading: tuple[frozenset[int], float] | None = None
+        # Money the bot cannot explain with its own trades, and for each open buy the lowest value of
+        # it since the buy or its last confirmation, with the largest rise from there: maybe a refund
+        self._external: float | None = None
+        self._rises: dict[int, tuple[float, float]] = {}
         self._current_equity: float = initial_equity_usd
         self._current_drawdown_pct: float = 0.0
         self._max_drawdown_seen: float = 0.0
@@ -307,7 +314,6 @@ class RiskManager(_RiskStateStoreMixin):
             if available_cash_usd is not None:
                 effective_balance = available_cash_usd
             else:
-                from src.config import Config
                 effective_balance = current_equity_usd - float(getattr(Config, "BALANCE_RESERVE_USD", 0.0))
             if proposed_size_usd > effective_balance:
                 self._daily_blocked += 1
@@ -595,12 +601,59 @@ class RiskManager(_RiskStateStoreMixin):
             self._drawdown_freeze_active = False
 
     def _update_equity(self, current_equity_usd: float) -> None:
-        """Update peak/current equity and recompute drawdown."""
+        """Update the current equity and recompute drawdown.
+
+        In DRY_RUN the cash and the rows change together, so every reading may be the peak. With real
+        money only the first one is: the others wait for settle_equity.
+        """
         self._current_equity = current_equity_usd
-        self._set_equity_peaks([*self._equity_peaks.items(), (self._open_buys, current_equity_usd)])
+        if Config.DRY_RUN or self._peak_equity <= 0:
+            self._set_equity_peaks([*self._equity_peaks.items(), (self._open_buys, current_equity_usd)])
         self._recompute_drawdown()
         # Not in track_open_buys: there the cash may be older than the refund
         self._max_drawdown_seen = max(self._max_drawdown_seen, self._current_drawdown_pct / 100.0)
+
+    def settle_equity(self, external: float | None = None) -> None:
+        """The current equity was read after the sales were checked: let it raise the peak.
+
+        DMarket moves the money, the bot closes the rows, and in between an item is counted twice:
+        as money and as a row. So the peak takes only what two such readings in a row agree on.
+        `external` = cash + all buys of the bot - its net sales: trades do not change it, a refund does.
+        """
+        if Config.DRY_RUN:
+            return
+        reading = (self._open_buys, self._current_equity)
+        if self._last_reading is not None:
+            lower = min(reading, self._last_reading, key=lambda r: r[1])
+            self._set_equity_peaks([*self._equity_peaks.items(), lower])
+            self._recompute_drawdown()
+        self._last_reading = reading
+        if external is None:
+            return
+        # Buys open before the first reading (a state of an older version): their refund may already be
+        # in it, so all of their price may have come back, until the inventory confirms them
+        first_rise = math.inf if self._external is None else 0.0
+        settled = external if self._external is None else min(external, self._external)
+        self._external = external
+        for row_id in self._open_buys:
+            low, rise = self._rises.get(row_id, (settled, first_rise))
+            low = min(low, settled)
+            self._rises[row_id] = (low, max(rise, settled - low))
+
+    def _take_refunds(self, lost: dict[int, float]) -> dict[int, float]:
+        """How much of the price of each lost buy came back. One refund is not counted twice.
+
+        A refund takes the lower part of the growth of its buy (from low to low + rise). The other buys
+        lose only what they share with it: a buy made after the refund keeps all of its own growth.
+        """
+        refunds: dict[int, float] = {}
+        for lost_id, price in sorted(lost.items(), key=lambda x: x[1]):
+            start, grown = self._rises.pop(lost_id, (0.0, 0.0))
+            refund = refunds[lost_id] = min(price, grown)
+            for row_id, (low, rise) in self._rises.items():
+                used = max(0.0, min(start + refund, low + rise) - max(start, low))
+                self._rises[row_id] = (low + used, rise - used)
+        return refunds
 
     @property
     def _peak_equity(self) -> float:
@@ -615,7 +668,7 @@ class RiskManager(_RiskStateStoreMixin):
         best: dict[frozenset[int], float] = {}
         for buys, value in peaks:
             best[buys] = max(value, best.get(buys, value))
-        # Writing buys off lowers a peak by their prices, so a peak that is not higher than one
+        # Writing buys off lowers a peak by their refunds, so a peak that is not higher than one
         # counted with fewer of the same buys will never be above it
         self._equity_peaks = {
             buys: value for buys, value in best.items()
@@ -628,23 +681,36 @@ class RiskManager(_RiskStateStoreMixin):
     def confirm_buys(self, seen: set[int]) -> None:
         """These items are in the real inventory: the equity they were counted in so far was true."""
         self._set_equity_peaks((buys - seen, value) for buys, value in self._equity_peaks.items())
+        if self._last_reading is not None:
+            self._last_reading = (self._last_reading[0] - seen, self._last_reading[1])
+        if self._external is not None:
+            self._rises.update({row_id: (self._external, 0.0) for row_id in seen & self._open_buys})
 
     def track_open_buys(self, open_buys: set[int], lost: dict[int, float]) -> None:
         """Take the written-off buys (row id -> price) out of the equity they were counted in.
 
         A cancelled buy is refunded while its row is still open, and the equity holds its price twice.
-        Left in the peak, that sum is a false drawdown when the row is written off. If the money did
-        not come back, the peak from before the buy or its last confirmation stays: the loss is seen.
+        Left in the peak, that sum is a false drawdown when the row is written off. So the peaks lose
+        what came back, and the equity loses the whole price: money that did not come back is a loss.
         """
-        def price_of(buys: frozenset[int]) -> float:
-            return sum(lost.get(row_id, 0.0) for row_id in buys)
+        refunds = self._take_refunds(lost)
+
+        def sum_of(amounts: dict[int, float], buys: frozenset[int]) -> float:
+            return sum(amounts.get(row_id, 0.0) for row_id in buys)
 
         old_peak = self._peak_equity
-        self._current_equity -= price_of(self._open_buys)
+        self._current_equity -= sum_of(lost, self._open_buys)
         self._set_equity_peaks(
-            (buys & open_buys, value - price_of(buys)) for buys, value in self._equity_peaks.items()
+            (buys & open_buys, value - sum_of(refunds, buys)) for buys, value in self._equity_peaks.items()
         )
+        if self._last_reading is not None:
+            buys, value = self._last_reading
+            self._last_reading = (buys & open_buys, value - sum_of(refunds, buys))
         self._open_buys = frozenset(open_buys)
+        self._rises = {row_id: rise for row_id, rise in self._rises.items() if row_id in open_buys}
+        if self._external is not None:
+            for row_id in open_buys - self._rises.keys():
+                self._rises[row_id] = (self._external, 0.0)
         if lost:
             logger.info(f"[RiskManager] buys written off: peak ${old_peak:.2f} -> ${self._peak_equity:.2f}")
             self._recompute_drawdown()
@@ -652,4 +718,4 @@ class RiskManager(_RiskStateStoreMixin):
     def _recompute_drawdown(self) -> None:
         if self._peak_equity > 0:
             dd = (self._peak_equity - self._current_equity) / self._peak_equity
-            self._current_drawdown_pct = dd * 100.0
+            self._current_drawdown_pct = max(0.0, dd) * 100.0  # above a peak that is not settled yet

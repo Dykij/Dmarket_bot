@@ -92,32 +92,39 @@ class ResalePipeline:
 
     async def _fetch_reference_prices(
         self, unique_titles: list[str]
-    ) -> dict[str, float]:
-        cs_prices: dict[str, float] = {}
+    ) -> dict[str, float | None]:
+        """Title -> bid, 0 if there is none, None if the buy orders were not read."""
+        cs_prices: dict[str, float | None] = {}
         try:
             agg = await self.api.get_aggregated_prices(
                 Config.GAME_ID, titles=unique_titles
             )
             await correct_crossed_bids(self.api, Config.GAME_ID, agg)
             cs_prices = {
-                title: data.get("best_bid", 0.0) for title, data in agg.items()
+                title: data.get("best_bid", 0.0) if data.get("bid_known", True) else None
+                for title, data in agg.items()
             }
         except Exception as e:
             logger.warning(f"[RESALE] Aggregated prices fetch failed: {type(e).__name__}: {e}")
         return cs_prices
 
     def _build_ready_to_list(
-        self, candidates: list[dict[str, Any]], cs_prices: dict[str, float]
+        self, candidates: list[dict[str, Any]], cs_prices: dict[str, float | None]
     ) -> list[tuple[Any, float, float]]:
         ready_to_list: list[tuple[Any, float, float]] = []
         for item in candidates:
             title = item["hash_name"]
             buy_price = item["buy_price"]
-            reference_price = cs_prices.get(title, 0.0)
+            reference_price = cs_prices.get(title) or 0.0
             if reference_price <= 0:
                 # A price made up from the cost may be far below the market: auto-listing skips it too
                 # The client leaves out the titles of a failed request
-                reason = "нет обычной заявки на покупку" if title in cs_prices else "цены от DMarket не получены"
+                if title not in cs_prices:
+                    reason = "цены от DMarket не получены"
+                elif cs_prices[title] is None:
+                    reason = "список заявок не прочитан, попробуйте позже"
+                else:
+                    reason = "нет обычной заявки на покупку"
                 logger.warning(f"NOT LISTED: {title}: {reason}")
                 self.no_price = (*self.no_price, (title, reason))
                 continue
@@ -138,7 +145,7 @@ class ResalePipeline:
         return ready_to_list
 
     async def _handle_dry_run(
-        self, ready_to_list: list[tuple[Any, float, float]], cs_prices: dict[str, float]
+        self, ready_to_list: list[tuple[Any, float, float]], cs_prices: dict[str, float | None]
     ) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
         for item, sell_price, profit_pct in ready_to_list:

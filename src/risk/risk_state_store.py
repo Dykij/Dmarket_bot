@@ -19,6 +19,9 @@ class _RiskStateStoreMixin:
     _peak_equity: Any  # a property of RiskManager
     _equity_peaks: dict[frozenset[int], float]
     _open_buys: frozenset[int]
+    _last_reading: tuple[frozenset[int], float] | None
+    _external: float | None
+    _rises: dict[int, tuple[float, float]]
     # True: the saved state could not be read. Buys are blocked and nothing is saved over it.
     _state_restore_failed: bool = False
 
@@ -41,6 +44,9 @@ class _RiskStateStoreMixin:
                 "peak_equity": self._peak_equity,
                 "equity_peaks": [[sorted(buys), value] for buys, value in self._equity_peaks.items()],
                 "open_buys": sorted(self._open_buys),
+                "last_reading": self._last_reading and [sorted(self._last_reading[0]), self._last_reading[1]],
+                "external_money": self._external,
+                "rises": [[row_id, *rise] for row_id, rise in self._rises.items()],
                 "current_equity": self._current_equity,
                 "daily_realized_pnl": self._daily_realized_pnl,
                 "daily_trade_count": self._daily_trade_count,
@@ -99,6 +105,10 @@ class _RiskStateStoreMixin:
             if state.get("equity_peaks"):  # absent in a state saved before 2026-12-24
                 self._equity_peaks = {frozenset(buys): value for buys, value in state["equity_peaks"]}
             self._open_buys = frozenset(state.get("open_buys", ()))
+            last = state.get("last_reading")
+            self._last_reading = (frozenset(last[0]), last[1]) if last else None
+            self._external = state.get("external_money")
+            self._rises = {row_id: (low, rise) for row_id, low, rise in state.get("rises", ())}
             self._current_equity = state.get("current_equity", self._current_equity)
             self._drawdown_freeze_active = state.get("drawdown_freeze_active", False)
             self._max_drawdown_seen = state.get("max_drawdown_seen", self._max_drawdown_seen)
@@ -109,7 +119,7 @@ class _RiskStateStoreMixin:
             # Recompute drawdown from restored peak
             if self._peak_equity > 0:
                 dd = (self._peak_equity - self._current_equity) / self._peak_equity
-                self._current_drawdown_pct = dd * 100.0
+                self._current_drawdown_pct = max(0.0, dd) * 100.0
             logger.info(
                 f"[RiskManager] Restored: peak=${self._peak_equity:.2f}, "
                 f"drawdown={self._current_drawdown_pct:.1f}%, "

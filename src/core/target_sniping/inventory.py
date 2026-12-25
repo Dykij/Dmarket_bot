@@ -17,6 +17,9 @@ from src.utils import clock
 
 logger = logging.getLogger("SnipingBot")
 
+# An empty inventory writes every open row off, so one such answer is not enough
+_EMPTY_ANSWERS = 3
+
 
 class _InventoryMixin:
     """v12.2 inventory status sync (trade_protected, reverted)."""
@@ -24,6 +27,7 @@ class _InventoryMixin:
     # These attributes are set on the instance by SnipingLoop.__init__
     client: Any  # DMarketAPIClient
     risk: Any
+    _empty_answers: int = 0  # empty inventories in a row
 
     # ------------------------------------------------------------------
     # v12.2 Phase 2.1: Inventory Status Sync (trade_protected, reverted)
@@ -43,7 +47,10 @@ class _InventoryMixin:
         try:
             # 1. Fetch detailed inventory from DMarket
             inv_items = await self.client.get_user_inventory_detailed(game_id, limit=100)
-            if not inv_items:
+            if inv_items is None:
+                return
+            self._empty_answers = 0 if inv_items else self._empty_answers + 1
+            if not inv_items and self._empty_answers < _EMPTY_ANSWERS:
                 return
 
             # Build set of real item IDs from DMarket

@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from src.config import Config
+from src.core.held_money import HeldMoney
 from src.core.target_sniping.item_utils import can_buy_and_resell
 from src.db.price_history import price_db
 from src.utils import clock
@@ -25,6 +26,7 @@ class _BatchPrepareMixin:
     liquidity: Any
     _failed_offer_ids: Any
     _permanent_failures: Any
+    _held: HeldMoney | None = None  # set by CycleOrchestrator._cycle_balance
 
     async def _prepare_execution_batch(
         self,
@@ -41,20 +43,23 @@ class _BatchPrepareMixin:
         # open inventory. None -> legacy: pre_trade_check gets available_balance.
         self._batch_equity_usd: float | None = None
         _equity_cash = current_balance if total_cash_usd is None else total_cash_usd
+        # Held sale money that the balance lacks: for the drawdown only, a buy must not grow by it
+        held_extra = self._held.extra if self._held else 0.0
         if hasattr(self, "risk"):
             try:
                 await price_db.run_in_thread(price_db.release_expired_funds)
                 equity_now = await price_db.run_in_thread(price_db.get_total_equity, _equity_cash)
                 if isinstance(equity_now, dict):
                     _cached_equity = equity_now  # Cache for pre-buy cap check below
-                    self.risk._update_equity(equity_now["total"])
-                    available_balance = max(0.0, current_balance - equity_now["frozen"])
+                    self.risk._update_equity(equity_now["total"] + held_extra)
+                    frozen = 0.0 if self._held and self._held.outside else equity_now["frozen"]
+                    available_balance = max(0.0, current_balance - frozen)
                     if total_cash_usd is not None:
                         self._batch_equity_usd = float(equity_now["total"])
-                    if equity_now["frozen"] > 0:
+                    if frozen > 0:
                         logger.info(
                             f"[FUNDS] ${available_balance:.2f} available / "
-                            f"${current_balance:.2f} total (${equity_now['frozen']:.2f} frozen in TP holds)"
+                            f"${current_balance:.2f} total (${frozen:.2f} frozen in TP holds)"
                         )
             except Exception as e:
                 logger.warning(f"Risk equity update failed (using raw balance): {e}")
@@ -173,7 +178,7 @@ class _BatchPrepareMixin:
                     risk_check = self.risk.pre_trade_check(
                         proposed_size_usd=item_data["base_price"],
                         current_equity_usd=(
-                            self._batch_equity_usd if self._batch_equity_usd is not None
+                            self._batch_equity_usd + held_extra if self._batch_equity_usd is not None
                             else available_balance
                         ),
                         game_id=game_id,

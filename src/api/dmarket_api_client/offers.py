@@ -134,7 +134,8 @@ class _OffersMixin:
 
         Returns a flat, unit-explicit shape: {"objects": [{offerId, assetId,
         title, status, price_usd, fee_usd | None, fee_percent | None,
-        finalization_time, closed_at}], "cursor": str | None}.
+        finalization_time, closed_at}], "cursor": str | None, "read": bool};
+        "read" is False if the answer is not a page of offers.
         """
         params: dict[str, Any] = {"Limit": limit}
         if cursor:
@@ -178,7 +179,8 @@ class _OffersMixin:
                     "closed_at": _num(t.get("OfferClosedAt")) or 0.0,
                 }
             )
-        return {"objects": objects, "cursor": res.get("Cursor") or None}
+        # "Total" alone is a page too: an empty list may come as null
+        return {"objects": objects, "cursor": res.get("Cursor") or None, "read": "Trades" in res or "Total" in res}
 
     async def create_sell_offers_batch(
         self, game_id: str, payload: list[dict[str, Any]]

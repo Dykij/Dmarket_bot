@@ -26,6 +26,7 @@ from typing import Any
 
 from src.config import Config
 from src.core.cash import get_account_cash
+from src.core.held_money import HeldMoney
 from src.core.daily_briefing import DailyBriefingScheduler
 from src.core.target_sniping.cycle_watch import CycleWatch
 from src.risk.dynamic_manager import DynamicRiskManager
@@ -327,9 +328,11 @@ class _SchedulerMixin:
         cheapest = Config.MIN_PRICE_USD
         cash: float | None = getattr(self, "_last_balance", None)  # None before the first full cycle
         if cash is not None:
-            spendable = max(0.0, cash - Config.BALANCE_RESERVE_USD) - held["frozen"]
+            known: HeldMoney | None = getattr(self, "_held", None)
+            frozen = 0.0 if known and known.outside else held["frozen"]  # the balance lacks it already
+            spendable = max(0.0, cash - Config.BALANCE_RESERVE_USD) - frozen
             if cheapest > min(spendable, cash * self.liquidity.rust_budget_pct):
-                on_hold = f", из них удержано после продаж ${held['frozen']:.2f}" if held["frozen"] > 0 else ""
+                on_hold = f", из них удержано после продаж ${frozen:.2f}" if frozen > 0 else ""
                 return BuyHalt("low_cash", f"мало денег для покупки: ${cash:.2f}{on_hold}", is_limit=True)
             spent = await price_db.run_in_thread(self.liquidity.get_today_spend)
             allowed = cash * self.liquidity.daily_limit_pct

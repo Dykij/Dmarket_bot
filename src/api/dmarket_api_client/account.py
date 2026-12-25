@@ -67,6 +67,10 @@ class _AccountMixin:
     # CycleOrchestrator._cycle_balance adds them; the backtest client moves its own cash.
     BALANCE_IGNORES_SIMULATED_TRADES: bool = True
 
+    # (usd, usdTradeProtected or None) in dollars of the last get_real_balance(); None if it
+    # answered from the cache. The backtest client does not declare it.
+    last_balance: tuple[float, float | None] | None = None
+
     async def get_real_balance(self) -> float:
         """Fetches the current USD & DMC balance. Supports Real Balance in Dry Run.
 
@@ -75,6 +79,7 @@ class _AccountMixin:
         look like a working account. Without a cache the error is raised too, unless
         DRY_RUN_BALANCE_FALLBACK is set explicitly (2026-12-16: the silent $1000 is gone).
         """
+        self.last_balance = None
         try:
             res = await self.make_request("GET", "/account/v1/balance")
             if not isinstance(res, dict):
@@ -107,6 +112,11 @@ class _AccountMixin:
             # Update cache on success
             type(self)._cached_balance = usd_balance
             type(self)._cached_balance_ts = clock.monotonic_ts()
+            try:
+                held = cents_to_usd(res["usdTradeProtected"])
+            except (KeyError, TypeError, ValueError):
+                held = None  # the field is not in the spec
+            self.last_balance = (usd_balance, held)
             return usd_balance
             
         except (KeyError, ValueError, TypeError) as e:
@@ -183,15 +193,16 @@ class _AccountMixin:
         limit: int = 100,
         cursor: str | None = None,
         basic: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, Any]] | None:
         """
         Fetch user inventory with FULL status info: trade_protected, reverted, FinalizationTime.
 
         Endpoint: GET /marketplace-api/v2/user/inventory (spec v2.0.0: gameId + limit 1..100, cursor).
         `basic` is kept in the signature for call compatibility and is not sent to v2.
 
-        Returns the WHOLE inventory or []: the caller marks every item missing from the answer
-        as phantom, so a partial list (a failed page, more than 10 pages) would lose real items.
+        Returns the WHOLE inventory ([] = read and empty) or None: the caller marks every item missing
+        from the answer as phantom, so a partial list (a failed page, more than 10 pages) would lose
+        real items.
         """
         del basic  # unused in v2
         all_items: list[dict[str, Any]] = []
@@ -206,10 +217,13 @@ class _AccountMixin:
                 res = await self.make_request("GET", "/marketplace-api/v2/user/inventory", params=params)  # sel5:v2-path
             except Exception as e:
                 logger.warning(f"Detailed inventory fetch failed: {e}", exc_info=True)
-                return []
+                return None
 
             now = clock.now_ts()
-            items = (res or {}).get("items", (res or {}).get("objects", [])) or []
+            items = (res or {}).get("items", (res or {}).get("objects"))
+            if not isinstance(items, list):
+                logger.warning("Detailed inventory: the answer has no list of items, status sync skipped")
+                return None
             for it in items:
                 attrs = it.get("attributes") or {}
                 item_id = attrs.get("id", "")  # sel5:map-item-id
@@ -247,5 +261,5 @@ class _AccountMixin:
                 return all_items
 
         logger.warning(f"Detailed inventory is longer than {len(all_items)} items, status sync skipped")
-        return []
+        return None
 

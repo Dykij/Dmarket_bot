@@ -21,6 +21,7 @@ from typing import Any
 
 from src.config import Config
 from src.core.cash import get_account_cash
+from src.core.held_money import HeldMoney, watch_held_money
 from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.core.target_sniping.cycle_context import (
     CycleContext,  # noqa: F401
@@ -47,6 +48,10 @@ class CycleOrchestrator:
     self_reflection: Any
     _sales_cache: dict[str, Any]
     _fetch_cheapest_listings: Any
+    _held: HeldMoney | None = None  # None until the first balance answer
+    _held_extra: float = 0.0  # held sale money the last balance lacks, for the drawdown only
+    _balance_sure: bool = True  # the last balance is fresh and nothing is unclear about the held money
+    _sales_checked: bool = False  # this cycle has read the whole list of closed offers
 
     @staticmethod
     def _is_fresh_order(item: dict[str, Any], now: float, max_age_sec: float) -> bool:
@@ -71,7 +76,22 @@ class CycleOrchestrator:
 
     async def _cycle_balance(self) -> float:
         """Cash of the account; in DRY_RUN the simulated trades are counted."""
-        return await get_account_cash(self.client)
+        cash = await get_account_cash(self.client)
+        self._held_extra, self._balance_sure = 0.0, True
+        if hasattr(type(self.client), "last_balance"):  # the backtest client has none
+            answer = self.client.last_balance
+            sure = answer is not None  # else it is from the client's cache
+            if answer is not None:
+                try:
+                    self._held = await watch_held_money(self._held, *answer)
+                except Exception as e:
+                    logger.warning(f"[HELD] not checked: {type(e).__name__}: {e}")
+                    sure = False  # the held money may be missing from the equity
+            if self._held is not None:
+                self._held_extra = self._held.extra
+                sure = sure and not self._held.unclear
+            self._balance_sure = sure
+        return cash
 
     async def _track_open_buys(self) -> None:
         """Tell the risk manager which buys may still be cancelled and which were written off."""
@@ -86,6 +106,7 @@ class CycleOrchestrator:
         """Stage 1: Prepare cycle — counters, balance."""
         self.deep_scan_counter += 1
         self.reprice_counter += 1
+        self._sales_checked = False
         ctx.is_fresh_cycle = self.deep_scan_counter % 5 == 0
         ctx.cursor_key = f"dmarket_cursor_{ctx.game_id}"
 
@@ -100,7 +121,9 @@ class CycleOrchestrator:
         # open inventory at cost. Cash alone would turn every buy into a "drawdown".
         try:
             equity_now = await price_db.run_in_thread(price_db.get_total_equity, ctx.current_balance)
-            ctx.current_equity = float(equity_now["total"]) if isinstance(equity_now, dict) else None
+            ctx.current_equity = (
+                float(equity_now["total"]) + self._held_extra if isinstance(equity_now, dict) else None
+            )
         except Exception as e:
             logger.warning(f"[EQUITY] cycle equity read failed: {e}")
             ctx.current_equity = None
@@ -538,7 +561,10 @@ class CycleOrchestrator:
             # Without the balance the cash would count as $0: a false drawdown, saved to the DB
             if balance_known and hasattr(self, 'risk') and hasattr(self.risk, '_update_equity'):
                 equity_end = await price_db.run_in_thread(price_db.get_total_equity, ctx.balance_after)
-                self.risk._update_equity(float(equity_end["total"]))
+                self.risk._update_equity(float(equity_end["total"]) + self._held_extra)
+                if self._sales_checked and self._balance_sure:
+                    bought, sold = await price_db.run_in_thread(price_db.get_trade_totals)
+                    self.risk.settle_equity(ctx.balance_after + self._held_extra + bought - sold)
         except Exception as e:
             # The drawdown limits work from this number
             logger.warning(f"[EQUITY] update failed: {type(e).__name__}: {e}")

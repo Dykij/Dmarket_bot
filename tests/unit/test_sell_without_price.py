@@ -11,6 +11,9 @@ import pytest
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
 from src.core import resale_pipeline
+from src.core.target_sniping import resale_prod
+from src.core.target_sniping.crossed_bids import correct_crossed_bids
+from src.core.target_sniping.resale_prod import _ResaleProdMixin
 from src.db.price_history.core import PriceHistoryDB
 from src.telegram.control_bot.commands import views
 
@@ -108,3 +111,50 @@ async def test_items_without_a_bid_do_not_use_up_the_places_of_sell(db, monkeypa
     listed = db.state_conn.execute("SELECT hash_name FROM virtual_inventory WHERE status = 'listed' ORDER BY id")
     assert [r["hash_name"] for r in listed] == ["T5", "T6", "T7", "T8", "T9"]  # still five at most
     assert "Listed 5 item(s)" in text
+
+
+UNREAD = "список заявок не прочитан, попробуйте позже"
+CROSSED = {"best_bid": 25.0, "best_ask": 20.0}
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_unread_buy_orders_are_no_price_to_sell_at(db, monkeypatch, dry_run) -> None:
+    monkeypatch.setattr(Config, "DRY_RUN", dry_run)
+    text, client = await _sell(monkeypatch, {TITLE: dict(CROSSED)}, None)
+    client.batch_create_offers_v2.assert_not_called()
+    assert _row(db)[0] == "idle"
+    assert UNREAD in text and TITLE in text
+
+
+async def test_special_bid_with_an_ordinary_one_below(db, monkeypatch) -> None:
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    await _sell(monkeypatch, {TITLE: dict(CROSSED)}, 15.0)
+    assert _row(db) == ("listed", 15.0)
+
+
+@pytest.mark.parametrize(("ordinary", "listed"), [(None, False), (15.0, True)])
+async def test_auto_listing_waits_for_the_buy_orders(db, monkeypatch, caplog, ordinary, listed) -> None:
+    monkeypatch.setattr(Config, "DRY_RUN", False)
+    monkeypatch.setattr(resale_prod, "price_db", db)
+    prices = {TITLE: dict(CROSSED)}
+    client = MagicMock(
+        get_ordinary_bid=AsyncMock(return_value=ordinary),
+        create_sell_offers_batch=AsyncMock(return_value={"offers": [{"id": "o1", "assetId": "a1"}]}),
+    )
+    monkeypatch.setattr(resale_prod, "_get_notifier", lambda: MagicMock(listed=AsyncMock()))
+    await correct_crossed_bids(client, "a8db", prices)
+    seller = _ResaleProdMixin()
+    seller.client, seller._current_agg_prices = client, prices
+    with caplog.at_level(logging.INFO, logger="SnipingBot"):
+        await seller._prod_list_unlocked(db.get_virtual_inventory("idle"), "a8db")
+    assert client.create_sell_offers_batch.called is listed
+    assert _row(db)[0] == ("listed" if listed else "idle")
+    assert any("buy orders" in r.getMessage() and "[RESALE]" in r.getMessage() for r in caplog.records) is not listed
+
+
+async def test_normal_book_is_not_marked() -> None:
+    prices = {TITLE: {"best_bid": 15.0, "best_ask": 20.0}}
+    client = MagicMock(get_ordinary_bid=AsyncMock())
+    await correct_crossed_bids(client, "a8db", prices)
+    client.get_ordinary_bid.assert_not_called()
+    assert prices == {TITLE: {"best_bid": 15.0, "best_ask": 20.0}}

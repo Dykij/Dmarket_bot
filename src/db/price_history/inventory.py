@@ -304,6 +304,17 @@ class _InventoryMixin:
         return {int(r["id"]) for r in open_rows}, {int(r["id"]): float(r["buy_price"]) for r in lost}
 
     @with_db_lock
+    def get_trade_totals(self) -> tuple[float, float]:
+        """What all real buys of the bot cost, in any status, and what its real sales brought after the fee."""
+        row = self.state_conn.execute(
+            "SELECT COALESCE(SUM(MAX(buy_price, 0)), 0) AS bought, "
+            "COALESCE(SUM(CASE WHEN status = 'sold' AND COALESCE(rollback_refund, 0) = 0 "
+            "THEN COALESCE(sell_price, 0) - COALESCE(fee_paid, 0) ELSE 0 END), 0) AS sold "
+            "FROM virtual_inventory WHERE simulated = 0"
+        ).fetchone()
+        return float(row["bought"]), float(row["sold"])
+
+    @with_db_lock
     def find_by_dm_item_id(self, dm_item_id: str) -> sqlite3.Row | None:
         """Look up virtual_inventory by DMarket's itemId (for inventory sync)."""
         if not dm_item_id:

@@ -116,6 +116,7 @@ class _ResaleProdMixin:
     """Production resale — real DMarket API calls."""
 
     client: Any
+    _sales_checked: bool
 
     async def _sync_real_inventory(self, game_id: str) -> int:
         """
@@ -229,8 +230,10 @@ class _ResaleProdMixin:
         )
         sold = [it for it in recent if it["dm_offer_id"] and not it["rollback_refund"]]
         if not listed and not sold:
+            self._sales_checked = True
             return 0
         detected = 0
+        whole_list = False
         # Follow the cursor until every listed or sold offer is found, the pages end,
         # the server repeats a cursor (ignores it) or a page adds nothing new.
         wanted = {it["dm_offer_id"] for it in (*listed, *sold) if it["dm_offer_id"]}
@@ -254,6 +257,7 @@ class _ResaleProdMixin:
                     closed_by_id[oid] = o  # v13.1: full record keyed by offerId
                     added += 1
             cursor = closed_resp.get("cursor")
+            whole_list = wanted.issubset(closed_by_id) or (not cursor and closed_resp.get("read", True))
             if (
                 not cursor
                 or cursor in seen_cursors
@@ -368,6 +372,7 @@ class _ResaleProdMixin:
                     )
             except Exception as e:
                 logger.debug(f"profit_tracker.record_sell failed: {e}")
+        self._sales_checked = whole_list
         return detected
 
     async def _sync_sold_offers(self, game_id: str) -> int:
@@ -448,7 +453,11 @@ class _ResaleProdMixin:
         for it in listable:
             title = it["hash_name"]
             if title not in asks:
-                asks[title] = (agg.get(title, {}) or {}).get("best_bid", 0.0)
+                price = agg.get(title, {}) or {}
+                asks[title] = price.get("best_bid", 0.0)
+                if price.get("bid_known") is False:
+                    logger.info(f"[RESALE] {title}: buy orders not read, listing waits for the next cycle")
+                    asks[title] = 0.0
 
         # Build payload: (row_id, dm_item_id, title, list_price, buy_price)
         payloads: list[tuple[int, str, str, float, float]] = []

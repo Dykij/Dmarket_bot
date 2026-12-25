@@ -132,6 +132,7 @@ src/
 │   ├── autonomous_scanner.py      # Main bot runner with retry/backoff
 │   ├── daily_briefing.py          # Daily P&L + risk report
 │   ├── event_shield.py            # Event-driven trading shield
+│   ├── held_money.py              # Is the sale money DMarket holds inside `usd` of the balance
 │   ├── supply_tracking.py         # Supply monitoring
 │   ├── limit_orders.py            # Limit order management
 │   ├── live_shadow.py             # Shadow trading engine
