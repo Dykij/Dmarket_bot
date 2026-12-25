@@ -46,7 +46,6 @@ fi
 # Strategy 2: check common locations
 if [ -z "$PROJECT_ROOT" ]; then
     for candidate in \
-        "/tmp/opencode/Dmarket_bot" \
         "$HOME/Dmarket_bot" \
         "$HOME/projects/Dmarket_bot" \
         "$HOME/repos/Dmarket_bot" \

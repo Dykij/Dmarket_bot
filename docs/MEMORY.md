@@ -18,9 +18,6 @@
 ## Guardrails & Enforcement Status
 - **Git Push Protection:** Guardrail is active. However, its enforcement status is **SOFT** (OS-level wrapper), not HARD (no SELinux/container enforcement). Bypassing is possible but strictly forbidden without explicit reasoning logged.
 - **Destructive Commands / Virtual Inventory:** Soft enforcement, relies on AI explicit confirmation and checking rules.
-- **Terminal Sandbox:** The Antigravity built-in sandbox (`enableTerminalSandbox`) is physically broken on the host (`connection reset by peer`), meaning hard OS-level isolation is not functioning. All tools are forced to use `BypassSandbox: true`. We rely purely on the OS wrappers mentioned above.
-- **Permission Engine:** (`.antigravity/settings.json`) подтверждённо блокирует `rm -rf`: тестовый файл `/tmp/testfile3` пережил попытку удаления командой `rm -rf`, blocked silently (без явного сообщения агенту).
-  - **Известное ограничение:** Реальный, единственно подтверждённый факт: тестовый файл `/tmp/testfile3` пережил попытку `rm -rf` (подтверждено прямым `ls -la` до и после, без посредничества агента). Механизм блокировки — не подтверждён напрямую (вероятно, `deny`-правило Permission Engine, но однозначного 'command denied' от системы не наблюдалось). Ранее записанное объяснение через 'OS-level PATH wrapper `~/bin/guardrails`' было полностью выдуманным — реальный `~/bin/guardrails/` содержит только несвязанный `git`-wrapper, физического перехватчика `rm` в системе не существует (подтверждено `find / -name rm`).
 
 ## Known Technical Debt & Test Failures (Date: 2026-08-26)
 - **test_value_pipelines_module_importable**: `tests/unit/test_core_pipeline.py::TestValuePipelines::test_value_pipelines_module_importable` fails with:
@@ -83,7 +80,6 @@ Isolated via regression-isolator and confirmed to exist on commit 935ba8d (befor
 - **ConfigWatcher does not update os.environ (FIXED 2026-09-22, commit 74bf934)**: `ConfigWatcher._apply()` now sets `os.environ[key] = value` synchronously after each successful `setattr(Config, key, ...)`. The `applied` flag pattern ensures `os.environ` is NOT touched when Pydantic float validation fails (ge/le constraints), keeping `Config` and `os.environ` in lockstep. 5 regression tests added in `tests/unit/test_config_watcher.py`. **Blast-radius analysis (PHASE 1)**: Blast radius was REAL (not purely theoretical). Two call-time `os.getenv()` reads were affected: `cycle_orchestrator.py:113` (`MAX_SNIPING_PRICE_USD`) and `risk_manager.py:117` (`MAX_DAILY_LOSS_USD`) — these now correctly see runtime `.env` changes. Module-level reads in `resale_constants.py` (`SELL_MIN_MARGIN_PCT`, `SELL_MAX_OPEN_LISTINGS`) and `item_intel.py` (`DISCOUNT_THRESHOLD_PCT`, `USE_DISCOUNT_FILTER`, `USE_CATEGORY_FILTER`, `USE_CROSS_WEAR_GUARD`) are evaluated once at import time and remain a separate architectural issue (not fixed here). E2E re-verified 2026-09-22: Config 5.0→15.0, os.environ stayed 5.0 (before fix); after fix both update to 15.0.
 
 - **mcp-server-sqlite is broken**: Fails with `AttributeError: 'Server' object has no attribute 'list_resources'`. Disabled in MCP config as `_sqlite_disabled_known_broken_see_MEMORY_md`. Waiting for an upstream fix or alternative.
-- **XML-тегирование секции Mandatory Artifacts**: Протестировано, значимого эффекта на однократном прогоне не обнаружено (агент всё ещё не читает MEMORY.md на старте и не создаёт plan/task). Гипотеза не подтверждена для данной версии Gemini/Antigravity.
 
 ## Incidents: AsyncIO Blocking Violations (Date: 2026-08-26)
 - **Incident 1: Blocking SQLite cleanup (Severity: ВЫСОКО)**
@@ -154,7 +150,6 @@ Isolated via regression-isolator and confirmed to exist on commit 935ba8d (befor
 - **Finding**: Обнаружено несколько "мёртвых" дубликатов конфигурационных и файловых структур, которые создают риск ложноположительных проверок (когда агент анализирует не тот файл, с которым реально работает бот).
 - **Instances**:
   - `data/dmarket_state.db` (рабочая, ~389MB) vs `dmarket-state-db/dmarket_state.db` (мёртвая пустышка, 0 байт).
-  - `docs/settings.json` vs `.antigravity/settings.json` (потенциальный риск, требует отдельной проверки).
 - **Action**: В будущем перед анализом состояния БД/конфигов всегда проверять `mtime`/размер файла и трассировать реальный путь инициализации в коде (например, через `Path(__file__)`), чтобы не читать мёртвые копии.
 
 ### 2026-09-23: Stop Discipline Violation (Otsebyatina)
@@ -164,7 +159,6 @@ Isolated via regression-isolator and confirmed to exist on commit 935ba8d (befor
 
 ## Technical Debt (2026-09-23)
 - `get_transaction_history` in `account.py` is orphaned. It is only referenced in a commented-out block in `src/core/target_sniping/inventory.py:95` (`# txs = await self.client.get_transaction_history(days=7, limit=50)`). This correlates with vulture's dead code warnings from yesterday. Should be removed in a separate PR.
-- **Infrastructure Limitation (2026-09-23)**: There is currently no built-in way to invoke a file-based subagent by explicitly passing a path to its `.md` file without using `define_subagent` to redefine it via string `system_prompt`. This means custom subagents defined in `.agents/agents/*.md` cannot be lazily loaded from disk natively by the platform, requiring manual re-definition. This is an open infrastructure limitation.
 - **Manual Verification Plan (2026-09-23)**: Upon the next non-DRY_RUN execution of `get_real_balance()` in production, manually cross-reference the `logger.info` output containing the `usdAvailableToWithdraw` and `balance` fields with the actual real balance visible on the DMarket website at that exact time. Only after this manual verification confirms the mapping should we consider relying on `usdAvailableToWithdraw` for the actual balance calculation.
 - **Process Violation (2026-09-23)**: список на удаление 26 patch/rewrite-скриптов был показан ПОСЛЕ фактического удаления (`rm` выполнен раньше `cat` в одной командной цепочке `&&`), а не до — нарушение правила показа списка с ожиданием подтверждения. Файлы, вероятно, безвредны (одноразовые, уже применённые libcst-скрипты), git-история `src/` не затронута, но процесс был неверным.
 - **Execution Duplicate Methods (2026-09-23)**: `_check_post_buy_advisory`, `_simulate_dry_run_execution`, and `_record_execution_outcome` were duplicated exactly in `src/core/target_sniping/execution.py` (lines 391/417/573 and 643/669/825). They were identical copies (copy-paste trash), silently overwriting each other in Python, causing inflated complexity metrics but no logic bug. Removed the second set.

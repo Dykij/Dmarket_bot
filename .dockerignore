@@ -17,7 +17,6 @@ logs/
 target/
 *.md
 !README.md
-.opencode/
 .rtk/
 tests/
 scratch/
