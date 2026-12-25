@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import asdict, dataclass, replace
+from typing import Any
 
 from src.config import Config
 from src.db.price_history import price_db
@@ -86,3 +87,18 @@ async def watch_held_money(state: HeldMoney | None, usd: float, held: float | No
     if after != before:
         await price_db.run_in_thread(price_db.save_state, _KEY, json.dumps(asdict(after)))
     return after
+
+
+async def account_equity(client: Any, cash: float) -> dict[str, float]:
+    """price_db.get_total_equity for Telegram, with the held money that the balance lacks.
+
+    `client` has just read the balance. If that came from its cache, the last saved sum is taken.
+    """
+    equity = await price_db.run_in_thread(price_db.get_total_equity, cash)
+    state = await _load()
+    answer = getattr(client, "last_balance", None)
+    if answer is not None and answer[1] is not None:
+        state = replace(state, held=answer[1])
+    if state.outside:
+        equity = {**equity, "available": cash, "total": equity["total"] + state.extra}
+    return equity

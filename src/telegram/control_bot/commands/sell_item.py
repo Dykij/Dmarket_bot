@@ -53,6 +53,9 @@ def _find_unlocked_idle_row(row_id: int) -> dict[str, Any] | None:
     return None
 
 
+_BIDS_UNREAD = "Список заявок не прочитан, попробуйте позже."
+
+
 async def prepare_sell_item(
     client: Any, row_id: int
 ) -> tuple[str, InlineKeyboardMarkup | None]:
@@ -77,8 +80,10 @@ async def prepare_sell_item(
     except Exception as e:
         logger.warning(f"[SELL-ITEM] Price fetch failed for {hash_name}: {e}")
 
-    bid = float((agg.get(hash_name) or {}).get("best_bid") or 0)
-    if bid <= 0:
+    price = agg.get(hash_name) or {}
+    unread = price.get("bid_known") is False  # best_bid is the best offer then
+    bid = float(price.get("best_bid") or 0)
+    if unread or bid <= 0:
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
@@ -94,7 +99,7 @@ async def prepare_sell_item(
         text = (
             f"🎯 {excl_mark}`{safe_name}`\n\n"
             f"Buy price: ${buy_price:.2f}\n"
-            f"No current bid — not selling."
+            f"{_BIDS_UNREAD if unread else 'No current bid — not selling.'}"
         )
         return text, kb
 
@@ -150,7 +155,10 @@ async def _execute_sell_item_once(client: Any, row_id: int) -> dict[str, Any]:
     except Exception as e:
         logger.warning(f"[SELL-ITEM] Price fetch failed for {hash_name}: {e}")
 
-    bid = float((agg.get(hash_name) or {}).get("best_bid") or 0)
+    price = agg.get(hash_name) or {}
+    if price.get("bid_known") is False:
+        return {"sold": 0, "reason": "bid_unknown", "price": None, "exclusive": is_exclusive}
+    bid = float(price.get("best_bid") or 0)
     if bid <= 0:
         return {"sold": 0, "reason": "no_bid", "price": None, "exclusive": is_exclusive}  # sel3:si-no-bid
 
@@ -277,6 +285,8 @@ async def cb_sell_item_confirm(
         await show_result(callback.message, "❌ Item is not available (locked, already listed, or sold).")
     elif reason == "in_progress":
         logger.info("[SELL-ITEM] duplicate confirm for row %s ignored", callback_data.row_id)
+    elif reason == "bid_unknown":
+        await show_result(callback.message, f"❌ {_BIDS_UNREAD}")
     elif reason == "no_bid":
         await show_result(callback.message, "❌ No current bid — not selling.")
     else:

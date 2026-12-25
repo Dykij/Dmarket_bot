@@ -26,7 +26,7 @@ from typing import Any
 
 from src.config import Config
 from src.core.cash import get_account_cash
-from src.core.held_money import HeldMoney
+from src.core.held_money import HeldMoney, account_equity
 from src.core.daily_briefing import DailyBriefingScheduler
 from src.core.target_sniping.cycle_watch import CycleWatch
 from src.risk.dynamic_manager import DynamicRiskManager
@@ -112,6 +112,7 @@ class _SchedulerMixin:
                     self.briefing_scheduler = DailyBriefingScheduler(
                         risk=self.risk,
                         get_balance=lambda: get_account_cash(self.client),
+                        get_equity=lambda cash: account_equity(self.client, cash),
                         get_halt=self.buy_halt,
                     )
                     # Briefing runs as a background task within the group

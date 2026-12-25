@@ -87,7 +87,11 @@ class _ResaleDryMixin:
         for item in items:
             title = item["hash_name"]
             buy_price = float(item["buy_price"] or 0)
-            best_bid = float((agg.get(title) or {}).get("best_bid") or 0)
+            price = agg.get(title) or {}
+            if price.get("bid_known") is False:
+                logger.info(f"[SIM] {title}: buy orders not read, listing waits for the next cycle")
+                continue
+            best_bid = float(price.get("best_bid") or 0)
             target_sell = _min_list_price(
                 buy_price, LIST_MIN_MARGIN_PCT, get_total_fee_rate(title, best_bid)
             )

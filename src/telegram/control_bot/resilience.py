@@ -27,6 +27,7 @@ from aiogram.exceptions import TelegramBadRequest
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.config import Config
 from src.core.cash import with_simulated_trades
+from src.core.held_money import account_equity
 
 logger = logging.getLogger("TelegramControl.resilience")
 
@@ -215,13 +216,10 @@ async def read_db(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 async def fetch_equity() -> tuple[float, dict[str, float]]:
     """(balance reported by DMarket, equity). In DRY_RUN the equity counts the simulated trades."""
-    from src.db.price_history import price_db
-
     async with dmarket_client() as client:
         balance = float(await retry_async(lambda: client.get_real_balance(), operation="balance"))
         cash = await with_simulated_trades(client, balance)
-        equity = await read_db(price_db.get_total_equity, cash)
-        return balance, equity
+        return balance, await account_equity(client, cash)
 
 
 async def fetch_balance_data() -> dict | None:
