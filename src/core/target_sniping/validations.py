@@ -334,9 +334,11 @@ def evaluate_fee_slippage_tod(
     item_id: str | None = None,
     cs_ask_price: float | None = None,
 ) -> dict:
-    """Fee calculation with slippage, TOD adjustment, and arbitrage profit validation.
+    """Spread and profit checks after fees, with TOD adjustment.
 
-    Supports both intra-DMarket spread and cross-market underpriced opportunities.
+    Slippage is not counted, despite the name. fee_rate and current_margin are fractions;
+    the spread is best_bid - best_ask.
+    The cross-market branch needs cs_ask_price, which the bot never passes.
     Returns {"pass": bool, "reason": str|None}
     """
     from src.risk.price_validator import PriceValidationError, validate_arbitrage_profit

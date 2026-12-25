@@ -80,7 +80,11 @@ def sale_time_after_lock() -> float:
 
 
 def get_sell_fee_rate(title: str = "", price: float = 0.0, at: float | None = None) -> float:
-    """Sell fee (0.02 = 2%) for `title` sold at `price` USD at unix time `at` (default: now)."""
+    """Sell fee (0.02 = 2%) for `title` sold at `price` USD at unix time `at` (default: now).
+
+    UNKNOWN_FEE_RATE while the fee list is not loaded. To judge a purchase pass
+    at=sale_time_after_lock(): a reduced fee valid now may end before the item can be sold.
+    """
     if _schedule is None:
         return UNKNOWN_FEE_RATE
     when = clock.now_ts() if at is None else at

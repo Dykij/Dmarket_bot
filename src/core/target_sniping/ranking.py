@@ -211,7 +211,9 @@ def rank_candidates_by_spread(
     """
     v12.7: Rank items by volume-weighted spread score (P2-3).
 
-    Formula: score = spread_usd * sqrt(ask_count + bid_count)
+    Formula: score = net margin after the sell and withdrawal fees * sqrt(ask_count + bid_count)
+    The margin is measured from the ask, after the sell and withdrawal fees: the bot buys at the
+    ask and sells into the bid.
     This prioritizes items with both good spread AND reasonable volume,
     avoiding low-liquidity items that are hard to sell.
 

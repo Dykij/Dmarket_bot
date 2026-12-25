@@ -11,7 +11,11 @@ logger = logging.getLogger("SnipingBot")
 
 @dataclass
 class CycleContext:
-    """Shared state passed between pipeline stages."""
+    """Shared state passed between pipeline stages.
+
+    Money is in USD. current_balance is all the cash, effective_balance is the same without
+    BALANCE_RESERVE_USD. current_margin is a fraction, not percent.
+    """
     game_id: str = ""
     current_balance: float = 0.0
     effective_balance: float = 0.0

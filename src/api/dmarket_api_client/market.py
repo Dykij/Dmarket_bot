@@ -51,6 +51,8 @@ class _MarketMixin:
         Returns: {"items": [...], "total": N, "cursor": "..."}
         Supports: gameId, title, limit, cursor, priceFrom, priceTo,
                   orderBy, orderDir, treeFilters.
+        priceFrom, priceTo and the `priceCents` of the items are in cents.
+        title matches by prefix: the caller must compare the exact title.
 
         Title is passed as-is; signing matches the transmitted URL (core._prepare_request_params).
 
@@ -76,6 +78,8 @@ class _MarketMixin:
         """
         Batch fetch of best_bid + best_ask + count for up to 100 items per request.
         Returns: {title: {"best_ask": float, "best_bid": float, "ask_count": int, "bid_count": int}}
+        Prices are in dollars, 0.0 = no price. Titles of a failed request are absent: a missing title
+        means "price unknown", never zero.
 
         Parses via parse_aggregated_prices_from_dict (Python).
 
@@ -164,6 +168,10 @@ class _MarketMixin:
 
         Endpoint: GET /trade-aggregator/v1/last-sales
         Params: gameId, title, limit (<=20 per spec v2.0.0); days is accepted but not sent
+
+        `price` is in dollars; `side` is +1 for a purchase of an offer, -1 for a sale into a buy
+        order, None if unknown. [] is also returned when the request failed: it does not prove
+        that there were no sales.
         """
         try:
             params = {

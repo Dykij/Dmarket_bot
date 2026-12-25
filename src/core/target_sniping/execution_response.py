@@ -23,7 +23,12 @@ class _BuyResponseMixin:
         buy_response: Any,
         verified_buys: list[dict[str, Any]],
     ) -> tuple[set[str], list[dict[str, Any]]]:
-        """Parse the buy response to extract successful offers and acquired items."""
+        """Parse the buy response to extract successful offers and acquired items.
+
+        TxPending is not final but is handled like TxSuccess; the inventory sync closes a buy that
+        never arrives. Bought = started or success in `dmOffersStatus`; without that field every
+        offer of the request. Nothing is bought if the status is TxFailed or empty.
+        """
         successful_offer_ids = set()
         bought_items: list[dict[str, Any]] = []
         if isinstance(buy_response, dict):

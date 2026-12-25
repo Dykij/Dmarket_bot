@@ -391,8 +391,8 @@ class _ResaleProdMixin:
 
         Strategy:
         1. Group items by hash_name
-        2. For each unique title, fetch oracle price from cache (free)
-        3. If oracle says price > buy_price * (1 + min_margin), list it
+        2. For each unique title, take the DMarket best_bid of this cycle (no request)
+        3. List it only if the price keeps LIST_MIN_MARGIN_PCT after the sell and withdrawal fees
         4. Cap simultaneous listings to SELL_MAX_OPEN_LISTINGS
         5. Call create_sell_offers_batch in chunks of LIST_BATCH_SIZE
         6. Track success/failure per item

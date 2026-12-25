@@ -113,7 +113,10 @@ class SnipingLoop(  # type: ignore[misc]
         self._last_milestone: float = 0.0
 
     async def get_min_profit_margin(self) -> float:
-        """Dynamic margin: base * event multiplier + volatility regime adjustment."""
+        """Dynamic margin: max(floor, base + volatility regime adjustment) * event multiplier.
+
+        Returned as a fraction, while Config.MIN_SPREAD_PCT is in percent.
+        """
         # MIN_SPREAD_PCT already includes the self-reflection adjustment (scheduler.py)
         vol_adj = await self.self_reflection.get_volatility_regime_adjustment()
         adjusted = max(1.0, Config.MIN_SPREAD_PCT + vol_adj)

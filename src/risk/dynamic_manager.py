@@ -97,7 +97,10 @@ class DynamicRiskManager:
         v15.5: Calculates risk-adjusted execution amount using Hybrid Kelly+Volatility sizing.
 
         Source: arXiv:2508.16598 — Hybrid Kelly+VIX outperforms pure Kelly.
-        Formula: position_size = kelly_fraction × (1 - vol_regime_factor)
+
+        original_amount is the account equity in USD, not the item price; current_drawdown is a
+        fraction. None = soft halt, do not buy. Without a positive Kelly fraction the amount is
+        not reduced by Kelly.
         """
         # 1. SOFT HALT LOGIC
         if current_drawdown >= self.soft_halt_threshold:

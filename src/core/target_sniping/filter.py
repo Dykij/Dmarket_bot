@@ -50,6 +50,11 @@ class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _Fil
     def is_dirty_bs(attrs: dict[str, Any]) -> bool: ...  # type: ignore[empty-body]
 
     async def _extract_and_validate_base_data(self, item: dict) -> tuple[str, str, int, float] | None:
+        """Returns (title, offer id, price in cents, price in dollars).
+
+        None = do not buy: broken data, an offer already bought, a locked asset or a price below
+        MIN_PRICE_USD.
+        """
         title = get_item_title(item)
         # v2 uses "offerId"/"priceCents", v1 uses "itemId"/"price.USD"
         item_id = item.get("offerId", "") or item.get("itemId", "")
@@ -84,6 +89,11 @@ class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _Fil
         game_id: str,
         current_equity: float | None = None,
     ) -> bool:
+        """True = passed (in _check_advanced_market_risks True means skip). Amounts are in USD.
+
+        current_equity is cash with the reserve plus inventory, for the drawdown check;
+        None = the legacy check on current_balance.
+        """
         # --- v14.0 Bait/Spoof Detection ---
         bait_result = check_bait_detection(title, base_price)
         if not bait_result["pass"]:
@@ -257,8 +267,9 @@ class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _Fil
         Returns a dict {buy_offer, title, item_id, base_price, list_price,
         best_bid, best_ask} if the item passes all filters; None otherwise.
 
-        agg_prices: DMarket aggregated prices (best_bid, best_ask, counts)
-        only if the title is missing from the snapshots (selective mode miss).
+        agg_prices: DMarket aggregated prices (best_bid, best_ask, counts) in dollars;
+        a title missing there is never bought.
+        buy_offer.price.amount is a string in cents, every other price is in dollars.
         """
 
         base_data = await self._extract_and_validate_base_data(item)

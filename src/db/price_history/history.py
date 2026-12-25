@@ -53,6 +53,10 @@ class _HistoryMixin:
         return db_lock if db_lock is not None else contextlib.nullcontext()
 
     def get_recent_prices(self, hash_name: str, days: int = 7) -> list[tuple[float, float]]:
+        """(price in USD, Unix time) pairs, NEWEST FIRST: reverse them for EWMA and other time series.
+
+        These are best asks recorded by the bot, not sales.
+        """
         cutoff = clock.now_ts() - (days * 86400)
         with self._history_lock_ctx():
             rows = self.history_conn.execute(

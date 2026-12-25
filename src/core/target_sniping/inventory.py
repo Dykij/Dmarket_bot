@@ -39,7 +39,9 @@ class _InventoryMixin:
 
         1. Updates asset_status table (trade_protected, reverted, active)
         2. Detects phantom items (in virtual_inventory but not in real inventory)
-        3. Cross-checks transaction history for rollbacks
+
+        Does nothing in DRY_RUN. An unread inventory (None) or fewer than _EMPTY_ANSWERS empty
+        answers in a row write nothing off: a failure must not turn items into phantoms.
         """
         if Config.DRY_RUN:
             return

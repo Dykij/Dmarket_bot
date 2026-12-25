@@ -270,6 +270,10 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
         self._secure_zero(raw_secret)
         raise RuntimeError("No signing key available for Ed25519 signature")
     def _simulate_dry_run(self, method: str, path: str) -> dict | None:
+        """None = send the request for real. Any dict, even an empty one, is a fake answer: nothing is sent.
+
+        In DRY_RUN every mutating request gets one; it holds no offer ids, and for a purchase it is empty.
+        """
         is_write_op = _is_mutation(method, path)
         if is_write_op and Config.DRY_RUN:
             logger.info(f"🧪 [DRY RUN] Simulating {method} to {path}")

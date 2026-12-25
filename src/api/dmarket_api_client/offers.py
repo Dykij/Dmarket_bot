@@ -27,6 +27,7 @@ class _OffersMixin:
         """Fetches items the user currently has listed for sale.
 
         Endpoint: GET /marketplace-api/v2/user/offers (spec v2.0.0)
+        `objects[].price["USD"]` is a string in CENTS despite its name (a copy of `priceCents`).
         """
         params = {"gameId": game_id, "limit": limit}
         if cursor:
@@ -84,6 +85,9 @@ class _OffersMixin:
 
         Endpoint: POST /marketplace-api/v2/offers:batchUpdate
         Body: {"requests": [{"offerId": "...", "priceCents": 12345}, ...]}
+
+        edits: `offer_id` and `new_price_usd` in dollars (converted to cents here).
+        An answer without an error may still refuse single offers in `failed[]`.
         """
         requests = []
         for e in edits:

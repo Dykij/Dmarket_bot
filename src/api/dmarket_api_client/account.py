@@ -72,12 +72,11 @@ class _AccountMixin:
     last_balance: tuple[float, float | None] | None = None
 
     async def get_real_balance(self) -> float:
-        """Fetches the current USD & DMC balance. Supports Real Balance in Dry Run.
+        """USD balance in dollars, asked from DMarket in DRY_RUN too.
 
-        v16.3: Caches last known real balance. On API failure, uses the cached
-        value. Cache TTL = 5 minutes. 401/403 always raises: a rejected key must not
-        look like a working account. Without a cache the error is raised too, unless
-        DRY_RUN_BALANCE_FALLBACK is set explicitly (2026-12-16: the silent $1000 is gone).
+        `last_balance` stays None unless DMarket answered. On a failure: the last real balance while
+        younger than _BALANCE_CACHE_TTL, then (DRY_RUN only) DRY_RUN_BALANCE_FALLBACK, else raises.
+        401/403 always raises: a rejected key must not look like a working account.
         """
         self.last_balance = None
         try:

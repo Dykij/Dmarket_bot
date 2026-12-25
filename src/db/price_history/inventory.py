@@ -226,6 +226,10 @@ class _InventoryMixin:
     @with_db_retry(operation_name="record_virtual_sale")
     @with_db_lock
     def record_virtual_sale(self, item_id: int, sell_price: float, fee_paid: float) -> None:
+        """sell_price is before the fee, fee_paid is an amount in USD, not a rate.
+
+        Profit is 0 for a row with buy_price 0 (the owner's own item). An unknown id is ignored.
+        """
         with self.state_conn:
             row = self.state_conn.execute(
                 "SELECT buy_price FROM virtual_inventory WHERE id = ?", (item_id,)

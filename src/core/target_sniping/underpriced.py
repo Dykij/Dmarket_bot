@@ -37,9 +37,11 @@ async def is_dmarket_underpriced(
     """
     Check if a DMarket listing is underpriced vs recent market reference.
 
-    Uses price_db history first (avoids DMarket /last-sales auth issues),
+    Uses price_db history first (best asks recorded by the bot, not sales),
     then falls back to DMarket last-sales if available. Returns
     {"underpriced": bool, "reference_price": float, "margin_pct": float}.
+    reference_price is before the sell fee, margin_pct (percent) is after it.
+    "underpriced": False also means too little data.
     """
     result = {"underpriced": False, "reference_price": 0.0, "margin_pct": 0.0}
 

@@ -21,4 +21,8 @@ async def with_simulated_trades(client: Any, balance: float) -> float:
 
 
 async def get_account_cash(client: Any) -> float:
+    """Cash in dollars, BALANCE_RESERVE_USD included; in DRY_RUN the simulated trades are counted.
+
+    After a failed request it may rest on the last known balance; raises if get_real_balance does.
+    """
     return await with_simulated_trades(client, float(await client.get_real_balance()))

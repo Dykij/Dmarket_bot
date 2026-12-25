@@ -60,7 +60,11 @@ def _is_drawdown_freeze_enabled() -> bool:
 
 @dataclass
 class RiskState:
-    """Snapshot of the current risk posture (for /status and briefings)."""
+    """Snapshot of the current risk posture (for /status and briefings).
+
+    *_pct fields are in percent. max_drawdown_pct is the largest drawdown seen; in RiskManager
+    the same name is the limit.
+    """
     daily_loss_usd: float = 0.0  # deprecated — use daily_realized_pnl
     daily_realized_pnl: float = 0.0  # can be positive (profit) or negative (loss)
     daily_loss_limit_usd: float = 0.0

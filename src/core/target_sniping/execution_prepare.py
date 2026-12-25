@@ -36,6 +36,11 @@ class _BatchPrepareMixin:
         game_id: str,
         total_cash_usd: float | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
+        """Returns (buys that passed every check, cash available for them in USD).
+
+        A failed price check drops the buy. current_balance is without the reserve, total_cash_usd
+        with it. In DRY_RUN the risk check is not here but in _simulate_dry_run_execution.
+        """
         # v13.1: Calculate available balance (excludes frozen TP-held funds)
         available_balance = current_balance
         _cached_equity = None  # BUG-15 FIX: Cache equity to avoid redundant DB calls

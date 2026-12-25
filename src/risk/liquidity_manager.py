@@ -62,6 +62,8 @@ class LiquidityManager:
         Check if the spend satisfies all quantitative constraints.
 
         ``pending`` is money already promised to other buys of the same batch.
+        total_balance is all the cash, reserve included. The *_pct limits are fractions;
+        rust_budget_pct also limits one CS2 purchase, despite its name.
         """
         self._load_from_db()
         today = self._get_today()

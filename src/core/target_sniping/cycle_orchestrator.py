@@ -138,6 +138,10 @@ class CycleOrchestrator:
 
         return ctx
     async def _fetch_and_set_aggregated_prices(self, ctx: CycleContext) -> bool:
+        """False = no prices, the cycle must not trade.
+
+        Also fills _current_agg_prices, which selling and the stop-loss read.
+        """
         try:
             ctx.agg_prices = await self.client.get_aggregated_prices(
                 ctx.game_id, titles=Config.TRACKED_TITLES

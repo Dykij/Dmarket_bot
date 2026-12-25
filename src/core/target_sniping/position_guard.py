@@ -357,7 +357,10 @@ class _PositionGuardMixin:
         }
 
     async def _get_current_price(self, hash_name: str, use_bid: bool = False) -> float:
-        """Get current market price from DMarket aggregated prices."""
+        """Price in USD from the aggregated prices of this cycle; no request is sent.
+
+        0.0 = unknown, not a price: check for it before comparing or selling.
+        """
         agg = getattr(self, '_current_agg_prices', {})
         data = agg.get(hash_name, {})
         if use_bid:

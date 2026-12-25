@@ -124,7 +124,11 @@ class _ValueLayersMixin:
         list_price: float,
         is_sandbox: bool,
     ) -> tuple[float, bool] | None:
-        """Apply value detection layers to list price and determine if rare."""
+        """Apply value detection layers to list price and determine if rare. None = do not buy.
+
+        list_price is in USD, an estimate for the purchase and its report: the sale ignores the premiums.
+        is_rare=True marks the bought item exclusive: the bot never sells it by itself.
+        """
         attrs = get_rarity_attributes(item)
         
         list_price, is_rare = self._apply_float_and_dirty_premiums(title, list_price, attrs, is_sandbox)

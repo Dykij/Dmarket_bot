@@ -20,8 +20,11 @@ async def calculate_list_price(
 ) -> float:
     """
     Apply sequential price modifiers (Avellaneda-Stoikov reservation price,
-    VWAP bands, DOM gap) to the oracle reference price, then compute the
+    VWAP bands, DOM gap) to the reference price, then compute the
     final list price with discount.
+
+    Prices are in USD. cs_price is the DMarket best_bid; target_sell is the lowest price with the
+    required margin after the fee, the result is never below it.
     """
     # v14.1 A-S (Avellaneda-Stoikov) — inventory-aware reservation price
     if Config.AS_ENABLED:
