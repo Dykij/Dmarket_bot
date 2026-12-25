@@ -22,7 +22,7 @@
 
 Бот работает исключительно внутри DMarket (`src/core/target_sniping/`):
 - **Ранее:** `oracle` (`oracle_ask`, внешние площадки) → заменено на DMarket-only логику (`agg_prices` в `src/core/target_sniping/filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; дочистка в `cb70b75`–`36de495`, 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket без внешних оракулов.
-- Комиссия в торговых решениях: реальная по названию из `/exchange/v1/customized-fees` (`src/utils/fee_utils.py:77`), вне списка и при сбое 10% (`:28`). `Config.FEE_RATE` = 5% в решениях не участвует (с 2026-12-16).
+- Комиссия в торговых решениях: реальная по названию из `/exchange/v1/customized-fees` (`src/utils/fee_utils.py:82`), вне списка и при сбое 10% (`:28`). `Config.FEE_RATE` = 5% в решениях не участвует (с 2026-12-16).
 - 6-недельный `DRY_RUN` тест OBI/OFI (`src/collector/obi_collector.py`, сбор 2026-10-08…11-19, остановлен 2026-11-21) значимого сигнала не выявил (решение владельца).
 
 ## Состояние экспериментальных модулей
@@ -46,8 +46,8 @@
 |----------|----------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура v14.9 Value Scanner Engine |
 | [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Полная спецификация DMarket API v2 |
-| [API_COMPLETE_REFERENCE.md](API_COMPLETE_REFERENCE.md) | Краткий справочник всех API эндпоинтов |
-| [TELEGRAM_BOT_API.md](TELEGRAM_BOT_API.md) | Документация Telegram Bot API |
+| `API_COMPLETE_REFERENCE.md` (удалён 2026-12-11) | Краткий справочник всех API эндпоинтов |
+| `TELEGRAM_BOT_API.md` (удалён 2026-12-11) | Документация Telegram Bot API |
 | [SECURITY.md](SECURITY.md) | Руководство по безопасности |
 | [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker + bare metal) |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Решение типичных проблем |

@@ -3,7 +3,7 @@
 Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
 
 > **Tests:** 1912 passed (`DRY_RUN=true`)
-> **Fees:** real fee per title from `customized-fees` (`src/utils/fee_utils.py:77`), 10% outside the list; live read 2026-11-28: `defaultFee` 10%, `reducedFees` 2%.
+> **Fees:** real fee per title from `customized-fees` (`src/utils/fee_utils.py:82`), 10% outside the list; live read 2026-11-28: `defaultFee` 10%, `reducedFees` 2%.
 > **OBI/OFI 6-week test:** collected 2026-10-08…11-19, stopped 2026-11-21 — no economically significant signal (owner decision).
 
 ---
