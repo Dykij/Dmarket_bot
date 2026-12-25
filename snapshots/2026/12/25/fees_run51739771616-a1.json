@@ -1,0 +1,13 @@
+{
+  "complete": false,
+  "errors": {
+    "AK-47 | Aphrodite (Battle-Scarred)": "DMarketResponseError: 401, message='Authentication failed (401): {\"code\":\"Unauthorized\",\"message\":\"Authorization header is required\"}\\n', url="
+  },
+  "fees": null,
+  "fees_error": "DMarketResponseError: 401, message='Authentication failed (401): {\\n \"code\": \"Unauthorized\",\\n \"message\": \"Unauthorized\"\\n}', url='https://api",
+  "sales": 0,
+  "since_ts": 1798093832,
+  "start_ts": 1798180232,
+  "titles_ok": 0,
+  "truncated": []
+}
