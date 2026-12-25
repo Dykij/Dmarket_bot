@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-25 — Scripts: a check that could not start is removed (remove-sandbox-check) (`b973f214`)
+- **Before:** `scripts/sandbox_filter_check.py` (282 lines) imported `src.api.oracle_factory` (line 23) and `src.core.limit_orders` (line 25). Neither module is in the repository, so the script stopped at the import.
+- **After:** the script is deleted. `docs/reports/final_report.md` still names it: that report is a historical record.
+- **How:** one file deleted, no other code or test changed.
+- **Why:** owner's decision, Proceed-remove-sandbox-check, 2026-12-25.
+- **Verification:** on `b973f214`, `git grep sandbox_filter_check` finds only the two lines of `docs/reports/final_report.md`. The test suite was not run for this entry.
+
+### 2026-12-25 — Docs: line numbers and links follow the code (docs-refs) (`ffdf4937`)
+- **Before:** Current State in `docs/ARCHITECTURE.md` pointed at old lines, for example `DMarketAPIClient` at `core.py:135` instead of `:56`. It named collector 1.2, the workflow `obi-data-collection.yml` and the branch `data`. `docs/README.md` linked to two files deleted on 2026-12-11.
+- **After:** the line numbers match the code, the collector is 1.3 with `obi-collector.yml` and the branch `data-v2`. The two links in `docs/README.md` are plain names marked as deleted. `get_sell_fee_rate` is at `fee_utils.py:82` in all three documents.
+- **How:** `docs/ARCHITECTURE.md`, `docs/README.md`, `docs/STRATEGY_ROADMAP.md`: 12 lines replaced, no code changed.
+- **Why:** owner's decision, Proceed-docs-refs, 2026-12-25.
+- **Verification:** every `file:line` in the changed lines was opened again on `b973f214` and shows the named code. The test suite was not run for this entry.
+
 ### 2026-12-25 — Core, telegram: the rest of the unread bids and of the held money (four-questions-rest)
 - **Before:** when the buy orders of a title could not be read, `/sell_item` offered to sell at the best offer as if it were a bid, and auto-listing in DRY_RUN listed at it, which the live bot does not do. When the bot had found out that held sale money is not in `usd`, Telegram still took it from the available money a second time and left it out of the equity.
 - **After:** `/sell_item` shows no Sell button and answers «Список заявок не прочитан, попробуйте позже.», a confirmed sale stops with the same text. Auto-listing in DRY_RUN waits for the next cycle. With held money outside of `usd`, /balance, /portfolio, /status, /daily and the daily report show available = `usd` and an equity with the held money; the Frozen line stays.
