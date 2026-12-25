@@ -18,6 +18,13 @@ All notable changes to this project will be documented in this file.
 - **Why:** owner's decision, Proceed-docs-refs, 2026-12-25.
 - **Verification:** every `file:line` in the changed lines was opened again on `b973f214` and shows the named code. The test suite was not run for this entry.
 
+### 2026-12-25 — Infra: leftovers of the old agent tools are removed (infra-rebuild) (`5918cd4d`)
+- **Before:** the repository kept hook scripts and settings of agent tools that are no longer used: `difftastic_gate.sh`, `pre_danger_gate.sh`, `quality_enforcer.sh`, `stop_gate.sh`, `qartez-bridge/` in `scripts/`, and `docs/settings.json`. Nothing in the repository called them.
+- **After:** these seven files are deleted. The lines about the old tools are gone from `.gitignore`, `.dockerignore` and `docs/MEMORY.md`, and `start_telegram_bot.sh` no longer looks for the bot in `/tmp/opencode/Dmarket_bot`.
+- **How:** 11 files, 212 lines deleted, none added. `src/` and `tests/` are untouched.
+- **Why:** owner's decision, 2026-12-25.
+- **Verification:** `git grep` on `b973f214` finds none of the deleted script names. The full suite on `66a3186f`, which includes this commit: 2873 passed, and 1 passed for the test that runs alone. CI on `66a3186f`: all six jobs passed.
+
 ### 2026-12-25 — Core, telegram: the rest of the unread bids and of the held money (four-questions-rest)
 - **Before:** when the buy orders of a title could not be read, `/sell_item` offered to sell at the best offer as if it were a bid, and auto-listing in DRY_RUN listed at it, which the live bot does not do. When the bot had found out that held sale money is not in `usd`, Telegram still took it from the available money a second time and left it out of the equity.
 - **After:** `/sell_item` shows no Sell button and answers «Список заявок не прочитан, попробуйте позже.», a confirmed sale stops with the same text. Auto-listing in DRY_RUN waits for the next cycle. With held money outside of `usd`, /balance, /portfolio, /status, /daily and the daily report show available = `usd` and an equity with the held money; the Frozen line stays.
