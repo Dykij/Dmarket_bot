@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-25 — Src: docstrings where a mistake costs money (docstrings) (`47cf1044`)
+- **Before:** units and failure values were not written down: `get_user_offers` returns cents under the key `USD`, `_get_current_price` returns 0.0 for an unknown price. Some docstrings contradicted the code: `rank_candidates_by_spread` named a formula without fees, `_sync_inventory_statuses` promised a check of the transaction history, `_prod_list_unlocked` cited the removed oracle.
+- **After:** 30 docstrings say the unit, the meaning of None, 0.0, False and an empty list, and whether a balance includes `BALANCE_RESERVE_USD`. The contradicting texts are corrected.
+- **How:** docstrings only, 25 files in `src/`. No code or comment changed, `src/collector/` is untouched, no tests added.
+- **Why:** owner's decision, Proceed-docstrings, 2026-12-25.
+- **Verification:** the AST and the comments of the 25 files without docstrings equal those of `85109c1b`. Full suite: 2873 passed, and 1 passed for the test that runs alone.
+- **Not done:** 61 `file:line` references in skills and documents still point at the old lines. The code errors found on the way are not fixed. How DMarket answers in four cases was not checked against the live API.
+
 ### 2026-12-25 — Scripts: a check that could not start is removed (remove-sandbox-check) (`b973f214`)
 - **Before:** `scripts/sandbox_filter_check.py` (282 lines) imported `src.api.oracle_factory` (line 23) and `src.core.limit_orders` (line 25). Neither module is in the repository, so the script stopped at the import.
 - **After:** the script is deleted. `docs/reports/final_report.md` still names it: that report is a historical record.
