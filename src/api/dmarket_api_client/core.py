@@ -39,7 +39,7 @@ from src.utils.vault import vault  # noqa: F401  # backward compat re-export
 
 from .account import _AccountMixin
 from .backoff import BREAKER_GROUPS, CircuitBreaker, CircuitOpenError, CircuitState, breaker_group
-from .exceptions import DMarketResponseError, SecurityViolation  # noqa: F401  (re-exported)
+from .exceptions import DMarketResponseError, SecurityViolation, drop_request_headers  # noqa: F401  (re-exported)
 from .fees import _FeesMixin
 from .json_codec import _dumps
 from .market import _MarketMixin
@@ -410,7 +410,9 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
         except CircuitOpenError:
             logger.warning(f"Circuit breaker OPEN for {method} {path}, re-raising")
             raise
-        except aiohttp.ClientResponseError:
+        except aiohttp.ClientResponseError as e:
+            # Those of _handle_response_error and those of aiohttp itself, such as TooManyRedirects
+            drop_request_headers(e)
             raise
         finally:
             if is_probe:

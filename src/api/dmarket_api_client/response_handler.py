@@ -13,7 +13,7 @@ from src.api.dmarket_api_client.retry_policy import (  # noqa: F401
 )
 
 from .backoff import CircuitBreaker, CircuitState, breaker_group, should_trip
-from .exceptions import DMarketResponseError
+from .exceptions import DMarketResponseError, drop_request_headers
 from .json_codec import _loads
 from .rate_limiter import rate_limiter
 
@@ -46,6 +46,7 @@ class _ResponseMixin:
                 message=f"Auth failure: {text}",
                 headers=response.headers,
             )
+            drop_request_headers(auth_error)
             # A rejected key concerns every group. A group that is already OPEN is left alone:
             # failures of other endpoints would postpone its probe forever. A refusal of public
             # data says nothing about the key: the balance, asked every cycle, does.
@@ -90,15 +91,15 @@ class _ResponseMixin:
             # The wait itself is in _retry_wait: sleeping here would hold a request slot
 
         if should_trip(response.status):
-            self._breakers[breaker_group(path)].record_failure(
-                aiohttp.ClientResponseError(
-                    request_info=response.request_info,
-                    history=response.history,
-                    status=response.status,
-                    message=f"DMarket API Error: {text}",
-                    headers=response.headers,
-                )
+            api_error = aiohttp.ClientResponseError(
+                request_info=response.request_info,
+                history=response.history,
+                status=response.status,
+                message=f"DMarket API Error: {text}",
+                headers=response.headers,
             )
+            drop_request_headers(api_error)
+            self._breakers[breaker_group(path)].record_failure(api_error)
         dm_code, dm_message, dm_body = _parse_error_body(text)
         raise DMarketResponseError(
             request_info=response.request_info,

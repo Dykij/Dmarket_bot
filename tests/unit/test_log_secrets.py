@@ -17,7 +17,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
+from multidict import CIMultiDict, CIMultiDictProxy
 from tenacity import wait_none
+from yarl import URL
 
 from src.api.dmarket_api_client import DMarketAPIClient
 from src.api.dmarket_api_client import account as account_module
@@ -115,7 +117,8 @@ class _Refused:
         self.status = status
         self.headers = {"X-Answer": BODY}
         self.history = ()
-        self.request_info = SimpleNamespace(real_url="https://example.invalid", headers={"X-Request-Sign": "ab" * 64})
+        signed = CIMultiDictProxy(CIMultiDict({"X-Request-Sign": "ab" * 64}))
+        self.request_info = aiohttp.RequestInfo(URL("https://example.invalid"), "GET", signed)
 
     async def __aenter__(self) -> _Refused:
         return self
