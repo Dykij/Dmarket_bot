@@ -395,8 +395,10 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
         try:
             # Signed after the wait for a slot: DMarket rejects X-Sign-Date older than 2 minutes
             url, _, headers = await self._prepare_request_params(method, path, params, body)
+            # A redirect is an error: aiohttp would send the key and the signature to the new address
             async with session.request(
-                method, yarl.URL(url, encoded=True), headers=headers, json=body if body else None
+                method, yarl.URL(url, encoded=True), headers=headers, json=body if body else None,
+                allow_redirects=False,
             ) as response:
                 if response.status != 200:
                     text = await response.text()
@@ -411,7 +413,7 @@ class DMarketAPIClient(_ResponseMixin, _MarketMixin,
             logger.warning(f"Circuit breaker OPEN for {method} {path}, re-raising")
             raise
         except aiohttp.ClientResponseError as e:
-            # Those of _handle_response_error and those of aiohttp itself, such as TooManyRedirects
+            # Those of _handle_response_error and those of aiohttp itself, such as an unreadable answer
             drop_request_headers(e)
             raise
         finally:

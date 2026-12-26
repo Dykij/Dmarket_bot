@@ -17,6 +17,7 @@ import aiohttp
 import pytest
 from tenacity import RetryError
 
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.core.target_sniping.position_guard import _PositionGuardMixin
 
 P = "src.core.target_sniping.position_guard"
@@ -37,8 +38,8 @@ def _items(*assets: str):
     return [(_row(i + 1, a), 12.0, "test") for i, a in enumerate(assets)]
 
 
-def _http(status: int) -> aiohttp.ClientResponseError:
-    return aiohttp.ClientResponseError(MagicMock(), (), status=status, message="x")
+def _http(status: int) -> DMarketResponseError:
+    return DMarketResponseError(MagicMock(), (), status=status, message="x")
 
 
 @pytest.fixture()

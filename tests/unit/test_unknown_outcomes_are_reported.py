@@ -7,9 +7,9 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-import aiohttp
 import pytest
 
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.config import Config
 from src.core.target_sniping import position_guard as pg
 from src.core.target_sniping.position_guard import _PositionGuardMixin
@@ -52,8 +52,8 @@ def _guard(**answer) -> _PositionGuardMixin:
     return guard
 
 
-def _http(status: int) -> aiohttp.ClientResponseError:
-    return aiohttp.ClientResponseError(MagicMock(), (), status=status)
+def _http(status: int) -> DMarketResponseError:
+    return DMarketResponseError(MagicMock(), (), status=status)
 
 
 # ---- the buy time is unknown -----------------------------------------------------------

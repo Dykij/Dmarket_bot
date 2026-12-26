@@ -11,6 +11,8 @@ import logging
 import time
 from typing import Any
 
+import aiohttp
+
 from src.core.target_sniping.resale_pricing import calculate_list_price
 
 try:
@@ -21,6 +23,7 @@ except ImportError:
 
 from src.config import Config  # noqa: F401
 from src.core.target_sniping.resale_results import (  # noqa: F401
+    _is_definite_rejection,
     _is_unknown_outcome,
     _min_list_price,
     _parse_batch_create_results,
@@ -503,7 +506,10 @@ class _ResaleProdMixin:
             try:
                 resp = await self.client.create_sell_offers_batch(game_id, batch_payload)
             except Exception as e:
-                if _is_unknown_outcome(e):
+                # An error before the request was sent, such as ValueError, still waits as a refusal does
+                if _is_unknown_outcome(e) or (
+                    isinstance(e, aiohttp.ClientResponseError) and not _is_definite_rejection(e)
+                ):
                     dm_ids = [dm_id for (_row_id, dm_id, _title, _lp, _bp) in chunk]
                     logger.warning(
                         f"[RESALE] create_sell_offers_batch transient/unknown outcome ({type(e).__name__}: {e}): "

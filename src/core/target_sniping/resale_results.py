@@ -16,6 +16,7 @@ import aiohttp
 from tenacity import RetryError
 
 from src.api.dmarket_api_client.backoff import CircuitOpenError
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.config import Config  # noqa: F401
 
 logger = logging.getLogger("SnipingBot")
@@ -97,6 +98,15 @@ def _transient_failed_ids(resp: dict) -> set[str]:
                 if code in _TRANSIENT_FAIL_CODES or reason in _TRANSIENT_FAIL_CODES:
                     transient_ids.add(str(raw_aid).strip())
     return transient_ids
+
+
+def _is_definite_rejection(exc: BaseException) -> bool:
+    """True only if DMarket itself refused to list or reprice: it answered 4xx other than 429.
+
+    After any other error the offer may exist. aiohttp reports an answer it cannot read as a plain
+    ClientResponseError with status 400: that is not a refusal.
+    """
+    return isinstance(exc, DMarketResponseError) and 400 <= exc.status < 500 and exc.status != 429
 
 
 def _is_unknown_outcome(exc: BaseException) -> bool:

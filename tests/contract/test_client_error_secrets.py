@@ -89,23 +89,13 @@ async def test_breaker_receives_no_key_and_no_signature(
     assert [_leaks(error, secrets) for error in breaker_errors] == [[]] * len(breaker_errors)
 
 
-async def test_error_after_a_redirect_holds_no_key_and_no_signature(
-    client: DMarketAPIClient, dmarket: FakeDMarket, secrets: list[str]
-) -> None:
-    """Every answer in `history` holds the headers of its own request."""
-    dmarket.answer(*BALANCE, ("redirect",), (400, REFUSAL))
-    error = await _refused(client)
-    assert (type(error), error.status, len(dmarket.requests)) == (DMarketResponseError, 400, 2)
-    assert _leaks(error, secrets) == []
-
-
-async def test_endless_redirect_keeps_its_error_type_without_the_key(
+async def test_unreadable_answer_keeps_its_error_type_without_the_key(
     client: DMarketAPIClient, dmarket: FakeDMarket, secrets: list[str]
 ) -> None:
     """aiohttp raises this one itself, before the client sees an answer."""
-    dmarket.answer(*BALANCE, ("redirect",))
+    dmarket.answer(*BALANCE, ("unreadable",))
     error = await _refused(client)
-    assert type(error) is aiohttp.TooManyRedirects
+    assert (type(error), error.status) == (aiohttp.ClientResponseError, 400)
     assert _leaks(error, secrets) == []
 
 

@@ -26,7 +26,7 @@ from src.analysis.algo_pack.ewma import ewma_volatility
 from src.config import Config  # noqa: F401
 from src.core.target_sniping.crossed_bids import correct_crossed_bids
 from src.core.target_sniping.resale_constants import STOP_LOSS_MAX_LOSS_PCT
-from src.core.target_sniping.resale_results import _min_list_price
+from src.core.target_sniping.resale_results import _is_definite_rejection, _min_list_price
 from src.db.price_history import price_db
 from src.utils import clock
 from src.utils.fee_utils import get_total_fee_rate
@@ -368,19 +368,6 @@ class _PositionGuardMixin:
         return float(data.get("best_ask", 0) or 0)
 
     @staticmethod
-    def _is_definite_rejection(exc: BaseException) -> bool:
-        """True only if the server certainly rejected the request (HTTP 4xx
-        other than 429). Timeouts, disconnects, 5xx, 429 and exhausted retries
-        leave the outcome unknown or merely rate-limited."""
-        import aiohttp
-
-        return (
-            isinstance(exc, aiohttp.ClientResponseError)
-            and 400 <= exc.status < 500
-            and exc.status != 429
-        )
-
-    @staticmethod
     def _failed_asset_ids(result: Any, tag: str) -> set[str]:
         """assetIds listed in `failed[]` of a batchCreate answer (logged)."""
         failed = result.get("failed") if isinstance(result, dict) else None
@@ -463,7 +450,7 @@ class _PositionGuardMixin:
             parsed = _parse_batch_update_results(await self.client.batch_edit_offers_v2(edits), edits)
         except Exception as e:
             logger.error(f"[{tag}] Repricing {len(edits)} offers failed: {e}", exc_info=True)
-            if not self._is_definite_rejection(e):
+            if not _is_definite_rejection(e):
                 self._last_unknown_ids |= set(by_id)
             return 0
 
@@ -583,7 +570,7 @@ class _PositionGuardMixin:
             }
         except Exception as e:
             logger.error(f"[{tag}] Batch liquidation failed: {e}", exc_info=True)
-            if not self._is_definite_rejection(e):
+            if not _is_definite_rejection(e):
                 # Timeout / dropped connection / 5xx / exhausted retries / 429:
                 # the batch may have been processed. Re-listing item by item
                 # now would double-handle assets; inventory sync reconciles.
@@ -623,7 +610,7 @@ class _PositionGuardMixin:
                     elif entry["asset_id"] not in failed_ids:
                         self._last_unknown_ids.add(int(row_id))
                 except Exception as e2:
-                    if not self._is_definite_rejection(e2) and int(row_id) not in self._last_liquidated_ids:
+                    if not _is_definite_rejection(e2) and int(row_id) not in self._last_liquidated_ids:
                         self._last_unknown_ids.add(int(row_id))
                     logger.error(f"[{tag}] Individual sell fallback failed: {e2}")
             if liquidated > 0:

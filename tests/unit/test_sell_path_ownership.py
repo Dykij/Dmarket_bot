@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import aiohttp
 import pytest
 
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.config import Config
 from src.core.resale_pipeline import ResalePipeline
 from src.core.target_sniping.core import SnipingLoop
@@ -156,7 +156,7 @@ async def test_liquidation_reprices_items_already_on_sale(db: PriceHistoryDB) ->
     ("error", "unknown"),
     [
         (TimeoutError(), ["X"]),
-        (aiohttp.ClientResponseError(MagicMock(), (), status=400), []),
+        (DMarketResponseError(MagicMock(), (), status=400), []),
     ],
 )
 async def test_failed_repricing_never_creates_a_second_offer(

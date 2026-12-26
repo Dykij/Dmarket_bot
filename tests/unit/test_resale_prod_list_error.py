@@ -20,6 +20,7 @@ except ImportError:
     msgspec = None  # type: ignore[assignment]
 
 from src.api.dmarket_api_client.backoff import CircuitOpenError
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.api.dmarket_api_client.json_codec import _loads
 from src.core.target_sniping.resale_prod import (
     _ResaleProdMixin,
@@ -65,10 +66,10 @@ def _mock_db_context() -> MagicMock:
     return mock_db
 
 
-def _client_response_err(status: int, message: str = "") -> aiohttp.ClientResponseError:
+def _client_response_err(status: int, message: str = "") -> DMarketResponseError:
     req_info = MagicMock()
     req_info.real_url = "https://api.dmarket.com/v2/offers/batch"
-    return aiohttp.ClientResponseError(req_info, (), status=status, message=message)
+    return DMarketResponseError(req_info, (), status=status, message=message)
 
 
 def test_unknown_outcome_exceptions():

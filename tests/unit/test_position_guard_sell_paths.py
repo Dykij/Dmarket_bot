@@ -10,9 +10,9 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import aiohttp
 import pytest
 
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.config import Config
 from src.core.target_sniping import position_guard as pg
 from src.core.target_sniping.position_guard import _PositionGuardMixin
@@ -121,7 +121,7 @@ async def test_live_timeout_is_not_retried_and_counts_nothing(db_calls, monkeypa
 async def test_live_definite_rejection_falls_back_to_single_offers(db_calls, monkeypatch) -> None:
     monkeypatch.setattr(Config, "DRY_RUN", False)
     guard = Guard(bid=9.0, ask=10.0)
-    rejected = aiohttp.ClientResponseError(request_info=MagicMock(), history=(), status=400)
+    rejected = DMarketResponseError(request_info=MagicMock(), history=(), status=400)
     single_ok = {"offers": [{"assetId": "dm-1", "id": "off-1"}]}
     guard.client.batch_create_offers_v2 = AsyncMock(side_effect=[rejected, single_ok])
     done = await guard._execute_liquidation([(_row(), 9.0, "loss")], "a8db", "STOP-LOSS")
@@ -163,7 +163,7 @@ async def test_live_offer_notification_profit_uses_price_times_fee(db_calls, mon
 async def test_live_single_fallback_profit_uses_price_times_fee(db_calls, monkeypatch) -> None:
     monkeypatch.setattr(Config, "DRY_RUN", False)
     guard = Guard(bid=9.0, ask=10.0)
-    rejected = aiohttp.ClientResponseError(request_info=MagicMock(), history=(), status=400)
+    rejected = DMarketResponseError(request_info=MagicMock(), history=(), status=400)
     guard.client.batch_create_offers_v2 = AsyncMock(
         side_effect=[rejected, {"offers": [{"assetId": "dm-1", "id": "off-1"}]}]
     )

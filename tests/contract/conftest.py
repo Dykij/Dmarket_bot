@@ -40,7 +40,7 @@ class FakeDMarket:
 
     def answer(self, method: str, path: str, *payloads: Any) -> None:
         """payload: dict = 200 JSON; (status, payload) = error; ("hang",) = no answer; ("cut",) = half a body;
-        ("redirect",) = 302 to the same address."""
+        ("unreadable",) = not HTTP; ("redirect", status, url) = the same path on another server."""
         self.answers[method, path] = list(payloads)
 
     def _check_auth(self, request: web.Request, raw: bytes) -> None:
@@ -76,8 +76,12 @@ class FakeDMarket:
         status, payload = item if isinstance(item, tuple) and len(item) == 2 else (200, item)
         if item == ("hang",):
             await asyncio.sleep(30)
-        if item == ("redirect",):
-            return web.Response(status=302, headers={"Location": request.path_qs})
+        if item == ("unreadable",):
+            assert request.transport is not None
+            request.transport.write(b"HTTP/1.1 OK\r\n\r\n")  # the status code is missing
+            request.transport.close()
+        if isinstance(item, tuple) and item[0] == "redirect":
+            return web.Response(status=item[1], headers={"Location": item[2] + request.path_qs})
         if item == ("cut",):
             response = web.StreamResponse(headers={"Content-Length": "100"})
             await response.prepare(request)
@@ -101,6 +105,23 @@ async def dmarket() -> AsyncIterator[FakeDMarket]:
     yield fake
     await server.close()
     assert fake.problems == []
+
+
+@pytest.fixture
+async def elsewhere() -> AsyncIterator[tuple[str, list[web.Request]]]:
+    """Another server: its address and the requests that reached it. It knows no DMarket path."""
+    reached: list[web.Request] = []
+
+    async def handle(request: web.Request) -> web.Response:
+        reached.append(request)
+        return web.json_response({"code": "NotFound"}, status=404)
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handle)
+    server = TestServer(app)
+    await server.start_server()
+    yield str(server.make_url("")).rstrip("/"), reached
+    await server.close()
 
 
 @pytest.fixture
