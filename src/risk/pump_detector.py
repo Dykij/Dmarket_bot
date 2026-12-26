@@ -163,7 +163,7 @@ class PumpDetector:
         try:
             rows = self._price_db.get_active_pump_blacklist()
         except Exception as e:
-            logger.debug(f"[PumpDetector] restore_from_disk: DB read failed: {e}")
+            logger.warning(f"[PumpDetector] blacklist not read ({type(e).__name__}): titles blocked earlier can be bought")
             return 0
 
         restored = 0

@@ -17,6 +17,10 @@ focused mixins:
 
 from __future__ import annotations
 
+import structlog
+
+from src.utils.logging_setup import route_structlog_to_logging
+
 from .account import _AccountMixin
 from .core import DMarketAPIClient
 from .exceptions import SecurityViolation
@@ -25,6 +29,10 @@ from .market import _MarketMixin
 from .offers import _OffersMixin
 from .targets import _TargetsMixin
 from .user_targets import _UserTargetsMixin
+
+# Here, because every process that holds the keys imports the client. The panel has set up its own.
+if not structlog.is_configured():
+    route_structlog_to_logging()
 
 __all__ = [
     "DMarketAPIClient",

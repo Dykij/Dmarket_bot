@@ -86,6 +86,20 @@ def test_one_broken_entry_does_not_stop_the_others(
     assert [r.getMessage() for r in caplog.records if "broken" in r.getMessage()] != []
 
 
+def test_unread_blacklist_is_a_warning_with_the_type_only(db: PriceHistoryDB, caplog: pytest.LogCaptureFixture) -> None:
+    with db.state_conn:
+        db.state_conn.execute("DROP TABLE pump_blacklist")
+    detector = PumpDetector(price_db=db)
+
+    with caplog.at_level(logging.DEBUG, logger="PumpDetector"):
+        caplog.clear()
+        assert detector.restore_from_disk() == 0
+
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "OperationalError" in caplog.text
+    assert "no such table" not in caplog.text
+
+
 async def test_restoring_twice_sends_no_second_alert(db: PriceHistoryDB) -> None:
     now = time.time()
     with db.history_conn:

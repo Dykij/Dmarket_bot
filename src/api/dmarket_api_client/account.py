@@ -13,6 +13,7 @@ from typing import Any
 
 import structlog
 
+from src.api.dmarket_api_client.exceptions import error_brief
 from src.config import Config  # P1-20: centralized DRY_RUN
 from src.utils import clock
 from src.utils.units import cents_to_usd
@@ -123,11 +124,11 @@ class _AccountMixin:
             cached = type(self)._cached_balance
             cache_age = clock.monotonic_ts() - type(self)._cached_balance_ts
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
-                logger.error(f"SCHEMA_ERROR: balance fetch parsing failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
+                logger.error(f"SCHEMA_ERROR: balance fetch parsing failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {error_brief(e)}")
                 return cached
             fallback = _dry_run_balance()
             if fallback is not None:
-                logger.error(f"SCHEMA_ERROR: balance fetch parsing failed (no cache), using fallback ${fallback:.2f}: {e}")
+                logger.error(f"SCHEMA_ERROR: balance fetch parsing failed (no cache), using fallback ${fallback:.2f}: {error_brief(e)}")
                 return fallback
             raise e
             
@@ -138,11 +139,11 @@ class _AccountMixin:
             cached = type(self)._cached_balance
             cache_age = clock.monotonic_ts() - type(self)._cached_balance_ts
             if cached is not None and cache_age < type(self)._BALANCE_CACHE_TTL:
-                logger.warning(f"Balance fetch network failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {e}")
+                logger.warning(f"Balance fetch network failed, using cached ${cached:.2f} (age={cache_age:.0f}s): {error_brief(e)}")
                 return cached
             fallback = _dry_run_balance()
             if fallback is not None:
-                logger.warning(f"Balance fetch network failed (no cache), using fallback ${fallback:.2f}: {e}")
+                logger.warning(f"Balance fetch network failed (no cache), using fallback ${fallback:.2f}: {error_brief(e)}")
                 return fallback
             raise e
 
@@ -215,7 +216,7 @@ class _AccountMixin:
             try:
                 res = await self.make_request("GET", "/marketplace-api/v2/user/inventory", params=params)  # sel5:v2-path
             except Exception as e:
-                logger.warning(f"Detailed inventory fetch failed: {e}", exc_info=True)
+                logger.warning(f"Detailed inventory fetch failed: {error_brief(e)}")
                 return None
 
             now = clock.now_ts()

@@ -179,3 +179,22 @@ def configure_logging(
         json_format,
         structlog_formatter is not None,
     )
+
+
+def route_structlog_to_logging() -> None:
+    """Hand structlog events to the stdlib handlers, with their level and SecurityAuditor filter.
+
+    Not configured, structlog prints to stdout by itself, past the filter and LOG_LEVEL, and with rich
+    installed it shows the local variables of every frame: the API key, the signature, the secret key.
+    """
+    import structlog
+
+    structlog.configure(
+        processors=[
+            structlog.contextvars.merge_contextvars,
+            structlog.stdlib.PositionalArgumentsFormatter(),
+            structlog.stdlib.render_to_log_kwargs,
+        ],
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        wrapper_class=structlog.stdlib.BoundLogger,
+    )
