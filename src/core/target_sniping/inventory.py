@@ -28,6 +28,7 @@ class _InventoryMixin:
     client: Any  # DMarketAPIClient
     risk: Any
     _empty_answers: int = 0  # empty inventories in a row
+    _sync_failing: bool = False  # the failure is already in the log
 
     # ------------------------------------------------------------------
     # v12.2 Phase 2.1: Inventory Status Sync (trade_protected, reverted)
@@ -49,7 +50,8 @@ class _InventoryMixin:
         try:
             # 1. Fetch detailed inventory from DMarket
             inv_items = await self.client.get_user_inventory_detailed(game_id, limit=100)
-            if inv_items is None:
+            if inv_items is None:  # the client has caught the error and logged it itself
+                self._sync_failed("inventory not read")
                 return
             self._empty_answers = 0 if inv_items else self._empty_answers + 1
             if not inv_items and self._empty_answers < _EMPTY_ANSWERS:
@@ -108,6 +110,10 @@ class _InventoryMixin:
             if phantom_count > 0:
                 logger.warning(f"[RECONCILE] {phantom_count} phantom items detected")
 
+            if self._sync_failing:
+                self._sync_failing = False
+                logger.info("[STATUS-SYNC] inventory check works again")
+
 #             # 3. Cross-check with transaction history for rollbacks
 #             txs = await self.client.get_transaction_history(days=7, limit=50)
 #             reverted_count = 0
@@ -124,7 +130,18 @@ class _InventoryMixin:
 #                 )
 
         except Exception as e:
-            logger.debug(f"Inventory status sync failed: {e}")
+            # Only the type: the text of an API error may carry the response
+            self._sync_failed(type(e).__name__)
+
+    def _sync_failed(self, reason: str) -> None:
+        """Warn once per series of failures; a completed check ends the series."""
+        if self._sync_failing:
+            return
+        self._sync_failing = True
+        logger.warning(
+            f"[STATUS-SYNC] inventory check failed ({reason}): "
+            "reverted and missing items may go unnoticed until it works again"
+        )
 
     async def _skip_if_locked(self, item_id: str, title: str) -> bool:
         """
