@@ -1,0 +1,2 @@
+# A made-up key in a test, not a secret. The commit stays in the scanned history, so editing the test would not help.
+2fc30e7ae032ce221fa565704b1147eb6014d75a:tests/unit/test_log_secrets.py:generic-api-key:29
