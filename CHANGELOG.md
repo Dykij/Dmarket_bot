@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-26 — API: a DMarket error no longer holds the key and the signature (error-headers) (`281d661e`)
+- **Before:** aiohttp keeps the headers of the request in every `ClientResponseError`, so `repr(e)` and `e.args` showed `X-Api-Key` and `X-Request-Sign`. The answers in `history` held them again. `str(e)` and a plain traceback did not show them.
+- **After:** the request headers are removed and `history` is emptied, also in the errors that the circuit breakers receive and in those that aiohttp raises itself (`TooManyRedirects`). The type, address, method, status, text, answer headers and `dm_*` fields are the same.
+- **How:** `drop_request_headers` in `exceptions.py`, called in `_send` (`core.py`) and twice in `response_handler.py`. +13 tests in `tests/contract/test_client_error_secrets.py`, on a local server with a fake key. Retries, breakers, thresholds, formulas and the buying path are not changed.
+- **Why:** owner's task F1, Proceed-error-headers, 2026-12-26.
+- **Verification:** 9 of the 13 tests fail on `526dd3b7`, the other 4 check that the rest of the error is kept. Full suite: 2914 passed, and 1 passed for the test that runs alone.
+- **Not done:** a traceback with local variables still shows the key; the log of the bot does not print them. On a redirect to another host aiohttp sends the key and the signature there. gitleaks was not run.
+
 ### 2026-12-26 — API, logs: keys and the request signature stay out of the log (log-secrets) (`2fc30e7a`)
 - **Before:** `python -m src` left structlog without settings, so the API client printed to stdout by itself, past the `SecurityAuditor` filter and `LOG_LEVEL`. With rich installed (`requirements-dev.txt`), a traceback showed the local variables of every frame: the public key and the signature, and the secret key when the signing itself failed. The Docker image has no rich.
 - **After:** the API client package hands structlog events to the standard logging, unless the process has set up structlog itself, as the Telegram panel does. Tracebacks stay, without the values of variables. `account.py` logs only the type of the error and the HTTP status. A pump blacklist that cannot be read at the start is a warning with the type of the error, it was debug.
