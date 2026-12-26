@@ -62,8 +62,8 @@ def normalized_obi(bid_count: int, ask_count: int) -> float:
     Normalized Order Book Imbalance in [-1, 1].
 
     Formula: OBI_norm = (bid_count - ask_count) / (bid_count + ask_count)
-
-    This is the standard academic formulation (Cont et al. 2014).
+    The counts are all buy orders and all non-P2P offers of the title, not the queues at the best
+    prices. Cont et al. (arXiv:1011.6402) is not the source of this formula.
     Independent of price level — works across all item categories.
 
     Returns:
@@ -80,16 +80,16 @@ def normalized_obi(bid_count: int, ask_count: int) -> float:
 
 
 def ofi(current_obi: float, previous_obi: float) -> float:
-    # Note (2026-12-14): this is the change of the count-based OBI proxy between two scans
-    # (ΔOBI), not Cont-Kukanov-Stoikov OFI (arXiv:1011.6402), which needs queue-size changes
-    # at the best bid/ask; DMarket aggregated-prices gives only total order/offer counts.
     """
-    Order Flow Imbalance (OFI) — change in OBI between cycles.
+    Change in OBI between two scans (called OFI in this code).
 
     OFI = OBI_current - OBI_previous
+    Note (2026-12-14): this is the change of the count-based OBI proxy between two scans
+    (ΔOBI), not Cont-Kukanov-Stoikov OFI (arXiv:1011.6402), which needs queue-size changes
+    at the best bid/ask; DMarket aggregated-prices gives only total order/offer counts.
 
-    Academic basis: Cont, Kukanov & Stoikov (2014) — OFI is a stronger
-    predictor of short-term price movements than static OBI.
+    The paper links its OFI to price changes within the same interval; its result on the
+    strength of that link does not carry over to this value.
 
     Returns:
         > 0 = increasing buyer pressure (bullish momentum)
@@ -127,12 +127,12 @@ def queue_imbalance(
     ask_count: int,
 ) -> float | None:
     """
-    Queue size ratio. Best for large-tick assets (like CS2 skins
-    where prices move in discrete $0.01-$0.05 steps).
+    Ratio of all buy orders to all non-P2P offers of the title (bid_count / ask_count).
 
-    Gould & Bonart: queue imbalance predicts next mid-price movement.
-    q > 1.0 -> bid queue larger -> likely upward move.
-    q < 1.0 -> ask queue larger -> likely downward move.
+    Gould & Bonart: the imbalance of the best-price queues on an exchange predicts the
+    direction of the next mid-price move. Not verified for these counts.
+    q > 1.0 -> more buy orders than offers.
+    q < 1.0 -> more offers than buy orders.
 
     Returns None if both counts are zero.
     v17.3: Returns large value (999.0) when ask_count=0 but bid_count>0
@@ -182,6 +182,11 @@ def reservation_price(
     gamma: float = 0.3,
     T_days: float = 7.0,
 ) -> float:
+    """
+    Mid price shifted against inventory. Used only for the sell price; the buy price is not
+    shifted. With gamma 0.3, 7 days and volatility 0.40, full inventory (inventory_qty =
+    max_qty, target_qty = 0) lowers it by about 0.09%.
+    """
     if max_qty <= 0:
         return mid_price
     inventory_deviation = (inventory_qty - target_qty) / max_qty

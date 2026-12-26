@@ -6,7 +6,7 @@ Improvements over v17.2:
 1. Normalized OBI: (bid-ask)/(bid+ask) in [-1,1] — price-independent
 2. OFI (Order Flow Imbalance): change in OBI between cycles — momentum signal
 3. Z-score calibration: adaptive thresholds per-item based on history
-4. OBI as risk-gate: OFI is primary signal, OBI is secondary filter
+4. Gate: bid/ask count ratio below 1.5-2.5 rejects (so obi_norm < -0.3 never fires); OFI only halves the score
 5. Liquidity threshold: minimum (bid_count + ask_count) to avoid noise
 6. EWMA smoothing: reduce noise in OBI measurements
 7. Bait detection integration: penalize suspicious items
@@ -14,7 +14,7 @@ Improvements over v17.2:
 Academic basis:
 - Gould & Bonart (2016): Queue Imbalance predicts next mid-price movement
 - Stoikov (2017): Micro-Price with OBI adjustment
-- Cont, Kukanov & Stoikov (2014): OFI as stronger predictor than static OBI
+- Cont, Kukanov & Stoikov (arXiv:1011.6402): OFI of best-price queues; ours is ΔOBI, see ofi()
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ def calculate_demand_score(
 
     v17.3 improvements:
     - Uses normalized_obi instead of volume-weighted simple_obi
-    - Computes OFI (change in OBI) as primary signal
+    - Computes OFI (change in OBI between scans), not a primary signal: below -0.1 it halves the score
     - Uses z-score for adaptive thresholds
     - Applies EWMA smoothing to reduce noise
     - Integrates bait detection

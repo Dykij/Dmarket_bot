@@ -7,6 +7,8 @@ Our place in the queue is unknown, so every result is computed twice:
 - careful: the second suitable trade fills us, ties go to the others, and a purchase far above our
   price does not count (the buyer paid for a float or stickers that our item does not have);
 - optimistic: the first trade at our price or better fills us.
+Careful is not a lower bound: other buyers do not react to our target, and the `seen` counter of
+suitable trades survives the daily re-placement, as if we kept our place in the queue.
 
 The bot cannot place targets yet; nothing here is used by the trading code.
 """
