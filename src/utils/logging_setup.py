@@ -19,7 +19,7 @@ import json
 import logging
 import sys
 import time
-from typing import TextIO
+from typing import Any, TextIO
 
 
 class JSONFormatter(logging.Formatter):
@@ -49,6 +49,35 @@ class JSONFormatter(logging.Formatter):
         return json.dumps(log_entry, ensure_ascii=False)
 
 
+def _scrub_event(logger: Any, method_name: str, event_dict: Any) -> Any:
+    """structlog processor: redact secrets in every field, the rendered traceback among them."""
+    from src.risk.security_auditor import SecurityAuditor
+
+    for key, value in event_dict.items():
+        try:
+            # With the name: a key may be recognised only by it, as in X-Api-Key
+            field = f"{key}={value if isinstance(value, str) else repr(value)}"
+            scrubbed = SecurityAuditor.sanitize(field)
+        except Exception:  # a broken repr: a log call must not fail the code that made it
+            event_dict[key] = "[REDACTED - scrub error]"
+            continue
+        if scrubbed != field:
+            event_dict[key] = scrubbed.removeprefix(f"{key}=")
+    return event_dict
+
+
+def _wrap_scrubbed_event(logger: Any, method_name: str, event_dict: Any) -> Any:
+    """Hand the event to the ProcessorFormatter without the exception, already rendered in the event.
+
+    `exception()` of logging adds it again. The filter of the handler would then turn the event into
+    a string, the formatter fails on it, and logging prints the original error to stderr.
+    """
+    import structlog
+
+    args, kwargs = structlog.stdlib.ProcessorFormatter.wrap_for_formatter(logger, method_name, event_dict)
+    return args, {**kwargs, "exc_info": None}
+
+
 def _configure_structlog(json_format: bool = False, component: str = "bot") -> None:
     """v15.2: Configure structlog to integrate with stdlib logging.
     
@@ -72,7 +101,7 @@ def _configure_structlog(json_format: bool = False, component: str = "bot") -> N
             renderer: structlog.types.Processor = structlog.processors.JSONRenderer()
         else:
             # The default one (rich) prints the local variables of every frame, a token or a key
-            # among them, and it runs after the SecurityAuditor filter
+            # among them, and it runs after _scrub_event and the SecurityAuditor filter
             renderer = structlog.dev.ConsoleRenderer(
                 colors=False, exception_formatter=structlog.dev.plain_traceback
             )
@@ -80,7 +109,9 @@ def _configure_structlog(json_format: bool = False, component: str = "bot") -> N
         structlog.configure(
             processors=[
                 *shared_processors,
-                structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+                structlog.processors.format_exc_info,
+                _scrub_event,
+                _wrap_scrubbed_event,
             ],
             logger_factory=structlog.stdlib.LoggerFactory(),
             wrapper_class=structlog.stdlib.BoundLogger,
