@@ -66,7 +66,7 @@ def test_drawdown_freeze_flag_is_set_only_for_a_real_buy(monkeypatch: pytest.Mon
 
 
 def test_zero_pnl_sale_is_not_counted_as_a_win_or_a_loss() -> None:
-    """Design: only a sale with pnl != 0 enters the win/loss statistics (risk_manager.py:398)."""
+    """Design: only a sale with pnl != 0 enters the win/loss statistics (risk_manager.py:438)."""
     m = _make_manager()
     m.record_trade_outcome(0.0, trade_type="sell")
     state = m.get_state()

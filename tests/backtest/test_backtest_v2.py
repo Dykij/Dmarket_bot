@@ -137,7 +137,7 @@ async def test_d_episode_older_than_72h_filtered_by_age(monkeypatch: pytest.Monk
     """(г) Эпизод старше 72 ч отсекается фильтром возраста на основном пути.
 
     Скан по диапазону цен выключен явно: он добавляет офферы после фильтра возраста
-    (cycle_orchestrator.py:255-261, 288-299), см. test_d2. Без этого результат зависел от .env.
+    (cycle_orchestrator.py:354-360, 386-398), см. test_d2. Без этого результат зависел от .env.
     """
     _set_cfg(monkeypatch, AGE_FILTER_ENABLED=True, AGE_FILTER_HOURS=72.0, PRICE_RANGE_SCAN_ENABLED=False)
     t0 = WARMUP_END + 300

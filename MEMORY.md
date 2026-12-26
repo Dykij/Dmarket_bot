@@ -7,7 +7,7 @@ The project has evolved from a heuristic-based AI bot to a **Value Detection Sca
 
 ### Key Milestones
 - **August–November 2026 (`2b8dcc0`, `25aad53`, `cb70b75`–`36de495`)**: **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено на DMarket-only логику (`agg_prices` в `filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05); `WITHDRAWAL_FEE_RATE=0.0` (`src/config.py:44`) установлен в `25aad53` (2026-11-21); остаточные мёртвые ссылки, комментарии и `*_API_KEY` в `Config`/`.env.example` очищены в `cb70b75`–`36de495` (2026-11-25–2026-11-26). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
-- **November 2026 (`7f2bc37`)**: **Ранее:** Rust-крейт (`Cargo.toml`, `lib.rs`) → удалено без замены в `7f2bc37` (2026-11-28); подпись работает на PyNaCl (`src/api/dmarket_api_client/core.py:342`), парсинг — на Python (`src/api/dmarket_parser.py:40`). **Причина:** `rs1` (несовместимость с Python 3.14, медленнее PyNaCl, расхождения парсера, падение Docker). **Подробности:** `CHANGELOG.md`, запись 2026-11-28.
+- **November 2026 (`7f2bc37`)**: **Ранее:** Rust-крейт (`Cargo.toml`, `lib.rs`) → удалено без замены в `7f2bc37` (2026-11-28); подпись работает на PyNaCl (`src/api/dmarket_api_client/core.py:244`), парсинг — на Python (`src/api/dmarket_parser.py:40`). **Причина:** `rs1` (несовместимость с Python 3.14, медленнее PyNaCl, расхождения парсера, падение Docker). **Подробности:** `CHANGELOG.md`, запись 2026-11-28.
 - **June 2026 (v14.9, историческая запись)**: Value Detection Scanner refactor (позже заменён стратегией строго внутри DMarket).
   - Relaxed HFT microstructure filters (disabled by default)
   - Vault security fix (Fernet key generation)

@@ -140,11 +140,11 @@ async def test_liquidate_confirmation_on_real_rows(
     assert "12.00" in reply_text
 
 
-# --- sel1: strategy/exclusive in get_virtual_inventory SELECT (inventory.py:85) ---
+# --- sel1: strategy/exclusive in get_virtual_inventory SELECT (inventory.py:95) ---
 
 
 def test_get_virtual_inventory_returns_strategy_and_exclusive(real_db: PriceHistoryDB) -> None:
-    """Protects inventory.py:85: position_guard.py:91 reads 'strategy'; resale.py:109, formatters.py:109 read 'exclusive'."""
+    """Protects inventory.py:95: position_guard.py:91 reads 'strategy'; resale.py:109, formatters.py:109 read 'exclusive'."""
     # Same positional shape as execution.py:540/611: (title, price, TRADE_LOCK_HOURS, is_rare)
     real_db.add_virtual_item("SEL1-A", 10.0, 0, True, strategy="demand")
     real_db.add_virtual_item("SEL1-B", 11.0, 0)

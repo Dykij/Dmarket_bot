@@ -28,7 +28,7 @@ The bot operates **only inside DMarket**, using a **dual-signal pipeline**:
 ## Current Strategy Scope (`src/core/target_sniping/`)
 
 - **Previously:** `oracle` (`oracle_ask`, `ORACLE_TOP_K_VALIDATE`, external CSFloat/Skinport plans) → removed without replacement in `2b8dcc0` (2026-08-05) and `cb70b75`–`36de495` (2026-11-25–2026-11-26).
-- **Current execution:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), buy via `PATCH /exchange/v1/offers-buy` (`src/api/dmarket_api_client/targets.py:80`), resale via `POST /marketplace-api/v2/offers:batchCreate` (`offers.py:74`), `DRY_RUN=True` (`src/config.py:236`), `FEE_RATE=0.05` (`src/config.py:42`).
+- **Current execution:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), buy via `PATCH /exchange/v1/offers-buy` (`src/api/dmarket_api_client/targets.py:80`), resale via `POST /marketplace-api/v2/offers:batchCreate` (`offers.py:78`), `DRY_RUN=True` (`src/config.py:236`), `FEE_RATE=0.05` (`src/config.py:42`).
 - **Vault:** `src/utils/vault.py:17` (`Vault` secret storage).
 
 *(Legacy v14.9 projection tables and external-venue plans were superseded by DMarket-only architecture in `docs/ARCHITECTURE.md`.)*

@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-26 — Docs: line numbers after the docstrings and two fixes (docs-refs-2)
+- **Before:** the docstrings (`47cf1044`) and the two fixes below moved lines, so references in documents and in comments of tests pointed at other code. Some were wrong before that: `docs/MEMORY.md` named `inventory.py:95` for a call that is at `:118`.
+- **After:** 12 references in `MEMORY.md`, `docs/ARCHITECTURE.md`, `docs/MEMORY.md`, `docs/STRATEGY_ROADMAP.md` and three test files show the code they describe. 47 more are corrected in the local skills, which are not in git.
+- **How:** numbers only, no code changed. Dated reports are left as they were.
+- **Why:** owner's task, 2026-12-26.
+- **Verification:** every new line was opened and compared with the sentence. `skill_ref_check.py`: `FILES=65 FLAGGED=0`.
+
+### 2026-12-26 — Core: a failed inventory check is visible in the log (sync-warning) (`bf4e95fd`)
+- **Before:** `_sync_inventory_statuses` wrote its own failures at debug only, and a request that DMarket did not answer (the client returns None) ended the check without a word about the consequence. Reverted and missing items could go unnoticed.
+- **After:** one warning per series of failures and one message when a check completes again. The warning names the type of the error; for a failed request it says "inventory not read", because the client returns None without the type. The text of the error is not written, it may hold the API response. The commented-out rollback check stays off.
+- **How:** `src/core/target_sniping/inventory.py`; +5 tests in `tests/unit/test_inventory_sync_warning.py`, one of them with the real client.
+- **Why:** owner's task, 2026-12-26.
+- **Verification:** the 5 tests fail on `06bff1e1`. Full suite with both fixes: 2888 passed, and 1 passed for the test that runs alone.
+- **Not done:** the client's own warning in `account.py:218` still comes with every failed request and carries the error text.
+
+### 2026-12-26 — Risk: the block after a price spike survives a restart (pump-restore) (`0cd7bb33`)
+- **Before:** `get_active_pump_blacklist` selected 3 of the 7 columns, `restore_from_disk` stopped with an IndexError, and after a restart the bot could buy a title blocked for 24 hours. The log had one line, "restore failed".
+- **After:** all 7 columns are selected and the title stays blocked. An entry with unreadable numbers is skipped with a warning and does not stop the others. A restore sends no Telegram message.
+- **How:** `src/db/price_history/pump_blacklist.py`, `src/risk/pump_detector.py`; +10 tests in `tests/risk/test_pump_restore.py` on real SQLite in a temp folder. Thresholds and buy conditions are not changed.
+- **Why:** owner's task, 2026-12-26.
+- **Verification:** the 10 tests fail on `06bff1e1`. The backtest runs with its own temp database and does not read the working list.
+
 ### 2026-12-25 — Src: docstrings where a mistake costs money (docstrings) (`47cf1044`)
 - **Before:** units and failure values were not written down: `get_user_offers` returns cents under the key `USD`, `_get_current_price` returns 0.0 for an unknown price. Some docstrings contradicted the code: `rank_candidates_by_spread` named a formula without fees, `_sync_inventory_statuses` promised a check of the transaction history, `_prod_list_unlocked` cited the removed oracle.
 - **After:** 30 docstrings say the unit, the meaning of None, 0.0, False and an empty list, and whether a balance includes `BALANCE_RESERVE_USD`. The contradicting texts are corrected.
