@@ -150,9 +150,9 @@ class PumpDetector:
         bot startup. Returns count of entries restored. This is what
         makes the 24h protection survive watchdog restarts.
 
-        Idempotent — safe to call multiple times. Late-loaded entries
-        are marked as 'alerted=True' so we don't re-send Telegram
-        alerts on every restart (the user already saw them).
+        Idempotent — safe to call multiple times. Sends no Telegram alert, and
+        check_price skips a title that is already blocked. An entry with
+        unreadable numbers is skipped with a warning: its title is not blocked.
         """
         if self._price_db is None:
             logger.debug("[PumpDetector] restore_from_disk: no price_db, skip")
@@ -169,15 +169,19 @@ class PumpDetector:
         restored = 0
         for row in rows:
             title = row["hash_name"]
-            self._blacklist[title] = PumpAlert(
-                hash_name=title,
-                old_price=row["old_price"],
-                new_price=row["new_price"],
-                pct_change=row["pct_change"],
-                detected_at=row["detected_at"],
-                expires_at=row["expires_at"],
-                alerted=bool(row["alerted"]),
-            )
+            try:
+                self._blacklist[title] = PumpAlert(
+                    hash_name=title,
+                    old_price=float(row["old_price"]),
+                    new_price=float(row["new_price"]),
+                    pct_change=float(row["pct_change"]),
+                    detected_at=float(row["detected_at"]),
+                    expires_at=float(row["expires_at"]),
+                    alerted=bool(row["alerted"]),
+                )
+            except (TypeError, ValueError) as e:
+                logger.warning(f"[PumpDetector] {title}: buying is not blocked, the saved entry is unreadable: {e}")
+                continue
             restored += 1
         if restored:
             logger.info(

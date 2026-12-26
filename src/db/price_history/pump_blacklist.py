@@ -77,7 +77,8 @@ class _PumpBlacklistMixin:
         restore in-memory state)."""
         now = time.time()
         return self.state_conn.execute(
-            "SELECT hash_name, detected_at, expires_at FROM pump_blacklist WHERE expires_at > ? ORDER BY detected_at DESC",
+            "SELECT hash_name, old_price, new_price, pct_change, detected_at, expires_at, alerted "
+            "FROM pump_blacklist WHERE expires_at > ? ORDER BY detected_at DESC",
             (now,),
         ).fetchall()
 
