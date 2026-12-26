@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2026-12-26 — API, logs: keys and the request signature stay out of the log (log-secrets) (`2fc30e7a`)
+- **Before:** `python -m src` left structlog without settings, so the API client printed to stdout by itself, past the `SecurityAuditor` filter and `LOG_LEVEL`. With rich installed (`requirements-dev.txt`), a traceback showed the local variables of every frame: the public key and the signature, and the secret key when the signing itself failed. The Docker image has no rich.
+- **After:** the API client package hands structlog events to the standard logging, unless the process has set up structlog itself, as the Telegram panel does. Tracebacks stay, without the values of variables. `account.py` logs only the type of the error and the HTTP status. A pump blacklist that cannot be read at the start is a warning with the type of the error, it was debug.
+- **How:** `route_structlog_to_logging` in `src/utils/logging_setup.py`, called in `src/api/dmarket_api_client/__init__.py`; `error_brief` in `exceptions.py`; `account.py`, `src/risk/pump_detector.py`. +12 tests in `tests/unit/test_log_secrets.py`: 4 run the real logging setup of the bot in its own process with fake keys and rich, 8 check the messages of `account.py`; +1 in `tests/risk/test_pump_restore.py`. Thresholds, formulas and the buying path are not changed.
+- **Why:** owner's task, Proceed-log-secrets, 2026-12-26.
+- **Verification:** the 13 tests fail on `d6a2838d`. Full suite: 2901 passed, and 1 passed for the test that runs alone.
+- **Not done:** `repr` of a DMarket error still holds the key and the signature, nothing in `src/` logs it now. In the Telegram panel the filter does not clean the error text inside a structlog traceback. No test checks that the panel keeps its own structlog settings. Old files in `logs/` with parts of the public key and of signatures are left as they are.
+
 ### 2026-12-26 — Docs: line numbers after the docstrings and two fixes (docs-refs-2)
 - **Before:** the docstrings (`47cf1044`) and the two fixes below moved lines, so references in documents and in comments of tests pointed at other code. Some were wrong before that: `docs/MEMORY.md` named `inventory.py:95` for a call that is at `:118`.
 - **After:** 12 references in `MEMORY.md`, `docs/ARCHITECTURE.md`, `docs/MEMORY.md`, `docs/STRATEGY_ROADMAP.md` and three test files show the code they describe. 47 more are corrected in the local skills, which are not in git.
