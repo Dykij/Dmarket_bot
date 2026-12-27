@@ -124,3 +124,35 @@ def test_the_sweep_gives_what_the_per_edge_rule_gives() -> None:
             assert tr["market_return"] is None
         else:
             assert tr["market_return"] == pytest.approx(mean)
+
+
+def test_a_quote_with_ask_equal_to_bid_is_valid_for_a_and_c_alike(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """ask == bid is a valid quote (the bot's rule, ask >= bid), for the loader of variant C too.
+    One such quote among the snapshots gives A and C the same market return."""
+    from backtest import maker_run
+    from backtest.fake_client import TickQuote
+
+    rows = []
+    for k in range(13):
+        t = k * 300
+        rows.append((t, "X", 10.0 + k, 9.0 + k))
+        rows.append((t, "A", 20.0 + k, 19.0 + k))
+        rows.append((t, "B", 30.0, 30.0) if t == 1800 else (t, "B", 30.0 + k, 29.0 + k))  # ask == bid once
+    path = tmp_path / "snap_run5.csv"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        f.write("tick_ts,name,best_ask,best_bid\n")
+        for t, name, ask, bid in rows:
+            f.write(f"{t},{name},{ask},{bid}\n")
+    quotes, stats = maker_run.load_quotes(tmp_path, 1)
+    assert stats["inverted_dropped"] == 0
+    c_market = sm.market_return_at(quotes, "X", 0.0, 3600.0, min_titles=1)
+
+    by_tick: dict[int, dict[str, TickQuote]] = {}
+    for t, name, ask, bid in rows:
+        by_tick.setdefault(t, {})[name] = TickQuote(title=name, best_ask=ask, best_bid=bid, ask_count=1,
+                                                   bid_count=1, offer_id=name, created_at=0)
+    trade = [{"title": "X", "buy_price": 1.0, "sell_price": 1.0, "fee_rate": 0.0,
+              "acquired_at": 0.0, "exit_ts": 3600, "market_return": None}]
+    sm.attach_market_returns(trade, sorted(by_tick.items()), min_titles=1)
+    assert trade[0]["market_titles"] == 2 and c_market is not None
+    assert trade[0]["market_return"] == pytest.approx(c_market)

@@ -57,7 +57,7 @@ def load_quotes(snapshot_dir: Path, min_run_id: int) -> tuple[dict[str, tuple[np
                 if not (ask > 0 and bid > 0):
                     stats["bad_dropped"] += 1
                     continue
-                if ask <= bid:
+                if ask < bid:
                     stats["inverted_dropped"] += 1
                     continue
                 per.setdefault(name, {})[tick] = (ask, bid)
