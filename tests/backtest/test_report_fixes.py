@@ -200,3 +200,31 @@ def test_descriptive_lines_sit_beside_the_verdict_and_change_nothing_in_it() -> 
     assert with_reset["descriptive"]["careful_reset"]["end"]["M2"]["titles"] == plain["cells"]["A|end|by_title|M2"]["titles"]
     assert set(plain["descriptive"]["holm_main_cells"]) == {"A|end|by_title|M1", "A|end|by_title|M2"}
     assert plain["descriptive"]["market_beside_M2"]["A"]["trades_with_market"] == 60
+
+
+def test_no_verdict_without_rho_of_the_raw_returns() -> None:
+    """Without rho_raw M2 has no known interval width, so the report gives no verdict and says why."""
+    trades = [_trade(f"T{i}", 1.0, 1.1 + 0.001 * i, 0.02 * (i % 3 - 1)) for i in range(60)]
+    run = {"no_capital_limit": True, "closed_trades": trades, "open_positions": [], "shares": {}}
+    rep = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=None, n_boot=100)
+    verdict = rep["verdicts"]["A"]
+    assert verdict["may_trade"] == "no"
+    assert "rho of the raw returns (for M2, market included) is not given" in verdict["why"]
+
+
+def test_reachable_m2_interval_uses_rho_of_raw_returns_and_m1_uses_rho() -> None:
+    """The 100-cheapest line for M2 takes rho_raw, as the main M2 cell does; M1 keeps rho."""
+    trades = [_trade(f"T{i}", 1.0, 1.1 + 0.001 * i, 0.0) for i in range(100)]
+    for i, t in enumerate(trades):
+        t["row_id"] = i
+    buys = [{"row_id": i, "scan_rank": 1} for i in range(100)]
+    run = {"no_capital_limit": True, "closed_trades": trades, "open_positions": [], "shares": {}, "buy_trades": buys}
+    narrow = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0, n_boot=500)
+    wide = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.5, n_boot=500)
+
+    def width(rep: dict, metric: str) -> float:
+        r = rep["reachable_by_the_bot_descriptive"]["A"][metric]
+        return r["ci_high"] - r["ci_low"]
+
+    assert width(wide, "M2") > width(narrow, "M2")
+    assert width(wide, "M1") == pytest.approx(width(narrow, "M1"))

@@ -6,12 +6,20 @@ One trade, bought at P and sold at S with the sell fee f:
   excess return  e = r - m
 M1 = mean of e and M2 = mean of r, first inside a title, then over the titles: a title is one
 observation however often it was traded. The market price of a title is the middle of its best ask
-and best bid; a title without a valid quote (ask >= bid > 0) at both ticks is left out, nothing is
-interpolated. Only prices enter m: no fee, no signal, no trades of the strategy.
+and best bid. A quote is valid if ask >= bid > 0 (the bot's rule: ask == bid is valid, ask < bid is
+inverted). The market price of a title at a trade edge is its last valid quote at or before the edge,
+if that quote is at most MARKET_QUOTE_AGE_S (one hour) old; a title without one is left out, nothing is
+interpolated. Variants A and C use this one rule (market_changes, market_return_at). Only prices enter m:
+no fee, no signal, no trades of the strategy.
 
 Intervals: bootstrap over titles, percentiles 2.5 and 97.5. Titles that move together carry less
-information, so the deviations are stretched by sqrt(1 + (n - 1) * rho); rho comes from
-backtest/price_dispersion.py, fixed before the first run. Without rho there is no verdict.
+information, so the deviations are stretched by sqrt(1 + (n - 1) * rho). M1 is market-relative and uses
+rho of the excess returns; M2 is not, and uses rho_raw of the raw returns (the common market move stays
+in). Both come from backtest/price_dispersion.py, fixed before the first run. Without either there is
+no verdict.
+
+Descriptive lines (descriptive): the market beside M2, Holm over the main cells, and variant C with the
+counter reset at each re-pricing. They never enter the verdict, the cells or the 36 checks.
 
 Reads the JSON of run_one.py --no-capital-limit; nothing here trades or talks to the network.
 """
@@ -417,7 +425,9 @@ def build_signal_report(
                     )
         main_run = by_visibility[MAIN_VISIBILITY]
         if "buy_trades" in main_run:
-            reachable[variant] = {m: evaluate_metric(_reachable(main_run), m, None, **boot_m1) for m in METRICS}
+            reachable[variant] = {
+            m: evaluate_metric(_reachable(main_run), m, None, **(boot_m1 if m == "M1" else boot_m2)) for m in METRICS
+        }
         else:  # variant C has no scan rank at the buy: the line would be empty by construction
             reachable[variant] = {"not_computed": "this variant writes no buy_trades, so no scan_rank"}
     keys = sorted(cells)

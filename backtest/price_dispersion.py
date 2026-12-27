@@ -15,6 +15,10 @@ rho               mean correlation inside price groups. Over ALL pairs it is -1/
                   once the market mean is subtracted, so it would always say "no correlation". Groups
                   of similar price can still move together, and the bot buys inside a narrow price range.
 The larger rho of the two window lengths is used.
+
+rho_raw is the same statistic on the raw returns, without the market subtracted: the common market move
+stays inside. It is the rho for the interval of M2 (signal_metrics.py --rho-raw), because M2 is not
+market-relative. Both are written by estimate().
 """
 
 from __future__ import annotations

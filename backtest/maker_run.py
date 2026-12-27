@@ -1,13 +1,17 @@
 """Variant C: runs backtest/maker_scheme.py on collected quotes and trades. Analysis only, nothing trades.
 
-Quotes: best ask / bid of collected snapshots (snap_*.csv.gz). Ticks with ask <= bid are dropped
-(inverted quotes, not usable as a market). Trades: deduplicated last-sales from collected_data.py.
+Quotes: best ask / bid of collected snapshots (snap_*.csv.gz). Ticks with ask < bid are dropped
+(inverted quotes, not usable as a market); ask == bid is valid, as in the bot and in variant A. Trades: deduplicated last-sales from collected_data.py.
 Trade times are market history, not decisions, so trades are not cut by visibility here; every
 decision (target price, order) uses only the quote at that moment (maker_scheme._quote).
 
 signal_run and the command line write the result in the form of run_one.py --no-capital-limit, so
 backtest/signal_metrics.py judges this scheme by the same formulas and in the same correction for
 many checks as the variants of the bot. Its rules are fixed in the criteria document.
+
+The market of a trade is read by signal_metrics.market_return_at, the same rule as variant A.
+reset_seen (command line --fill careful-reset) is descriptive only: the counter of suitable trades
+restarts at each re-pricing. It is named apart and never enters the verdict or the 36 checks.
 """
 
 from __future__ import annotations
