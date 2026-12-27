@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from backtest import price_dispersion as pd
 from backtest import signal_metrics as sm
@@ -50,3 +51,76 @@ def test_rho_of_raw_returns_sees_the_common_market_move() -> None:
     assert est["rho_raw"] is not None and est["rho"] is not None
     assert est["rho_raw"] > 0.5  # the market is in every raw return
     assert est["rho"] < 0.1  # without the market the titles are unrelated
+
+
+def test_a_and_c_read_the_same_market_from_the_same_snapshots(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The same CSV snapshots, one inverted quote among them: variant A (timeline) and variant C
+    (maker_run.load_quotes) must give the same market return for the same trade."""
+    from backtest import maker_run
+    from backtest.fake_client import TickQuote
+
+    rows = []  # (tick, name, ask, bid); B is inverted at the exit tick, its last valid quote is 300 s old
+    for k in range(13):  # ticks 0, 300, ..., 3600
+        t = k * 300
+        rows.append((t, "X", 10.0 + k, 9.0 + k))  # traded title, excluded from its own market
+        rows.append((t, "A", 20.0 + k, 19.0 + k))
+        rows.append((t, "B", 30.0 + k, 29.0 + k) if t < 3600 else (t, "B", 20.0, 25.0))  # inverted at the end
+        rows.append((t, "D", 4.2, 4.0) if t < 3600 else (t, "D", 4.0, 4.5))  # inverted at the end, too
+    path = tmp_path / "snap_run5.csv"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        f.write("tick_ts,name,best_ask,best_bid\n")
+        for t, name, ask, bid in rows:
+            f.write(f"{t},{name},{ask},{bid}\n")
+
+    quotes, stats = maker_run.load_quotes(tmp_path, 1)
+    assert stats["inverted_dropped"] == 2  # B and D, both inverted at the exit tick
+    c_market = sm.market_return_at(quotes, "X", 0.0, 3600.0, min_titles=1)  # the function maker_run.market_return calls
+
+    by_tick: dict[int, dict[str, TickQuote]] = {}
+    for t, name, ask, bid in rows:
+        by_tick.setdefault(t, {})[name] = TickQuote(title=name, best_ask=ask, best_bid=bid, ask_count=1,
+                                                   bid_count=1, offer_id=name, created_at=0)
+    timeline = sorted(by_tick.items())
+    trade = [{"title": "X", "buy_price": 1.0, "sell_price": 1.0, "fee_rate": 0.0,
+              "acquired_at": 0.0, "exit_ts": 3600, "market_return": None}]
+    sm.attach_market_returns(trade, timeline, min_titles=1)
+    assert c_market is not None
+    assert trade[0]["market_return"] == pytest.approx(c_market)
+
+
+def test_the_sweep_gives_what_the_per_edge_rule_gives() -> None:
+    """Random ticks with gaps (some quotes older than an hour), inverted quotes, several trades:
+    the one-sweep market of variant A equals the per-edge rule of market_return_at for every trade."""
+    from backtest.fake_client import TickQuote
+
+    rng = np.random.default_rng(11)
+    names = [f"N{i}" for i in range(8)]
+    timeline, t = [], 0
+    for _ in range(60):
+        t += int(rng.integers(0, 5000))
+        quotes = {}
+        for name in names:
+            if rng.random() < 0.8:
+                ask = float(rng.uniform(1, 20))
+                bid = ask * float(rng.uniform(0.8, 1.2))  # some inverted, some not
+                quotes[name] = TickQuote(title=name, best_ask=ask, best_bid=bid, ask_count=1, bid_count=1,
+                                         offer_id=name, created_at=0)
+        timeline.append((t, quotes))
+    trades = []
+    for j in range(12):
+        a = float(rng.integers(0, t + 1))
+        b = a + float(rng.integers(0, 9000))
+        trades.append({"title": names[j % len(names)], "buy_price": 1.0, "sell_price": 1.0, "fee_rate": 0.0,
+                       "acquired_at": a, "exit_ts": b, "market_return": None})
+    reference = sm.quote_series(timeline)
+    expected = []
+    for tr in trades:
+        ch = sm.market_changes(reference, tr["title"], tr["acquired_at"], tr["exit_ts"])
+        expected.append((len(ch), float(np.mean(ch)) if ch else None))
+    sm.attach_market_returns(trades, timeline, min_titles=1)
+    for tr, (count, mean) in zip(trades, expected):
+        assert tr["market_titles"] == count
+        if mean is None:
+            assert tr["market_return"] is None
+        else:
+            assert tr["market_return"] == pytest.approx(mean)

@@ -63,10 +63,21 @@ def excess_return(trade: dict[str, Any], flat_fee: float | None = None) -> float
 QuoteSeries = tuple[np.ndarray, np.ndarray, np.ndarray]  # (tick times, best ask, best bid), sorted by time
 
 
-def quote_series(timeline: Iterable[tuple[int, dict[str, Any]]]) -> dict[str, QuoteSeries]:
-    """{title: (t, ask, bid)} of the valid quotes in a timeline of {title: quote} per tick."""
+def quote_series(
+    timeline: Iterable[tuple[int, dict[str, Any]]], edges: Iterable[float] | None = None
+) -> dict[str, QuoteSeries]:
+    """{title: (t, ask, bid)} of the valid quotes in a timeline of {title: quote} per tick.
+
+    With edges, only the ticks within MARKET_QUOTE_AGE_S before an edge are kept: the market reads
+    no other tick, so the memory does not grow with the whole collection.
+    """
+    E = np.sort(np.asarray(list(edges), dtype=np.float64)) if edges is not None else None
     rows: dict[str, list[tuple[float, float, float]]] = {}
     for tick_ts, quotes in timeline:
+        if E is not None:
+            k = int(np.searchsorted(E, tick_ts, side="left"))
+            if k >= len(E) or E[k] - tick_ts > MARKET_QUOTE_AGE_S:
+                continue
         for title, q in quotes.items():
             if is_valid_quote(q.best_ask, q.best_bid):
                 rows.setdefault(title, []).append((float(tick_ts), float(q.best_ask), float(q.best_bid)))
@@ -108,12 +119,53 @@ def attach_market_returns(
     timeline: Iterable[tuple[int, dict[str, Any]]],
     min_titles: int = MIN_MARKET_TITLES,
 ) -> None:
-    """Add market_return (None if fewer than min_titles titles have both quotes) and market_titles."""
-    quotes = quote_series(timeline)
+    """Add market_return (None if fewer than min_titles titles have both quotes) and market_titles.
+
+    One sweep over the timeline. At each trade edge only one number per title is kept, the middle price
+    of its last valid quote if that quote is at most MARKET_QUOTE_AGE_S old (NaN otherwise). The memory
+    is therefore trades x titles numbers, not the whole collection. Same rule as market_return_at.
+    """
+    edges = sorted({float(t[k]) for t in closed_trades for k in ("acquired_at", "exit_ts")})
+    snaps: dict[float, np.ndarray] = {}
+    index: dict[str, int] = {}
+    last_mid: list[float] = []
+    last_t: list[float] = []
+    k = 0
+
+    def snapshot(edge: float) -> None:
+        mid = np.asarray(last_mid, dtype=np.float64)
+        age_ok = edge - np.asarray(last_t, dtype=np.float64) <= MARKET_QUOTE_AGE_S
+        snaps[edge] = np.where(age_ok, mid, np.nan)
+
+    for tick_ts, quotes in timeline:
+        while k < len(edges) and edges[k] < tick_ts:
+            snapshot(edges[k])
+            k += 1
+        for title, q in quotes.items():
+            if not is_valid_quote(q.best_ask, q.best_bid):
+                continue
+            i = index.get(title)
+            if i is None:
+                i = index[title] = len(last_mid)
+                last_mid.append(0.0)
+                last_t.append(-np.inf)
+            last_mid[i] = (float(q.best_ask) + float(q.best_bid)) / 2.0
+            last_t[i] = float(tick_ts)
+    while k < len(edges):
+        snapshot(edges[k])
+        k += 1
+
     for trade in closed_trades:
-        changes = market_changes(quotes, trade["title"], float(trade["acquired_at"]), float(trade["exit_ts"]))
-        trade["market_titles"] = len(changes)
-        trade["market_return"] = float(np.mean(changes)) if len(changes) >= max(1, min_titles) else None
+        start = snaps[float(trade["acquired_at"])]
+        end = snaps[float(trade["exit_ts"])]
+        n = min(len(start), len(end))
+        ok = np.isfinite(start[:n]) & np.isfinite(end[:n])
+        own = index.get(trade["title"])
+        if own is not None and own < n:
+            ok[own] = False
+        changes = end[:n][ok] / start[:n][ok] - 1.0
+        trade["market_titles"] = int(changes.size)
+        trade["market_return"] = float(np.mean(changes)) if changes.size >= max(1, min_titles) else None
 
 
 # --- one cell: metric x fee x visibility -----------------------------------------------------
