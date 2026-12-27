@@ -25,14 +25,13 @@ import numpy as np
 from backtest.collected_data import CollectedSalesIndex, FeesTimeline, load_collected_dir
 from backtest.maker_scheme import DAY, Array, Deal, FeeOf, Rules, bootstrap_ci, items, simulate
 from backtest.matrix_config import DATASETS
-from backtest.signal_metrics import MIN_MARKET_TITLES, VISIBILITIES
+from backtest.signal_metrics import VISIBILITIES, market_return_at
 from backtest.snapshots import extract_run_id
 from src.utils.fee_schedule import FeeSchedule, parse_customized_fees
 from src.utils.fee_utils import UNKNOWN_FEE_RATE
 from src.utils.units import usd_to_cents
 
 THRESHOLD = 0.06  # MIN_SPREAD_PCT of the bot: no new number is chosen for this scheme
-MARKET_QUOTE_AGE_S = 3600  # an older quote is not the market price of that moment
 
 Quotes = dict[str, tuple[Array, Array, Array]]
 
@@ -130,15 +129,8 @@ def fee_by_title(fees: FeesTimeline) -> FeeOf:
 
 
 def market_return(quotes: Quotes, title: str, start: float, end: float) -> float | None:
-    """Mean change of the middle price of the OTHER titles; None if fewer than MIN_MARKET_TITLES have it."""
-    changes = []
-    for other, (t, ask, bid) in quotes.items():
-        if other == title:
-            continue
-        i, j = (int(np.searchsorted(t, when, side="right")) - 1 for when in (start, end))
-        if i >= 0 and start - t[i] <= MARKET_QUOTE_AGE_S and end - t[j] <= MARKET_QUOTE_AGE_S:
-            changes.append((ask[j] + bid[j]) / (ask[i] + bid[i]) - 1.0)
-    return float(np.mean(changes)) if len(changes) >= MIN_MARKET_TITLES else None
+    """The market of variant C is the market of variant A: signal_metrics.market_return_at, one rule."""
+    return market_return_at(quotes, title, start, end)
 
 
 def last_order_ts(window_end_ts: float, rules: Rules) -> float:

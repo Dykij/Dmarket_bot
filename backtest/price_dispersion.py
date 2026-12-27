@@ -53,13 +53,19 @@ def window_returns(prices: Prices, start_ts: int, length: int) -> Returns:
     return out
 
 
-def excess(returns: Returns) -> np.ndarray:
-    """Titles x windows, minus the mean of the OTHER titles in the window; NaN where there is no return."""
+def raw_matrix(returns: Returns) -> np.ndarray:
+    """Titles x windows of returns as they are; NaN where there is no return."""
     windows = 1 + max((k for r in returns.values() for k in r), default=-1)
     x = np.full((len(returns), windows), np.nan)
     for i, r in enumerate(returns.values()):
         for k, v in r.items():
             x[i, k] = v
+    return x
+
+
+def excess(returns: Returns) -> np.ndarray:
+    """Titles x windows, minus the mean of the OTHER titles in the window; NaN where there is no return."""
+    x = raw_matrix(returns)
     n = np.sum(~np.isnan(x), axis=0)
     total = np.nansum(x, axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -86,11 +92,12 @@ def _mean_correlation(x: np.ndarray) -> tuple[float, int]:
     return (cross / pairs / variance if variance > 0 else 0.0), pairs
 
 
-def _horizon(prices: Prices, start_ts: int, length: int) -> dict[str, Any]:
+def _horizon(prices: Prices, start_ts: int, length: int, *, market: bool = True) -> dict[str, Any]:
+    """market=True: excess returns (for M1). market=False: raw returns, the common market move included (for M2)."""
     returns = {t: r for t, r in window_returns(prices, start_ts, length).items() if r}
     if len(returns) < 2:
         return {"titles": len(returns), "windows": 0, "sigma_window": None, "sigma_title_mean": None, "rho": None}
-    x = excess(returns)
+    x = excess(returns) if market else raw_matrix(returns)
     by_group: dict[int, list[int]] = {}
     for i, t in enumerate(returns):
         by_group.setdefault(_group(prices[t][min(prices[t])]), []).append(i)
@@ -116,6 +123,9 @@ def estimate(prices: Prices, start_ts: int) -> dict[str, Any]:
     out: dict[str, Any] = {name: _horizon(prices, start_ts, length) for name, length in HORIZONS.items()}
     rhos = [h["rho"] for h in out.values() if h["rho"] is not None and h["windows"]]
     out["rho"] = max(rhos) if rhos else None
+    raw = {name: _horizon(prices, start_ts, length, market=False) for name, length in HORIZONS.items()}
+    raw_rhos = [h["rho"] for h in raw.values() if h["rho"] is not None and h["windows"]]
+    out["rho_raw"] = max(raw_rhos) if raw_rhos else None  # for M2: the common market move stays in
     sigma = out["week"]["sigma_title_mean"]
     out["detectable_effect_80pct"] = (
         {str(n): round(detectable_effect(sigma, n, out["rho"]), 6) for n in (30, 100, 200, 300)}

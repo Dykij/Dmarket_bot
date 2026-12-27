@@ -117,7 +117,7 @@ def test_the_common_judge_reads_the_scheme(
         quotes(MANY, end_bid, end_ask), sales(MANY, sell_price), fees({n: 0.02 for n in MANY}), T0, END, careful=False
     )
     assert len(run["closed_trades"]) == len(MANY)
-    report = build_signal_report({"C": {"end": run, "start": run}}, rho=0.0, n_boot=500)
+    report = build_signal_report({"C": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0, n_boot=500)
     assert (report["verdicts"]["C"]["edge"], report["verdicts"]["C"]["may_trade"]) == (edge, may_trade)
 
 
@@ -199,6 +199,6 @@ def test_the_signal_report_carries_the_shares_of_the_scheme_only() -> None:
     c = maker_run.signal_run(q, index, fees({}), T0, end, careful=False)
     start = maker_run.signal_run(*_five_outcomes(unfilled=0)[:2], fees({}), T0, end, careful=False)
     bot = {k: v for k, v in c.items() if k != "shares"}
-    report = build_signal_report({"A": {"end": bot, "start": bot}, "C": {"end": c, "start": start}}, rho=0.0, n_boot=100)
+    report = build_signal_report({"A": {"end": bot, "start": bot}, "C": {"end": c, "start": start}}, rho=0.0, rho_raw=0.0, n_boot=100)
     assert report["maker_shares_descriptive"] == {"C": {"end": c["shares"], "start": start["shares"]}}
     assert start["shares"]["unfilled_orders"]["share"] == 0.0

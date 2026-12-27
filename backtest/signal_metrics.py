@@ -41,6 +41,7 @@ FDR_Q = 0.10
 MAX_CENSORED_SHARE = 0.30
 MIN_TITLES = 30
 MIN_MARKET_TITLES = 30
+MARKET_QUOTE_AGE_S = 3600  # an older quote is not the market price of that moment
 BOT_SCAN_TITLES = 100  # Config.MAX_SCAN_TITLES: the live bot looks only at the cheapest 100
 
 YES, NO, UNKNOWN = "yes", "no", "not enough data"
@@ -59,25 +60,58 @@ def excess_return(trade: dict[str, Any], flat_fee: float | None = None) -> float
     return net_return(trade, flat_fee) - float(trade["market_return"])
 
 
+QuoteSeries = tuple[np.ndarray, np.ndarray, np.ndarray]  # (tick times, best ask, best bid), sorted by time
+
+
+def quote_series(timeline: Iterable[tuple[int, dict[str, Any]]]) -> dict[str, QuoteSeries]:
+    """{title: (t, ask, bid)} of the valid quotes in a timeline of {title: quote} per tick."""
+    rows: dict[str, list[tuple[float, float, float]]] = {}
+    for tick_ts, quotes in timeline:
+        for title, q in quotes.items():
+            if is_valid_quote(q.best_ask, q.best_bid):
+                rows.setdefault(title, []).append((float(tick_ts), float(q.best_ask), float(q.best_bid)))
+    out: dict[str, QuoteSeries] = {}
+    for title, items in rows.items():
+        items.sort()
+        arr = np.asarray(items, dtype=np.float64)
+        out[title] = (arr[:, 0], arr[:, 1], arr[:, 2])
+    return out
+
+
+def market_changes(quotes: dict[str, QuoteSeries], title: str, start: float, end: float) -> list[float]:
+    """Change of the middle price of every OTHER title between start and end.
+
+    The one rule for variant A and variant C: at each edge the last valid quote at or before it is
+    used, and only if it is at most MARKET_QUOTE_AGE_S old. A title without such a quote at both
+    edges is left out; nothing is interpolated.
+    """
+    changes: list[float] = []
+    for other, (t, ask, bid) in quotes.items():
+        if other == title or len(t) == 0:
+            continue
+        i, j = (int(np.searchsorted(t, when, side="right")) - 1 for when in (start, end))
+        if i >= 0 and j >= 0 and start - t[i] <= MARKET_QUOTE_AGE_S and end - t[j] <= MARKET_QUOTE_AGE_S:
+            changes.append(float((ask[j] + bid[j]) / (ask[i] + bid[i]) - 1.0))
+    return changes
+
+
+def market_return_at(
+    quotes: dict[str, QuoteSeries], title: str, start: float, end: float, min_titles: int = MIN_MARKET_TITLES
+) -> float | None:
+    """Mean market change between start and end; None if fewer than min_titles titles have both quotes."""
+    changes = market_changes(quotes, title, start, end)
+    return float(np.mean(changes)) if len(changes) >= max(1, min_titles) else None
+
+
 def attach_market_returns(
     closed_trades: list[dict[str, Any]],
     timeline: Iterable[tuple[int, dict[str, Any]]],
     min_titles: int = MIN_MARKET_TITLES,
 ) -> None:
     """Add market_return (None if fewer than min_titles titles have both quotes) and market_titles."""
-    needed = {int(t["acquired_at"]) for t in closed_trades} | {int(t["exit_ts"]) for t in closed_trades}
-    mids: dict[int, dict[str, float]] = {}
-    for tick_ts, quotes in timeline:
-        if tick_ts in needed:
-            mids[tick_ts] = {
-                title: (q.best_ask + q.best_bid) / 2.0
-                for title, q in quotes.items()
-                if is_valid_quote(q.best_ask, q.best_bid)
-            }
+    quotes = quote_series(timeline)
     for trade in closed_trades:
-        start = mids.get(int(trade["acquired_at"]), {})
-        end = mids.get(int(trade["exit_ts"]), {})
-        changes = [end[t] / start[t] - 1.0 for t in start if t in end and t != trade["title"]]
+        changes = market_changes(quotes, trade["title"], float(trade["acquired_at"]), float(trade["exit_ts"]))
         trade["market_titles"] = len(changes)
         trade["market_return"] = float(np.mean(changes)) if len(changes) >= max(1, min_titles) else None
 
@@ -202,13 +236,19 @@ def _same_sign(cells: dict[str, dict[str, Any]], variant: str, metric: str) -> b
 
 
 def _verdict(
-    cells: dict[str, dict[str, Any]], variant: str, censored: dict[str, float], rho: float | None
+    cells: dict[str, dict[str, Any]],
+    variant: str,
+    censored: dict[str, float],
+    rho: float | None,
+    rho_raw: float | None,
 ) -> dict[str, Any]:
     m1 = cells[_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, "M1")]
     m2 = cells[_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, "M2")]
     why: list[str] = []
     if rho is None:
         why.append("rho is not given: the width of the intervals is unknown")
+    if rho_raw is None:
+        why.append("rho of the raw returns (for M2, market included) is not given")
     if m1["titles"] < MIN_TITLES:
         why.append(f"titles with a market-relative result: {m1['titles']} < {MIN_TITLES}")
     if max(censored.values()) > MAX_CENSORED_SHARE:
@@ -240,14 +280,20 @@ def build_signal_report(
     runs: dict[str, dict[str, dict[str, Any]]],
     *,
     rho: float | None,
+    rho_raw: float | None = None,
     n_boot: int = BOOTSTRAP_B,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
-    """runs[variant][visibility] = result JSON of run_one.py --no-capital-limit."""
+    """runs[variant][visibility] = result JSON of run_one.py --no-capital-limit.
+
+    M1 is market-relative, so its interval uses rho (excess returns). M2 is not, so its interval uses
+    rho_raw (raw returns: the common market move is inside the correlation).
+    """
     cells: dict[str, dict[str, Any]] = {}
     censored: dict[str, dict[str, float]] = {}
-    reachable: dict[str, dict[str, Any]] = {}
-    boot = {"rho": rho or 0.0, "n_boot": n_boot, "seed": seed}
+    reachable: dict[str, Any] = {}
+    boot_m1 = {"rho": rho or 0.0, "n_boot": n_boot, "seed": seed}
+    boot_m2 = {"rho": rho_raw or 0.0, "n_boot": n_boot, "seed": seed}
     for variant, by_visibility in runs.items():
         for visibility in VISIBILITIES:
             run = by_visibility[visibility]
@@ -258,11 +304,15 @@ def build_signal_report(
             censored.setdefault(variant, {})[visibility] = round(open_n / total, 6) if total else 0.0
             for fee_name, fee in FEES.items():
                 for metric in METRICS:
+                    boot = boot_m1 if metric == "M1" else boot_m2
                     cells[_cell_key(variant, visibility, fee_name, metric)] = evaluate_metric(
                         closed, metric, fee, **boot
                     )
         main_run = by_visibility[MAIN_VISIBILITY]
-        reachable[variant] = {m: evaluate_metric(_reachable(main_run), m, None, **boot) for m in METRICS}
+        if "buy_trades" in main_run:
+            reachable[variant] = {m: evaluate_metric(_reachable(main_run), m, None, **boot_m1) for m in METRICS}
+        else:  # variant C has no scan rank at the buy: the line would be empty by construction
+            reachable[variant] = {"not_computed": "this variant writes no buy_trades, so no scan_rank"}
     keys = sorted(cells)
     for key, rejected in zip(keys, benjamini_hochberg([cells[k]["p_value"] for k in keys]), strict=True):
         cells[key]["significant"] = rejected
@@ -270,12 +320,12 @@ def build_signal_report(
     return {
         "cells": cells,
         "censored_share": censored,
-        "verdicts": {v: _verdict(cells, v, censored[v], rho) for v in names},
+        "verdicts": {v: _verdict(cells, v, censored[v], rho, rho_raw) for v in names},
         "difference_M1": {
             f"{v} - {names[0]}": bootstrap_difference(
                 runs[v][MAIN_VISIBILITY]["closed_trades"],
                 runs[names[0]][MAIN_VISIBILITY]["closed_trades"],
-                **boot,
+                **boot_m1,
             )
             for v in names[1:]
         },
@@ -287,7 +337,7 @@ def build_signal_report(
         },
         "past_attempts": past_attempts(),
         "parameters": {
-            "rho": rho, "n_boot": n_boot, "seed": seed, "fdr_q": FDR_Q, "min_titles": MIN_TITLES,
+            "rho": rho, "rho_raw": rho_raw, "n_boot": n_boot, "seed": seed, "fdr_q": FDR_Q, "min_titles": MIN_TITLES,
             "min_market_titles": MIN_MARKET_TITLES, "max_censored_share": MAX_CENSORED_SHARE,
         },
     }
@@ -298,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", action="append", required=True, metavar="VARIANT:VISIBILITY=RUN.json",
                         help="e.g. A:end=a_end.json; each variant needs both 'end' and 'start'. The first is the base")
     parser.add_argument("--rho", type=float, default=None, help="from price_dispersion.py; without it: no verdict")
+    parser.add_argument("--rho-raw", type=float, default=None,
+                        help="rho of the raw returns, from price_dispersion.py; the interval of M2; without it: no verdict")
     parser.add_argument("--output-json", type=Path, required=True)
     args = parser.parse_args(argv)
     runs: dict[str, dict[str, dict[str, Any]]] = {}
@@ -310,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     for variant, by_visibility in runs.items():
         if set(by_visibility) != set(VISIBILITIES):
             parser.error(f"variant {variant!r} needs both visibilities {VISIBILITIES}")
-    report = build_signal_report(runs, rho=args.rho)
+    report = build_signal_report(runs, rho=args.rho, rho_raw=args.rho_raw)
     with open(args.output_json, "x", encoding="utf-8") as f:
         f.write(json.dumps(report, sort_keys=True, indent=2))
     print(json.dumps(report["verdicts"], sort_keys=True))

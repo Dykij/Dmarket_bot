@@ -56,24 +56,34 @@ def _timeline() -> list:
 
 
 def test_market_is_the_mean_price_change_of_the_other_titles() -> None:
-    """A: 10 -> 11 = +10%; B: 20 -> 16 = -20%. C is inverted at the start, D has no quote at the end:
-    both are left out, nothing is interpolated. The traded title itself (x3) is not in its own market."""
+    """Edges 0 and 100. A: 10 -> 11 = +10%; B: 20 -> 16 = -20%; D: 4 -> 8 (its last quote, 50 s before
+    the end, is within the hour) = +100%. C is inverted at the start, so it is left out. X is the traded title."""
     trades = [_trade("X", 1.0, 3.0, 0.02, None)]
     sm.attach_market_returns(trades, _timeline(), min_titles=2)
-    assert trades[0]["market_return"] == pytest.approx(-0.05)
-    assert trades[0]["market_titles"] == 2
+    assert trades[0]["market_return"] == pytest.approx(0.30)
+    assert trades[0]["market_titles"] == 3
 
 
 def test_the_traded_title_is_not_its_own_market() -> None:
+    """Trade A: X has no valid quote at the start (inverted), C none at the start: only B and D count."""
     trades = [_trade("A", 11.0, 10.0, 0.02, None)]
     sm.attach_market_returns(trades, _timeline(), min_titles=1)
-    assert trades[0]["market_titles"] == 1 and trades[0]["market_return"] == pytest.approx(-0.20)
+    assert trades[0]["market_titles"] == 2 and trades[0]["market_return"] == pytest.approx(0.40)
 
 
 def test_market_of_too_few_titles_is_unknown() -> None:
     trades = [_trade("X", 1.0, 3.0, 0.02, None)]
-    sm.attach_market_returns(trades, _timeline(), min_titles=3)
-    assert trades[0]["market_return"] is None and trades[0]["market_titles"] == 2
+    sm.attach_market_returns(trades, _timeline(), min_titles=4)
+    assert trades[0]["market_return"] is None and trades[0]["market_titles"] == 3
+
+
+def test_a_quote_older_than_an_hour_is_not_the_market() -> None:
+    """The same rule for A and C: the last valid quote at an edge counts only if it is at most an hour old."""
+    old = [(0, {"A": _q("A", 10, 10), "B": _q("B", 10, 10)}), (7200, {"A": _q("A", 12, 12)})]
+    trades = [{"title": "X", "buy_price": 1.0, "sell_price": 1.0, "fee_rate": 0.0,
+               "acquired_at": 0.0, "exit_ts": 7200, "market_return": None}]
+    sm.attach_market_returns(trades, old, min_titles=1)
+    assert trades[0]["market_titles"] == 1 and trades[0]["market_return"] == pytest.approx(0.20)  # A only; B is 2 h old
 
 
 # --- by title -----------------------------------------------------------------
@@ -138,7 +148,7 @@ def _run(trades: list[dict], open_positions: int = 0) -> dict:
 
 def _report(trades: list[dict], open_positions: int = 0, rho: float | None = 0.0, **kw) -> dict:
     run = _run(trades, open_positions)
-    return sm.build_signal_report({"A": {"end": run, "start": run}}, rho=rho, n_boot=2000, **kw)
+    return sm.build_signal_report({"A": {"end": run, "start": run}}, rho=rho, rho_raw=0.0, n_boot=2000, **kw)
 
 
 def test_verdicts() -> None:
@@ -173,15 +183,15 @@ def test_positive_mean_with_a_wide_interval_is_no_verdict() -> None:
 def test_edge_must_survive_the_correction_for_many_comparisons() -> None:
     cells = _report(_titles(200, 0.20, 0.15, 3))["cells"]
     censored = {"end": 0.0, "start": 0.0}
-    assert sm._verdict(cells, "A", censored, 0.0)["edge"] == "yes"
+    assert sm._verdict(cells, "A", censored, 0.0, 0.0)["edge"] == "yes"
     cells["A|end|by_title|M1"]["significant"] = False
-    assert sm._verdict(cells, "A", censored, 0.0)["edge"] == "not enough data"
+    assert sm._verdict(cells, "A", censored, 0.0, 0.0)["edge"] == "not enough data"
 
 
 def test_trades_outside_the_bots_scan_are_reported_apart() -> None:
     trades = [{**t, "row_id": i} for i, t in enumerate(_titles(4, 0.05, 0.01, 9))]
     run = {**_run(trades), "buy_trades": [{"row_id": i, "scan_rank": k} for i, k in enumerate((1, 100, 101, 250))]}
-    rep = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, n_boot=100)
+    rep = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0, n_boot=100)
     assert rep["reachable_by_the_bot_descriptive"]["A"]["M2"]["titles"] == 2
 
 
@@ -209,7 +219,7 @@ def test_no_verdict_when_a_sensitivity_changes_the_sign() -> None:
 def test_report_counts_24_comparisons_for_two_variants() -> None:
     run = _run(_titles(50, 0.05, 0.10, 6))
     both = {v: {"end": run, "start": run} for v in ("A", "A+B")}
-    rep = sm.build_signal_report(both, rho=0.0, n_boot=500)
+    rep = sm.build_signal_report(both, rho=0.0, rho_raw=0.0, n_boot=500)
     assert len(rep["cells"]) == 24
     assert rep["difference_M1"]["A+B - A"]["mean"] == pytest.approx(0.0)
 
@@ -217,17 +227,17 @@ def test_report_counts_24_comparisons_for_two_variants() -> None:
 def test_a_run_with_a_wallet_is_refused() -> None:
     run = {**_run([]), "no_capital_limit": False}
     with pytest.raises(ValueError, match="no_capital_limit"):
-        sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0)
+        sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0)
 
 
 def test_command_line(tmp_path: Path) -> None:
     run = tmp_path / "a.json"
     run.write_text(json.dumps(_run(_titles(60, 0.2, 0.1, 7))), encoding="utf-8")
     out = tmp_path / "report.json"
-    assert sm.main(["--run", f"A:end={run}", "--run", f"A:start={run}", "--rho", "0.0", "--output-json", str(out)]) == 0
+    assert sm.main(["--run", f"A:end={run}", "--run", f"A:start={run}", "--rho", "0.0", "--rho-raw", "0.0", "--output-json", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["verdicts"]["A"]["edge"] == "yes"
     with pytest.raises(FileExistsError):
-        sm.main(["--run", f"A:end={run}", "--run", f"A:start={run}", "--rho", "0.0", "--output-json", str(out)])
+        sm.main(["--run", f"A:end={run}", "--run", f"A:start={run}", "--rho", "0.0", "--rho-raw", "0.0", "--output-json", str(out)])
 
 
 def test_report_lists_the_past_attempts_and_says_they_are_not_corrected_for() -> None:
