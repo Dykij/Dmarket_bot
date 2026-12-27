@@ -73,6 +73,7 @@ class Deal:
     received: float
     sold: bool  # False: not sold in time, valued at the best target
     fee: float = 0.0  # sell fee inside `received`
+    at_loss_limit: bool = False  # sold at the price of the loss limit, which was above the showcase price
 
     @property
     def ret(self) -> float:
@@ -108,8 +109,8 @@ def target_price(item: Item, when: float, rules: Rules) -> float | None:
     return price if expected >= rules.threshold else None
 
 
-def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float, float, bool, float] | None:
-    """(time, money received, sold, fee); None if the snapshots end before the result is known."""
+def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float, float, bool, float, bool] | None:
+    """(time, money received, sold, fee, at the loss limit); None if the snapshots end before the result is known."""
     seen: int = 0
     need = 2 if rules.careful else 1
     for day in range(rules.sell_days):
@@ -124,13 +125,13 @@ def _sell(item: Item, paid: float, unlocked: float, rules: Rules) -> tuple[float
         hits = _fill(item.offer_t, item.offer_price, start, start + DAY, low, high, need - seen)
         seen += len(hits)
         if seen >= need:
-            return hits[-1], price * (1 - fee), True, fee
+            return hits[-1], price * (1 - fee), True, fee, price > quote[0] - TICK + 1e-9
     end = unlocked + rules.sell_days * DAY
     quote = _quote(item, end)
     if quote is None:
         return None
     fee = rules.fee_at(item.title, quote[1], end, end)
-    return end, quote[1] * (1 - fee), False, fee
+    return end, quote[1] * (1 - fee), False, fee, False
 
 
 def simulate(
@@ -165,8 +166,8 @@ def simulate(
             if unresolved is not None:
                 unresolved.append((item.title, bought, paid))
             break
-        closed, received, sold, fee = result
-        deals.append(Deal(item.title, ordered, bought, closed, paid, received, sold, fee))
+        closed, received, sold, fee, at_loss_limit = result
+        deals.append(Deal(item.title, ordered, bought, closed, paid, received, sold, fee, at_loss_limit))
         now = closed
     return orders, deals
 

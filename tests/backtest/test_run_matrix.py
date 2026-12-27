@@ -260,6 +260,22 @@ def test_aggregate_of_cells_equals_full_matrix(_cells_and_full: dict) -> None:
         assert man["elapsed_s"] >= 0 and man["sqlite_version"] and man["python_version"]
 
 
+def test_matrix_report_shows_past_attempts_and_uncorrected_intervals(_cells_and_full: dict) -> None:
+    from backtest.past_attempts import past_attempts
+
+    report = json.loads((_cells_and_full["full"] / "report.json").read_text(encoding="utf-8"))
+    md = (_cells_and_full["full"] / "report.md").read_text(encoding="utf-8")
+    past = past_attempts()
+    assert report["past_attempts"] == past
+    assert f"Confirmed: `{past['confirmed']}` | Not confirmed: `{past['not_confirmed']}`. {past['note']}" in md
+    for a in past["attempts"]:
+        assert f"| {a['name']} | {a['date']} |" in md and a["source"] in md
+    assert report["uncorrected_intervals"]["count"] == 64  # 8 cells x 4 fees x 2 exits
+    rows = [line for line in md.splitlines() if line.startswith("| 0.") and line.endswith("] |")]
+    assert len(rows) == 64
+    assert "> Intervals in this report: `64`." in md and "without a correction" in md
+
+
 def _copy_cells(ctx: dict, name: str) -> Path:
     import shutil
 

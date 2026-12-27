@@ -147,6 +147,20 @@ def last_order_ts(window_end_ts: float, rules: Rules) -> float:
     return window_end_ts - (rules.wait_days + rules.lock_days + rules.sell_days) * DAY
 
 
+def _share(count: int, of: int) -> dict[str, int | float | None]:
+    return {"count": count, "of": of, "share": round(count / of, 6) if of else None}
+
+
+def scheme_shares(*, orders: int, deals: list[Deal], unresolved: int) -> dict[str, dict[str, int | float | None]]:
+    """How the orders and the deals ended. Descriptive: no verdict uses it. Share is None if `of` is 0."""
+    sold = [d for d in deals if d.sold]
+    return {
+        "unfilled_orders": _share(orders - len(deals) - unresolved, orders),
+        "unsold_deals": _share(len(deals) - len(sold), len(deals)),
+        "sales_at_loss_limit": _share(sum(d.at_loss_limit for d in sold), len(sold)),
+    }
+
+
 def signal_run(
     quotes: Quotes, index: CollectedSalesIndex, fees: FeesTimeline, start_ts: float, end_ts: float, *, careful: bool
 ) -> dict[str, Any]:
@@ -166,6 +180,7 @@ def signal_run(
         "window": [start_ts, end_ts],
         "orders": orders,
         "unsold_deals": sum(1 for d in deals if not d.sold),
+        "shares": scheme_shares(orders=orders, deals=deals, unresolved=len(unresolved)),
         "closed_trades": [
             {
                 "title": d.title,

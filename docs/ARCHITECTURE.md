@@ -377,6 +377,7 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 | `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе; режимы `--cell` и `--aggregate-from` (P4) |
 | `backtest/collected_data.py` | Собранные продажи и комиссии (`sales_*`, `fees_*`, `run_*`), видимые с конца запуска сборщика (`visibility="end"`) или с его начала (`"start"`, чувствительность) |
 | `backtest/signal_metrics.py` | M1 (доходность минус рынок остальных названий) и M2 (чистая доходность), единица — название, поправка Бенджамини–Хохберга, вывод `yes` / `no` / `not enough data` |
+| `backtest/past_attempts.py` | Прошлые прогоны на реальных данных с источником и статусом; выводятся в отчёте матрицы и `signal_metrics` |
 | `backtest/price_dispersion.py` | σ и ρ только по ценам, до первого прогона; на собранных данных требует утверждённые критерии и их sha256 |
 | `backtest/maker_scheme.py`, `backtest/maker_run.py` | Вариант C: покупка заявкой, продажа с витрины (исследование) |
 | `backtest/requirements-bt.lock` | Точные версии зависимостей для прогонов бэктеста (P4): `uv pip freeze` venv Deck, 210 пакетов; ограничения для `-r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock` |

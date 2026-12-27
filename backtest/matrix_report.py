@@ -15,6 +15,30 @@ from backtest.matrix_gates import (  # noqa: F401
     check_head_matches_tag,
 )
 from backtest.metrics import build_report, compute_mode_deltas, render_markdown
+from backtest.past_attempts import past_attempts
+
+
+def _uncorrected_intervals(reports_by_run: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "count": sum(len(by_exit) for run in reports_by_run.values() for by_exit in run["bootstrap_ci"].values()),
+        "note": "95% intervals of the mean, given without a correction for their number.",
+    }
+
+
+def _past_attempts_lines(past: dict[str, Any]) -> list[str]:
+    lines = [
+        "## Past Attempts on Real Data",
+        f"Confirmed: `{past['confirmed']}` | Not confirmed: `{past['not_confirmed']}`. {past['note']}",
+        "",
+        "| Name | Date | Data | Tested | Source | Confirmed |",
+        "|---|---|---|---|---|---|",
+    ]
+    lines.extend(
+        f"| {a['name']} | {a['date']} | {a['dataset']} | {a['tested']} | {a['source']} | "
+        f"{'yes' if a['confirmed'] else 'no'} |"
+        for a in past["attempts"]
+    )
+    return [*lines, ""]
 
 
 def _render_matrix_markdown(report: dict[str, Any], synthetic_test: bool) -> str:
@@ -42,6 +66,10 @@ def _render_matrix_markdown(report: dict[str, Any], synthetic_test: bool) -> str
         "> Примечания: `drawdown_freeze_skips` — циклов, после которых заморозка активна; "
         "разницы режимов — сумма P&L при f=5%, выход по bid.",
         "",
+        f"> Intervals in this report: `{report['uncorrected_intervals']['count']}`. "
+        f"{report['uncorrected_intervals']['note']}",
+        "",
+        *_past_attempts_lines(report["past_attempts"]),
     ])
 
     for bal_key in sorted(report["mode_deltas_by_balance"].keys(), key=lambda x: float(x)):
@@ -122,6 +150,8 @@ def _build_matrix_report(
         "calendar_sha256_by_mode": calendar_sha256_by_mode,
         "applied_config_by_run": applied_config_by_run,
         "mode_deltas_by_balance": mode_deltas_by_balance,
+        "uncorrected_intervals": _uncorrected_intervals(reports_by_run),
+        "past_attempts": past_attempts(),
         "runs": reports_by_run,
     }
 

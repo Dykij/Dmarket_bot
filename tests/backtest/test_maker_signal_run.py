@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from backtest import maker_run
-from backtest.collected_data import FeesTimeline, SaleRow, build_sales_index
+from backtest.collected_data import CollectedSalesIndex, FeesTimeline, SaleRow, build_sales_index
 from backtest.maker_scheme import Rules
 from backtest.matrix_config import DATASETS
 from backtest.signal_metrics import build_signal_report
@@ -151,4 +151,54 @@ def test_collected_data_needs_the_approved_criteria(tmp_path: Path, capsys: pyte
     assert maker_run.main([*base, "--criteria", str(criteria), "--criteria-sha256", sha]) == 0
     result = json.loads(out.read_text(encoding="utf-8"))
     assert (result["criteria_sha256"], result["synthetic"], result["variant"]) == (sha, False, "C-careful")
-    assert "return" not in capsys.readouterr().out
+    assert result["shares"]["unfilled_orders"]["share"] == 1.0  # no trades in the files
+    assert set(json.loads(capsys.readouterr().out)) == {"orders", "deals", "open"}  # nothing about the result
+
+
+def _five_outcomes(unfilled: int = 3) -> tuple[maker_run.Quotes, CollectedSalesIndex, int]:
+    """One order per title, because orders stop 24 days before the end. Every item is bought for 8.01.
+
+    The limit is 0.85 * 8.01 / 0.9 = 7.565. From day 5 the showcase of "limit" is 7.00, below it.
+    """
+    end = T0 + 25 * DAY
+    t = np.arange(T0, end + 1, 3600, dtype=float)
+    flat = (t, np.full_like(t, 10.0), np.full_like(t, 8.0))
+    fell = t >= T0 + 5 * DAY
+    early = t <= T0 + 10 * DAY
+    q = {n: flat for n in ("sold1", "sold2", "unsold", *(f"none{i}" for i in range(unfilled)))}
+    q["limit"] = (t, np.where(fell, 7.0, 10.0), np.where(fell, 6.5, 8.0))
+    q["unknown"] = (t[early], flat[1][early], flat[2][early])  # its quotes end before the result is known
+    bought = [SaleRow(n, T0 + 60, 8.00, "Target") for n in ("sold1", "sold2", "limit", "unsold", "unknown")]
+    sold = [SaleRow(n, T0 + 8 * DAY, p, "Offer") for n, p in (("sold1", 9.99), ("sold2", 9.99), ("limit", 7.60))]
+    return q, build_sales_index([(end, "r1", bought + sold, None)]), end
+
+
+def test_shares_of_orders_and_deals_by_hand() -> None:
+    q, index, end = _five_outcomes()
+    run = maker_run.signal_run(q, index, fees({}), T0, end, careful=False)
+    assert (run["orders"], len(run["closed_trades"]), len(run["open_positions"])) == (8, 4, 1)
+    assert run["shares"] == {
+        "unfilled_orders": {"count": 3, "of": 8, "share": 0.375},
+        "unsold_deals": {"count": 1, "of": 4, "share": 0.25},
+        "sales_at_loss_limit": {"count": 1, "of": 3, "share": 0.333333},
+    }
+
+
+def test_a_share_of_nothing_is_null() -> None:
+    nothing = {"count": 0, "of": 0, "share": None}
+    run = maker_run.signal_run({}, build_sales_index([]), fees({}), T0, END, careful=False)
+    assert run["shares"] == {k: nothing for k in ("unfilled_orders", "unsold_deals", "sales_at_loss_limit")}
+    index = build_sales_index([(END, "r1", [SaleRow("X", T0 + DAY + 60, 8.0, "Target")], None)])
+    unsold = maker_run.signal_run(quotes(["X"]), index, fees({}), T0, END, careful=False)["shares"]
+    assert unsold["unsold_deals"]["share"] == 1.0
+    assert unsold["sales_at_loss_limit"] == nothing
+
+
+def test_the_signal_report_carries_the_shares_of_the_scheme_only() -> None:
+    q, index, end = _five_outcomes()
+    c = maker_run.signal_run(q, index, fees({}), T0, end, careful=False)
+    start = maker_run.signal_run(*_five_outcomes(unfilled=0)[:2], fees({}), T0, end, careful=False)
+    bot = {k: v for k, v in c.items() if k != "shares"}
+    report = build_signal_report({"A": {"end": bot, "start": bot}, "C": {"end": c, "start": start}}, rho=0.0, n_boot=100)
+    assert report["maker_shares_descriptive"] == {"C": {"end": c["shares"], "start": start["shares"]}}
+    assert start["shares"]["unfilled_orders"]["share"] == 0.0

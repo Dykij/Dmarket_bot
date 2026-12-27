@@ -80,3 +80,17 @@ def test_summary_numbers():
     profit = 9.99 * 0.9 - 7.01
     assert per_month(found, Rules(0.1, False)) == pytest.approx(30 * profit / (7.01 * 15))
     assert bootstrap_ci(found) is None
+
+
+@pytest.mark.parametrize(("showcase", "at_limit"), [(9.36, False), (9.35, True)])
+def test_a_tie_of_the_showcase_and_the_loss_limit_is_not_a_sale_at_the_limit(showcase, at_limit):
+    """Paid 9.90, so the limit is 0.85 * 9.90 / 0.9 = 9.35. In floats it comes out above 9.36 - 0.01."""
+    trades = [(HOUR, 9.89, "Target"), (8 * DAY, 9.35, "Offer")]
+    _, (deal,) = deals(market(trades, ask=14.0, bid=9.89, change=(5, showcase, 8.0)))
+    assert deal.sold and deal.received == pytest.approx(9.35 * 0.9)
+    assert deal.at_loss_limit is at_limit
+
+
+def test_an_unsold_item_is_not_a_sale_at_the_limit():
+    _, (deal,) = deals(market([(HOUR, 7.0, "Target")], change=(5, 5.0, 4.0)))
+    assert (deal.sold, deal.at_loss_limit) == (False, False)

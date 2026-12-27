@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from backtest.metrics import BOOTSTRAP_B, BOOTSTRAP_SEED
+from backtest.past_attempts import past_attempts
 from backtest.snapshots import is_valid_quote
 
 METRICS: tuple[str, ...] = ("M1", "M2")
@@ -279,6 +280,12 @@ def build_signal_report(
             for v in names[1:]
         },
         "reachable_by_the_bot_descriptive": reachable,
+        "maker_shares_descriptive": {
+            v: {vis: run["shares"] for vis, run in by_visibility.items()}
+            for v, by_visibility in runs.items()
+            if all("shares" in run for run in by_visibility.values())
+        },
+        "past_attempts": past_attempts(),
         "parameters": {
             "rho": rho, "n_boot": n_boot, "seed": seed, "fdr_q": FDR_Q, "min_titles": MIN_TITLES,
             "min_market_titles": MIN_MARKET_TITLES, "max_censored_share": MAX_CENSORED_SHARE,

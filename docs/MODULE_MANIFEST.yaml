@@ -153,6 +153,7 @@ research:
   - backtest/matrix_gates.py
   - backtest/matrix_report.py
   - backtest/metrics.py
+  - backtest/past_attempts.py
   - backtest/price_dispersion.py
   - backtest/reason_summary.py
   - backtest/run_matrix.py

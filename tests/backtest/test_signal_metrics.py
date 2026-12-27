@@ -228,3 +228,14 @@ def test_command_line(tmp_path: Path) -> None:
     assert json.loads(out.read_text(encoding="utf-8"))["verdicts"]["A"]["edge"] == "yes"
     with pytest.raises(FileExistsError):
         sm.main(["--run", f"A:end={run}", "--run", f"A:start={run}", "--rho", "0.0", "--output-json", str(out)])
+
+
+def test_report_lists_the_past_attempts_and_says_they_are_not_corrected_for() -> None:
+    past = _report(_titles(5, 0.05, 0.10, 6))["past_attempts"]
+    status = {a["name"]: a["confirmed"] for a in past["attempts"]}
+    assert len(status) == len(past["attempts"])
+    assert past["confirmed"] == list(status.values()).count(True) == 22
+    assert past["not_confirmed"] == list(status.values()).count(False) == 6
+    assert (status["bt-v2"], status["scheme C"], status["bt-v1"], status["bt-v4"]) == (True, True, False, False)
+    assert all(a["date"] and a["dataset"] and a["tested"] and a["source"] for a in past["attempts"])
+    assert "does not count these attempts" in past["note"]
