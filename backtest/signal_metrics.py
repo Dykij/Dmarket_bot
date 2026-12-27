@@ -328,15 +328,70 @@ def _reachable(run: dict[str, Any]) -> list[dict[str, Any]]:
     return [t for t in run["closed_trades"] if (rank.get(t.get("row_id")) or BOT_SCAN_TITLES + 1) <= BOT_SCAN_TITLES]
 
 
+def _holm(p_values: Sequence[float]) -> list[float]:
+    """Holm step-down adjusted p-values (monotone), in the order of the input."""
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    adjusted = [0.0] * m
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * p_values[i]))
+        adjusted[i] = running
+    return adjusted
+
+
+def _descriptive(
+    runs: dict[str, dict[str, dict[str, Any]]],
+    cells: dict[str, dict[str, Any]],
+    reset_runs: dict[str, dict[str, Any]] | None,
+    boot_m1: dict[str, Any],
+    boot_m2: dict[str, Any],
+) -> dict[str, Any]:
+    """Lines printed beside the verdict. They use no verdict and are not in the 36 checks.
+
+    market_beside_M2: the mean market return of the trades next to the main M2 of each variant.
+    holm_main_cells: Holm adjustment over the main cells (main fee and visibility, M1 and M2 per variant).
+    careful_reset: variant C with the counter reset at each re-pricing, for each visibility.
+    """
+    market: dict[str, Any] = {}
+    main_keys = []
+    for variant, by_visibility in runs.items():
+        trades = [t for t in by_visibility[MAIN_VISIBILITY]["closed_trades"] if t.get("market_return") is not None]
+        market[variant] = {
+            "trades_with_market": len(trades),
+            "mean_market_return": round(float(np.mean([t["market_return"] for t in trades])), 6) if trades else None,
+            "M2_main_mean": cells[_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, "M2")]["mean"],
+        }
+        main_keys += [_cell_key(variant, MAIN_VISIBILITY, MAIN_FEE, m) for m in METRICS]
+    adjusted = _holm([cells[k]["p_value"] for k in main_keys])
+    holm = {k: {"p_value": cells[k]["p_value"], "p_holm": round(a, 6)} for k, a in zip(main_keys, adjusted, strict=True)}
+    careful_reset = None
+    if reset_runs is not None:
+        careful_reset = {}
+        for visibility in VISIBILITIES:
+            run = reset_runs[visibility]
+            closed = run["closed_trades"]
+            careful_reset[visibility] = {
+                "M1": evaluate_metric(closed, "M1", None, **boot_m1),
+                "M2": evaluate_metric(closed, "M2", None, **boot_m2),
+                "shares": run.get("shares"),
+            }
+    return {"market_beside_M2": market, "holm_main_cells": holm, "careful_reset": careful_reset}
+
+
 def build_signal_report(
     runs: dict[str, dict[str, dict[str, Any]]],
     *,
     rho: float | None,
     rho_raw: float | None = None,
+    reset_runs: dict[str, dict[str, Any]] | None = None,
     n_boot: int = BOOTSTRAP_B,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
     """runs[variant][visibility] = result JSON of run_one.py --no-capital-limit.
+
+    reset_runs[visibility]: variant C with the counter reset at each re-pricing. Descriptive only: it is
+    never in cells, verdicts or the correction.
 
     M1 is market-relative, so its interval uses rho (excess returns). M2 is not, so its interval uses
     rho_raw (raw returns: the common market move is inside the correlation).
@@ -369,6 +424,7 @@ def build_signal_report(
     for key, rejected in zip(keys, benjamini_hochberg([cells[k]["p_value"] for k in keys]), strict=True):
         cells[key]["significant"] = rejected
     names = list(runs)
+    descriptive = _descriptive(runs, cells, reset_runs, boot_m1, boot_m2)
     return {
         "cells": cells,
         "censored_share": censored,
@@ -388,6 +444,7 @@ def build_signal_report(
             if all("shares" in run for run in by_visibility.values())
         },
         "past_attempts": past_attempts(),
+        "descriptive": descriptive,
         "parameters": {
             "rho": rho, "rho_raw": rho_raw, "n_boot": n_boot, "seed": seed, "fdr_q": FDR_Q, "min_titles": MIN_TITLES,
             "min_market_titles": MIN_MARKET_TITLES, "max_censored_share": MAX_CENSORED_SHARE,
@@ -402,6 +459,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rho", type=float, default=None, help="from price_dispersion.py; without it: no verdict")
     parser.add_argument("--rho-raw", type=float, default=None,
                         help="rho of the raw returns, from price_dispersion.py; the interval of M2; without it: no verdict")
+    parser.add_argument("--reset-run", action="append", default=[], metavar="VISIBILITY=RUN.json",
+                        help="variant C with the counter reset at each re-pricing (descriptive only)")
     parser.add_argument("--output-json", type=Path, required=True)
     args = parser.parse_args(argv)
     runs: dict[str, dict[str, dict[str, Any]]] = {}
@@ -414,7 +473,17 @@ def main(argv: list[str] | None = None) -> int:
     for variant, by_visibility in runs.items():
         if set(by_visibility) != set(VISIBILITIES):
             parser.error(f"variant {variant!r} needs both visibilities {VISIBILITIES}")
-    report = build_signal_report(runs, rho=args.rho, rho_raw=args.rho_raw)
+    reset_runs: dict[str, dict[str, Any]] | None = None
+    if args.reset_run:
+        reset_runs = {}
+        for item in args.reset_run:
+            visibility, _, path = item.partition("=")
+            if visibility not in VISIBILITIES or not path:
+                parser.error(f"bad --reset-run {item!r}")
+            reset_runs[visibility] = json.loads(Path(path).read_text(encoding="utf-8"))
+        if set(reset_runs) != set(VISIBILITIES):
+            parser.error("--reset-run needs both visibilities")
+    report = build_signal_report(runs, rho=args.rho, rho_raw=args.rho_raw, reset_runs=reset_runs)
     with open(args.output_json, "x", encoding="utf-8") as f:
         f.write(json.dumps(report, sort_keys=True, indent=2))
     print(json.dumps(report["verdicts"], sort_keys=True))

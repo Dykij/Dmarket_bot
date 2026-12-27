@@ -154,10 +154,14 @@ def scheme_shares(*, orders: int, deals: list[Deal], unresolved: int) -> dict[st
 
 
 def signal_run(
-    quotes: Quotes, index: CollectedSalesIndex, fees: FeesTimeline, start_ts: float, end_ts: float, *, careful: bool
+    quotes: Quotes, index: CollectedSalesIndex, fees: FeesTimeline, start_ts: float, end_ts: float, *,
+    careful: bool, reset_seen: bool = False,
 ) -> dict[str, Any]:
-    """The scheme without a limit of money, in the form that signal_metrics.py reads."""
-    rules = Rules(threshold=THRESHOLD, careful=careful, fee=fee_by_title(fees))
+    """The scheme without a limit of money, in the form that signal_metrics.py reads.
+
+    reset_seen: descriptive run only (careful, counter reset at each re-pricing); its name says so.
+    """
+    rules = Rules(threshold=THRESHOLD, careful=careful, fee=fee_by_title(fees), reset_seen_on_repricing=reset_seen)
     trades = {name: index.trades_for(name) for name in quotes}
     orders, unresolved = 0, []
     deals: list[Deal] = []
@@ -167,7 +171,7 @@ def signal_run(
         deals.extend(found)
     return {
         "no_capital_limit": True,
-        "variant": "C-careful" if careful else "C-optimistic",
+        "variant": ("C-careful-reset" if reset_seen else "C-careful") if careful else "C-optimistic",
         "threshold": THRESHOLD,
         "window": [start_ts, end_ts],
         "orders": orders,
@@ -196,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collected-dir", type=Path, required=True)
     parser.add_argument("--window-end-ts", type=int, required=True)
     parser.add_argument("--visibility", choices=VISIBILITIES, required=True)
-    parser.add_argument("--fill", choices=("careful", "optimistic"), default="careful")
+    parser.add_argument("--fill", choices=("careful", "optimistic", "careful-reset"), default="careful",
+                        help="careful-reset: descriptive only, the counter restarts at each re-pricing")
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--synthetic", action="store_true", help="Generated data: no criteria needed, marked in the result")
     parser.add_argument("--criteria", type=Path, default=None, help="The approved criteria document")
@@ -212,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     end = args.window_end_ts
     quotes = {n: (t[t <= end], a[t <= end], b[t <= end]) for n, (t, a, b) in quotes.items()}
     result = {
-        **signal_run(quotes, index, fees, v2.window_start_ts, end, careful=args.fill == "careful"),
+        **signal_run(quotes, index, fees, v2.window_start_ts, end, careful=args.fill != "optimistic",
+                     reset_seen=args.fill == "careful-reset"),
         "synthetic": args.synthetic,
         "criteria_sha256": args.criteria_sha256,
         "visibility": args.visibility,

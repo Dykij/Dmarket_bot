@@ -44,6 +44,9 @@ class Rules:
     min_price: float = 0.50
     max_price: float = 20.0
     premium: float = 0.05  # careful only: purchases above our price by more than this are ignored
+    # Descriptive only (never a verdict): the counter of suitable trades starts again at each daily
+    # re-pricing, as if the order lost its place in the queue. Off by default.
+    reset_seen_on_repricing: bool = False
 
     def fee_at(self, title: str, price: float, known_at: float, sold_at: float) -> float:
         return self.fee(title, price, known_at, sold_at) if callable(self.fee) else self.fee
@@ -147,6 +150,8 @@ def simulate(
     while now < end:
         ordered, seen, bought, paid = now, 0, None, 0.0
         for _ in range(rules.wait_days):
+            if rules.reset_seen_on_repricing:
+                seen = 0
             price = target_price(item, now, rules)
             if price is None:
                 break

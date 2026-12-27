@@ -156,3 +156,47 @@ def test_a_quote_with_ask_equal_to_bid_is_valid_for_a_and_c_alike(tmp_path) -> N
     sm.attach_market_returns(trade, sorted(by_tick.items()), min_titles=1)
     assert trade[0]["market_titles"] == 2 and c_market is not None
     assert trade[0]["market_return"] == pytest.approx(c_market)
+
+
+def test_holm_adjustment_by_hand() -> None:
+    """p = 0.01, 0.03, 0.04 with m = 3: 0.03, then 2 x 0.03 = 0.06, then 1 x 0.04 = 0.04, kept at least 0.06."""
+    assert sm._holm([0.01, 0.03, 0.04]) == pytest.approx([0.03, 0.06, 0.06])
+    assert sm._holm([0.5, 0.2]) == pytest.approx([0.5, 0.4])
+
+
+def test_counter_reset_at_each_repricing_loses_a_buy_that_needs_two_hits_in_one_day() -> None:
+    """Careful needs two suitable target trades. One per day, never two in a day: the counter that
+    survives re-pricing buys on day 2, the reset counter never buys. Descriptive run only."""
+    from backtest import maker_scheme as ms
+
+    DAY = ms.DAY
+    t = np.arange(0, 12 * DAY, DAY, dtype=float)
+    ask = np.full(t.shape, 20.0)
+    bid = np.full(t.shape, 10.0)
+    target_t = np.array([1000.0, DAY + 1000.0, 2 * DAY + 1000.0])  # sales into a target, below our 10.01
+    target_p = np.array([9.5, 9.5, 9.5])
+    empty = np.array([], dtype=float)
+    item = ms.Item("X", t, ask, bid, target_t, target_p, empty, empty)
+    base = dict(threshold=0.06, careful=True, fee=0.10)
+    kept = ms.Rules(**base)
+    reset = ms.Rules(**base, reset_seen_on_repricing=True)
+    unresolved_kept: list = []
+    _, deals_kept = ms.simulate(item, 0.0, 5 * DAY, kept, unresolved_kept)
+    unresolved_reset: list = []
+    orders_reset, deals_reset = ms.simulate(item, 0.0, 5 * DAY, reset, unresolved_reset)
+    assert len(deals_kept) + len(unresolved_kept) == 1  # bought on day 2
+    assert deals_reset == [] and unresolved_reset == [] and orders_reset >= 1  # never bought
+
+
+def test_descriptive_lines_sit_beside_the_verdict_and_change_nothing_in_it() -> None:
+    """Same runs with and without the reset run: cells and verdicts are identical; only 'descriptive' differs."""
+    trades = [_trade(f"T{i}", 1.0, 1.1 + 0.001 * i, 0.02 * (i % 3 - 1)) for i in range(60)]
+    run = {"no_capital_limit": True, "closed_trades": trades, "open_positions": [], "shares": {}}
+    plain = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0, n_boot=200)
+    with_reset = sm.build_signal_report({"A": {"end": run, "start": run}}, rho=0.0, rho_raw=0.0, n_boot=200,
+                                        reset_runs={"end": run, "start": run})
+    assert plain["cells"] == with_reset["cells"] and plain["verdicts"] == with_reset["verdicts"]
+    assert plain["descriptive"]["careful_reset"] is None
+    assert with_reset["descriptive"]["careful_reset"]["end"]["M2"]["titles"] == plain["cells"]["A|end|by_title|M2"]["titles"]
+    assert set(plain["descriptive"]["holm_main_cells"]) == {"A|end|by_title|M1", "A|end|by_title|M2"}
+    assert plain["descriptive"]["market_beside_M2"]["A"]["trades_with_market"] == 60
