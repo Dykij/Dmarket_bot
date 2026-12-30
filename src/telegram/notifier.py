@@ -43,16 +43,31 @@ import html
 import json
 import logging
 import os
+import sys
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 import aiohttp
 
 from src.telegram.notify_settings import quiet_now
+from src.utils.data_dir import get_data_dir
 from src.utils.telegram_html import clip_html, html_to_plain
 
 logger = logging.getLogger("TelegramNotifier")
+
+
+# Очередь, которую не меняли дольше этого срока (saved_at обновляется при каждом изменении),
+# при восстановлении отбрасывается: такие уведомления уже не новость.
+QUEUE_MAX_AGE_S: float = 6 * 3600
+
+
+def default_queue_path() -> Path:
+    """Файл очереди для процесса. Имя берётся из папки точки входа: торговый цикл, панель и
+    control_bot запускаются из разных папок и не должны писать в один файл."""
+    role = Path(sys.argv[0]).parent.name or "main"
+    return get_data_dir() / f"notifier_queue_{role}.json"
 
 
 def _retry_after_s(body: str) -> float:
@@ -90,7 +105,13 @@ class _TelegramNotifier:
     MAX_TEXT: int = 4000  # Telegram hard cap is 4096
     MAX_PENDING: int = 200  # per severity; beyond it the oldest message is dropped and logged
 
-    def __init__(self) -> None:
+    def __init__(self, queue_path: Path | None = None) -> None:
+        # queue_path=None: очередь только в памяти (тесты, скрипты). Процесс-владелец передаёт файл.
+        self._queue_path = queue_path
+        self._queue_save_failing = False  # чтобы ошибка записи не повторялась в логе на каждом изменении
+        # Пачка, которую сейчас отправляем: остаётся в файле до ответа Telegram, чтобы не пропасть
+        # при остановке процесса во время отправки (повтор после перезапуска, а не потеря)
+        self._inflight: dict[str, tuple[str, str, bool]] = {}
         self._token: str = ""
         self._chat_id: str = ""
         self._admin_ids: set[str] = set()
@@ -177,6 +198,7 @@ class _TelegramNotifier:
             queue.appendleft(message)
         else:
             queue.append(message)
+        self._save_queue()
         task = self._flush_tasks.get(severity)
         if task is None or task.done():
             self._flush_tasks[severity] = asyncio.create_task(self._flush(severity))
@@ -185,6 +207,68 @@ class _TelegramNotifier:
         """Put an alert back at the front of the queue after a transient failure (no alert is lost)."""
         self._retry_at = max(self._retry_at, time.time() + self.TRANSIENT_RETRY_S)
         self._hold(severity, text, parse_mode, silent, first=True)
+
+    def _save_queue(self) -> None:
+        """Записывает очередь на диск, чтобы она пережила перезапуск. Ошибка записи не мешает отправке."""
+        if self._queue_path is None:
+            return
+        data = {
+            "saved_at": time.time(),
+            "pending": {sev: [list(m) for m in q] for sev, q in self._pending.items() if q},
+            "inflight": {sev: list(m) for sev, m in self._inflight.items()},
+        }
+        tmp = self._queue_path.with_suffix(".tmp")
+        try:
+            self._queue_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self._queue_path)
+            self._queue_save_failing = False
+        except OSError as e:
+            if not self._queue_save_failing:  # одна запись в логе на серию ошибок, не на каждое изменение
+                logger.warning(f"[notifier] queue not saved ({type(e).__name__}); unsent alerts will not survive a restart")
+            self._queue_save_failing = True
+
+    def restore_queue(self) -> int:
+        """Читает очередь, сохранённую до перезапуска. Возвращает число восстановленных сообщений.
+
+        Старая очередь (старше QUEUE_MAX_AGE_S) и повреждённый файл отбрасываются с записью в лог.
+        Отправка начинается в start_pending(), который вызывает процесс после старта.
+        """
+        if self._queue_path is None or not self._queue_path.exists():
+            return 0
+        try:
+            data = json.loads(self._queue_path.read_text(encoding="utf-8"))
+            saved_at = float(data["saved_at"])
+            pending = data["pending"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning(f"[notifier] queue file unreadable, skipped: {type(e).__name__}")
+            return 0
+        if time.time() - saved_at > QUEUE_MAX_AGE_S:
+            logger.warning("[notifier] saved queue is older than 6 h, dropped")
+            return 0
+        restored = 0
+        # Пачка, отправка которой прервалась, идёт первой (она старше остальной очереди)
+        for severity, item in (data.get("inflight") or {}).items():
+            if isinstance(item, list) and len(item) == 3 and isinstance(item[0], str):
+                self._pending.setdefault(severity, deque()).appendleft((item[0], str(item[1]), bool(item[2])))
+                restored += 1
+        for severity, items in pending.items():
+            for item in items:
+                if not (isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)):
+                    continue
+                queue = self._pending.setdefault(severity, deque())
+                queue.append((item[0], str(item[1]), bool(item[2])))
+                restored += 1
+        if restored:
+            logger.info(f"[notifier] restored {restored} unsent message(s) from before the restart")
+        return restored
+
+    async def start_pending(self) -> None:
+        """Запускает отправку восстановленных сообщений. Вызывается из точки входа после старта."""
+        for severity, queue in self._pending.items():
+            task = self._flush_tasks.get(severity)
+            if queue and (task is None or task.done()):
+                self._flush_tasks[severity] = asyncio.create_task(self._flush(severity))
 
     def _take_batch(self, severity: str) -> tuple[str, str, bool]:
         """Pop waiting messages that fit into one Telegram message, oldest first."""
@@ -207,7 +291,17 @@ class _TelegramNotifier:
                 await asyncio.sleep(wait)
                 continue
             text, parse_mode, silent = self._take_batch(severity)
-            await self._post(text, severity, parse_mode, silent)
+            self._inflight[severity] = (text, parse_mode, silent)
+            self._save_queue()
+            try:
+                await self._post(text, severity, parse_mode, silent)
+            except asyncio.CancelledError:
+                raise  # пачка остаётся в файле очереди и уйдёт после перезапуска
+            except Exception as e:
+                logger.warning(f"[notifier] send failed ({type(e).__name__}); the batch is kept for a retry")
+                self._retry_later(severity, text, parse_mode, silent)
+            self._inflight.pop(severity, None)
+            self._save_queue()
 
     async def _send_raw(
         self,
@@ -512,8 +606,9 @@ class _TelegramNotifier:
         }
 
 
-notifier = _TelegramNotifier()
+notifier = _TelegramNotifier(queue_path=default_queue_path())
 notifier.configure()
+notifier.restore_queue()
 
 
 def _cleanup_notifier() -> None:

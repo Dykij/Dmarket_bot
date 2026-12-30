@@ -228,6 +228,8 @@ async def main() -> None:
                 await step(bot)
             except Exception as e:  # the menu and the greeting are not worth a stopped bot
                 logger.warning("Start step failed, going on: %s", e)
+        from src.telegram.notifier import notifier  # восстановленная очередь уходит после старта
+        await notifier.start_pending()
         logger.info("Starting polling...")
         await dp.start_polling(
             bot,

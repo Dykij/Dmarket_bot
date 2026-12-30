@@ -178,6 +178,9 @@ async def _cancel_pending_tasks() -> None:
 
 async def _start_services() -> Any:
     """Start what runs beside the trading loop. Returns the runner of the health server, if any."""
+    from src.telegram.notifier import notifier as _notifier
+
+    await _notifier.start_pending()  # неотправленное до перезапуска уходит первым
     # v12.7: Optional HTTP /healthz + /readyz + /metrics server. Starts
     # only when HEALTH_PORT is set in the env. Defaults OFF so we don't
     # expose the port to the network unless an operator wants it. The
