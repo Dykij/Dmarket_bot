@@ -49,6 +49,7 @@ from typing import Any
 
 import aiohttp
 
+from src.telegram.notify_settings import quiet_now
 from src.utils.telegram_html import clip_html, html_to_plain
 
 logger = logging.getLogger("TelegramNotifier")
@@ -224,6 +225,10 @@ class _TelegramNotifier:
         """'sent', 'queued' (leaves when the window ends) or 'failed' (also when disabled)."""
         if not self._enabled:
             return "failed"
+
+        # Тихие часы владельца: информационные сообщения приходят без звука, но не теряются.
+        if severity == "info" and not silent and quiet_now():
+            silent = True
 
         # v12.7: Circuit breaker check (before throttle so we don't
         # count CB-blocked sends as 'throttled' — those are different

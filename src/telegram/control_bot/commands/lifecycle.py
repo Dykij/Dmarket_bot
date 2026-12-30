@@ -69,6 +69,7 @@ async def cmd_help(message):
         "🔄 /refresh — Refresh clock sync + caches\n"
         "⏰ /clock — View clock sync status\n"
         "🧾 /errors — Last errors of this run\n"
+        "🔔 /notify — Reports and quiet hours\n"
         "⚙️ /settings — Current configuration\n"
         "✖️ /cancel — Leave the /test dialog\n"
     )

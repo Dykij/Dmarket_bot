@@ -20,6 +20,8 @@ import logging
 import time
 from typing import Any
 
+from src.telegram import notify_settings
+
 logger = logging.getLogger("TelegramReporter")
 
 # Report type -> default interval (seconds)
@@ -92,6 +94,11 @@ class TelegramReporter:
         for report_type, interval in self._intervals.items():
             try:
                 last_sent = self._get_last_sent(report_type)
+                if not notify_settings.load().report_enabled(report_type):
+                    # Выключено владельцем: отчёт не шлём, но и не копим долг на включение
+                    if (now - last_sent) >= interval:
+                        self._update_last_sent(report_type, now)
+                    continue
                 if (now - last_sent) >= interval:
                     self._state_after_send = {}
                     text = await self._generate_report(report_type)
