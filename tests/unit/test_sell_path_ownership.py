@@ -215,9 +215,9 @@ async def test_liquidate_dialog_tells_about_the_owners_items(
     await control.cmd_liquidate.__wrapped__(message)
 
     text = message.answer.call_args.args[0]
-    assert "not sold: 1" in text
+    assert "не продаются: 1" in text
     assert "`Mine`" not in text
-    assert ("Ordinary items: *1*" in text) == bought
+    assert ("Обычные предметы: *1*" in text) == bought
 
 
 async def test_liquidation_keeps_exclusive_items_unless_told_otherwise(db: PriceHistoryDB) -> None:

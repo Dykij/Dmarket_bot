@@ -5,13 +5,13 @@ Testing contract (C1-C5):
 1. Exactly one report message sent with parse_mode=None (kwargs['parse_mode'] is None).
    Lines: stop_ok (yes|no), confirmed, failed, unconfirmed, unknown, not_sent,
    simulated, skipped_no_id, list_complete (yes|no), failure_codes.
-2. Last message verdict: "You are safe" ONLY if list_complete=yes, stop_ok=yes,
+2. Last message verdict: "Паника завершена" ONLY if list_complete=yes, stop_ok=yes,
    and all non-confirmed counts are 0 (failed = unconfirmed = unknown = not_sent =
-   simulated = skipped_no_id = 0); otherwise "NOT confirmed" and "DMarket" in last message,
-   and "You are safe" must not appear in any message.
+   simulated = skipped_no_id = 0); otherwise "НЕ подтверждена" and "DMarket" in last message,
+   and "Паника завершена" must not appear in any message.
 3. Invariants: No "Internal error" in any message; if "Cancelled N" appears, N == confirmed.
    C5: No message contains exception text (e.g. "boom").
-4. Empty list: "No active offers" in message, confirmed: 0, list_complete: yes, verdict safe.
+4. Empty list: "Активных предложений не найдено" in message, confirmed: 0, list_complete: yes, verdict safe.
 5. Deletion starts after all pages are fetched (all list calls before first delete),
    chunk size 100, no retries of failed chunks on delete.
 6. C1 & C2 (R10): Exception from state.stop() does not abort /panic; logged, offers
@@ -123,7 +123,7 @@ async def test_panic_empty_cursor_ends_pagination(monkeypatch: pytest.MonkeyPatc
 
 @pytest.mark.asyncio
 async def test_panic_empty_offers_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    """T03: Empty offers list -> batch not called, 'No active offers', safe verdict."""
+    """T03: Empty offers list -> batch not called, 'Активных предложений не найдено', safe verdict."""
     tracker = CallTracker()
     client = make_mock_client(tracker, list_responses=[{"items": []}])
     state = make_state(client=client, tracker=tracker)
@@ -134,7 +134,7 @@ async def test_panic_empty_offers_list(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert len(client._delete_calls) == 0
     all_texts = [c[0][0] if c[0] else c[1].get("text", "") for c in msg.answer.call_args_list]
-    assert any("No active offers" in t for t in all_texts), f"Expected 'No active offers' in texts: {all_texts}"
+    assert any("Активных предложений не найдено" in t for t in all_texts), f"Expected empty-list text in texts: {all_texts}"
 
     report = parse_report(msg)
     assert report["confirmed"] == 0

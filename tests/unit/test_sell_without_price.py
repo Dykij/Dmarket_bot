@@ -78,7 +78,7 @@ async def test_item_with_an_ordinary_bid_is_listed_at_it(db, monkeypatch, dry_ru
     if not dry_run:
         assert client.batch_create_offers_v2.call_args.args[0] == [{"asset_id": "a1", "price_usd": 15.0}]
     assert _row(db) == ("listed", 15.0)
-    assert "Listed 1 item(s)" in text and "Не выставлены" not in text
+    assert "выставлено предметов: 1" in text and "Не выставлены" not in text
 
 
 async def test_answer_names_the_skipped_item_next_to_the_listed_one(db, monkeypatch) -> None:
@@ -86,7 +86,7 @@ async def test_answer_names_the_skipped_item_next_to_the_listed_one(db, monkeypa
     db.add_virtual_item("No Bid", 5.0, 0)
     db.attach_dm_item_id(2, "a2")
     text, _ = await _sell(monkeypatch, {TITLE: {"best_bid": 15.0}, "No Bid": {"best_bid": 0.0, "best_ask": 9.0}})
-    assert "Listed 1 item(s)" in text
+    assert "выставлено предметов: 1" in text
     assert "`No Bid`" in text and TITLE not in text
 
 
@@ -110,7 +110,7 @@ async def test_items_without_a_bid_do_not_use_up_the_places_of_sell(db, monkeypa
     text, _ = await _sell(monkeypatch, bids)
     listed = db.state_conn.execute("SELECT hash_name FROM virtual_inventory WHERE status = 'listed' ORDER BY id")
     assert [r["hash_name"] for r in listed] == ["T5", "T6", "T7", "T8", "T9"]  # still five at most
-    assert "Listed 5 item(s)" in text
+    assert "выставлено предметов: 5" in text
 
 
 UNREAD = "список заявок не прочитан, попробуйте позже"

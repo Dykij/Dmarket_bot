@@ -88,8 +88,8 @@ async def stop_bot(message: types.Message, user_id: int) -> None:
 async def cmd_panic(message):
     # In the background: with Telegram unreachable the bot must still stop, and at once
     announced = asyncio.create_task(tell(message.answer(
-        "🔥 *PANIC PROTOCOL INITIATED*\n"
-        "Stopping bot and cancelling all offers..."
+        "🔥 *ПАНИКА ЗАПУЩЕНА*\n"
+        "Останавливаю бота и отменяю все предложения..."
     )))
 
     # 1. Stop sniping task, close and reset running client in state.py (re-creation handled in _cancel_all_offers if needed)
@@ -139,9 +139,9 @@ async def cmd_panic(message):
     )
 
     if confirmed > 0:
-        await tell(message.answer(f"🗑 Cancelled {confirmed} offers."))
+        await tell(message.answer(f"🗑 Отменено предложений: {confirmed}."))
     elif is_empty_full:
-        await tell(message.answer("✅ No active offers found."))
+        await tell(message.answer("✅ Активных предложений не найдено."))
 
     report_text = _format_panic_report(
         scope=Config.GAME_ID,
@@ -164,10 +164,10 @@ async def cmd_panic(message):
     )
 
     if is_safe:
-        await message.answer("🔥 *Panic complete. You are safe.*")
+        await message.answer("🔥 *Паника завершена: отмена подтверждена DMarket.*")
     else:
         await message.answer(
-            "⚠️ PANIC: Cancellation was NOT confirmed on DMarket. Check your account manually!"
+            "⚠️ ПАНИКА: отмена НЕ подтверждена DMarket. Проверьте аккаунт вручную!"
         )
 
     logger.warning(f"PANIC executed by admin {message.from_user.id}")
@@ -181,7 +181,7 @@ async def cmd_panic(message):
 async def cmd_liquidate(message):
     """Show confirmation dialog before force-selling ALL unlocked inventory."""
     if state.client is None:
-        await message.answer("❌ Bot is not running. Start the bot first with /start\\_bot")
+        await message.answer("❌ Бот не запущен. Сначала запустите его: /start\\_bot")
         return
 
     from src.core.target_sniping.position_guard import (
@@ -193,9 +193,9 @@ async def cmd_liquidate(message):
 
     candidates = await _run_db(_get_price_db(), liquidation_candidates)
     own_count = len(await _run_db(_get_price_db(), owner_items))
-    own_line = f"Your own items (buy price unknown), not sold: {own_count}" if own_count else ""
+    own_line = f"Свои предметы (цена покупки неизвестна), не продаются: {own_count}" if own_count else ""
     if not candidates:
-        await message.answer(f"💧 *Liquidate* — No unlocked items in inventory.\n{own_line}".rstrip())
+        await message.answer(f"💧 *Ликвидация* — разблокированных предметов в инвентаре нет.\n{own_line}".rstrip())
         return
 
     ordinary = [item for item in candidates if not item.get("exclusive")]
@@ -209,7 +209,7 @@ async def cmd_liquidate(message):
         for item in (ordinary + exclusive)[:5]
     )
     if len(candidates) > 5:
-        names_text += f"\n  ... and {len(candidates) - 5} more"
+        names_text += f"\n  ... и ещё {len(candidates) - 5}"
 
     def button(text: str, action: str, context: str) -> list[InlineKeyboardButton]:
         return [InlineKeyboardButton(text=text, callback_data=ConfirmCallback(action=action, context=context).pack())]
@@ -222,19 +222,19 @@ async def cmd_liquidate(message):
     rows.append(button("❌ Отмена", "no", "liquidate"))
 
     excl_text = (
-        f"⭐ Exclusive (keep-forever): *{len(exclusive)}*, cost basis *${cost(exclusive):.2f}*\n"
-        "They were bought for a premium, but best bid pays only the price of an ordinary copy. "
-        "Sold only by the ⭐ button.\n"
+        f"⭐ Эксклюзивные (храним всегда): *{len(exclusive)}*, себестоимость *${cost(exclusive):.2f}*\n"
+        "Их купили дороже, но лучшая цена на покупку платит только за обычную копию. "
+        "Продаются только кнопкой ⭐.\n"
         if exclusive else ""
     )
     await message.answer(
-        f"⚠️ *LIQUIDATION CONFIRMATION*\n\n"
-        f"Ordinary items: *{len(ordinary)}*, cost basis *${cost(ordinary):.2f}*\n"
+        f"⚠️ *ПОДТВЕРЖДЕНИЕ ЛИКВИДАЦИИ*\n\n"
+        f"Обычные предметы: *{len(ordinary)}*, себестоимость *${cost(ordinary):.2f}*\n"
         + excl_text
         + (f"{own_line}\n" if own_line else "")
-        + f"\nItems:\n{names_text}\n\n"
-        f"The items will be listed at best bid. This action is *irreversible*.\n"
-        f"Confirm?",
+        + f"\nПредметы:\n{names_text}\n\n"
+        f"Предметы будут выставлены по лучшей цене на покупку. Действие *необратимо*.\n"
+        f"Подтвердить?",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
@@ -274,7 +274,7 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery, callback_data: Con
         return
 
     if state.client is None:
-        await callback.message.edit_text("❌ Bot client unavailable. Start the bot first.")
+        await callback.message.edit_text("❌ Клиент бота недоступен. Сначала запустите бота.")
         return
 
     if SALE_LOCK.locked():  # a second press, or the button of a second dialog
@@ -286,9 +286,9 @@ async def cb_liquidate_confirm(callback: types.CallbackQuery, callback_data: Con
 
 async def _liquidate(callback: types.CallbackQuery, message: types.Message, include_exclusive: bool) -> None:
     """Sell and show the outcome. The caller holds SALE_LOCK."""
-    what = "all unlocked inventory, including ⭐," if include_exclusive else "unlocked inventory without ⭐"
+    what = "весь разблокированный инвентарь, включая ⭐," if include_exclusive else "разблокированный инвентарь без ⭐"
     # Also removes the buttons
-    await tell(message.edit_text(f"💧 *LIQUIDATION IN PROGRESS*\nSelling {what} at best bid..."))
+    await tell(message.edit_text(f"💧 *ЛИКВИДАЦИЯ ИДЁТ*\nПродаю {what} по лучшей цене на покупку..."))
 
     from src.core.target_sniping.position_guard import _PositionGuardMixin
     guard = _PositionGuardMixin()
@@ -298,7 +298,7 @@ async def _liquidate(callback: types.CallbackQuery, message: types.Message, incl
         result = await guard.emergency_liquidate_all(Config.GAME_ID, include_exclusive=include_exclusive)
     except Exception:
         logger.exception("Liquidation failed")
-        await show_result(message, "❌ Liquidation failed. Check logs for details.")
+        await show_result(message, "❌ Ликвидация не удалась. Подробности в логе.")
         return
 
     logger.warning(f"LIQUIDATION executed by admin {callback.from_user.id}: {result}")
@@ -310,5 +310,5 @@ async def _liquidate(callback: types.CallbackQuery, message: types.Message, incl
 async def cb_liquidate_cancel(callback: types.CallbackQuery):
     """Cancel liquidation."""
     if callback.message is not None and isinstance(callback.message, types.Message):
-        await callback.message.edit_text("❌ Liquidation cancelled.")
+        await callback.message.edit_text("❌ Ликвидация отменена.")
     await callback.answer()

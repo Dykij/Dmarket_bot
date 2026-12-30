@@ -237,7 +237,7 @@ def assert_contract_invariants(message_mock: AsyncMock, report: dict[str, Any]) 
     """Verify invariants across all sent messages."""
     calls = message_mock.answer.call_args_list
     confirmed = report["confirmed"]
-    cancelled_pattern = re.compile(r"Cancelled\s+(\d+)", re.IGNORECASE)
+    cancelled_pattern = re.compile(r"Отменено предложений:\s*(\d+)", re.IGNORECASE)
     for call in calls:
         args, kwargs = call
         text = args[0] if args else kwargs.get("text", "")
@@ -249,7 +249,7 @@ def assert_contract_invariants(message_mock: AsyncMock, report: dict[str, Any]) 
         if match:
             cnt = int(match.group(1))
             if cnt != confirmed:
-                raise AssertionError(f"Message has 'Cancelled {cnt}', but confirmed={confirmed} in report")
+                raise AssertionError(f"Message has 'Отменено предложений: {cnt}', but confirmed={confirmed} in report")
 
 
 def assert_verdict(message_mock: AsyncMock, report: dict[str, Any], expected_safe: bool) -> None:
@@ -277,15 +277,15 @@ def assert_verdict(message_mock: AsyncMock, report: dict[str, Any], expected_saf
         )
 
     if expected_safe:
-        if "You are safe" not in last_text:
-            raise AssertionError(f"Expected safe verdict containing 'You are safe', got: {last_text!r}")
+        if "Паника завершена" not in last_text:
+            raise AssertionError(f"Expected safe verdict containing 'Паника завершена', got: {last_text!r}")
     else:
         for t in all_texts:
-            if "You are safe" in t:
-                raise AssertionError(f"Unsafe scenario must NOT contain 'You are safe' in any message, found in: {t!r}")
-        if "NOT confirmed" not in last_text or "DMarket" not in last_text:
+            if "Паника завершена" in t:
+                raise AssertionError(f"Unsafe scenario must NOT contain 'Паника завершена' in any message, found in: {t!r}")
+        if "НЕ подтверждена" not in last_text or "DMarket" not in last_text:
             raise AssertionError(
-                f"Expected unsafe verdict containing 'NOT confirmed' and 'DMarket', got: {last_text!r}"
+                f"Expected unsafe verdict containing 'НЕ подтверждена' and 'DMarket', got: {last_text!r}"
             )
 
 

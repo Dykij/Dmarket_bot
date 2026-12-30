@@ -200,8 +200,8 @@ async def test_panic_stop_returns_false_is_not_error(monkeypatch: pytest.MonkeyP
     assert len(calls) > 0
     last_text = calls[-1][0][0] if calls[-1][0] else calls[-1][1].get("text", "")
     all_texts = [c[0][0] if c[0] else c[1].get("text", "") for c in calls]
-    assert "You are safe" in last_text
-    assert not any("NOT confirmed" in t for t in all_texts)
+    assert "Паника завершена" in last_text
+    assert not any("НЕ подтверждена" in t for t in all_texts)
     assert_contract_invariants(msg, report)
 @pytest.mark.asyncio
 async def test_panic_report_scope_matches_game_id(monkeypatch: pytest.MonkeyPatch) -> None:

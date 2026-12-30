@@ -175,7 +175,7 @@ class TestSellRiskGate:
 
         mock_message.answer.assert_called_once()
         call_text = mock_message.answer.call_args[0][0]
-        assert "Drawdown Freeze" in call_text
+        assert "Заморозка просадки" in call_text
         assert "18.5%" in call_text
 
     @pytest.mark.asyncio
@@ -218,8 +218,8 @@ class TestSellRiskGate:
         pipeline.sell_inventory_items.assert_awaited_once()
 
         calls_text = str(mock_message.answer.call_args_list)
-        assert "Drawdown Freeze" not in calls_text + text
-        assert "List up to 5" in calls_text
+        assert "Заморозка просадки" not in calls_text + text
+        assert "Выставить на продажу до 5" in calls_text
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -261,7 +261,7 @@ class TestLiquidateConfirmation:
 
         # Should show confirmation dialog with item count and value
         call_text = mock_message.answer.call_args[0][0]
-        assert "CONFIRMATION" in call_text
+        assert "ПОДТВЕРЖДЕНИЕ ЛИКВИДАЦИИ" in call_text
         assert "2" in call_text  # 2 items
         assert "$47.50" in call_text  # total value
         # reply_markup should be present (inline keyboard)
@@ -289,7 +289,7 @@ class TestLiquidateConfirmation:
             ctrl_mod.state = saved_state
 
         call_text = mock_message.answer.call_args[0][0]
-        assert "No unlocked items" in call_text
+        assert "разблокированных предметов в инвентаре нет" in call_text
 
     @pytest.mark.asyncio
     async def test_liquidate_cancel_does_nothing(self):
@@ -308,5 +308,5 @@ class TestLiquidateConfirmation:
 
         mock_message.edit_text.assert_called_once()
         call_text = mock_message.edit_text.call_args[0][0]
-        assert "cancelled" in call_text.lower()
+        assert "отменена" in call_text.lower()
         mock_callback.answer.assert_called_once()

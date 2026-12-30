@@ -179,8 +179,8 @@ async def cmd_analyze(message):
 # ============================================================
 SELL_TOP_CONFIRM = (
     "🔍 *SELL-TOP*\n\n"
-    "List up to 5 idle items for sale at the current prices?\n"
-    "Exclusive items are not listed."
+    "Выставить на продажу до 5 невыставленных предметов по текущим ценам?\n"
+    "Эксклюзивные предметы не выставляются."
 )
 
 
@@ -193,10 +193,10 @@ def sell_blocked_text() -> str | None:
     if not risk_state.drawdown_freeze_active:
         return None
     return (
-        "⚠️ *Drawdown Freeze Active*\n\n"
-        f"Current drawdown: {risk_state.current_drawdown_pct:.1f}%\n"
-        "Selling is blocked during drawdown recovery.\n"
-        "The bot will auto-sell when recovery threshold is reached."
+        "⚠️ *Заморозка просадки активна*\n\n"
+        f"Текущая просадка: {risk_state.current_drawdown_pct:.1f}%\n"
+        "Продажа заблокирована на время восстановления после просадки.\n"
+        "Бот продаст сам, когда будет достигнут порог восстановления."
     )
 
 
@@ -218,11 +218,11 @@ async def sell_top() -> str:
     if len(no_price) > 10:
         skipped += f"\nи ещё {len(no_price) - 10}"
     if listed_count > 0:
-        text = f"🔍 *Sell Complete*\n\nListed {listed_count} item(s) for sale."
+        text = f"🔍 *Продажа выполнена*\n\nНа продажу выставлено предметов: {listed_count}."
         return f"{text}\n\n{skipped}" if no_price else text
     if no_price:
-        return f"🔍 *Sell*\n\n{skipped}"
-    return "🔍 *Sell* — No idle items to list or all are trade-locked."
+        return f"🔍 *Продажа*\n\n{skipped}"
+    return "🔍 *Продажа* — нет предметов для выставления или все заблокированы торговой блокировкой."
 
 
 @router.message(Command("sell"))
@@ -255,13 +255,13 @@ async def cmd_prices(message):
     logger.info("cmd_prices by user %s", message.from_user.id)
     idle = await read_db(price_db.get_virtual_inventory, status="idle", only_unlocked=False)
     if not idle:
-        await message.answer("📊 *Inventory* — No items in inventory.")
+        await message.answer("📊 *Инвентарь* — предметов нет.")
         return
-    text = "📊 *Held Items*\n\n"
+    text = "📊 *Удерживаемые предметы*\n\n"
     for it in list(idle)[:10]:
         title = it["hash_name"]
         buy_price = it.get("buy_price", 0)
-        text += f"{code_md(title[:30])}\n  Buy: ${buy_price:.2f}\n"
+        text += f"{code_md(title[:30])}\n  Покупка: ${buy_price:.2f}\n"
     await message.answer(text)
     logger.debug("cmd_prices ok — listed %d items", len(idle[:10]))
 
@@ -291,12 +291,12 @@ async def cmd_chart(message):
     """Send equity curve chart."""
     buf = await _draw("generate_equity_chart")
     if buf is None:
-        await message.answer("📈 Not enough data for equity chart yet. Build some trade history first.")
+        await message.answer("📈 Пока недостаточно данных для графика капитала. Нужна история сделок.")
         return
     from aiogram.types import BufferedInputFile
     await message.answer_photo(
         BufferedInputFile(buf.read(), "equity_chart.png"),
-        caption="📈 *Equity Curve* (30 days)",
+        caption="📈 *Кривая капитала* (30 дней)",
     )
 
 
@@ -307,12 +307,12 @@ async def cmd_pnl_chart(message):
     """Send daily P&L chart."""
     buf = await _draw("generate_pnl_chart")
     if buf is None:
-        await message.answer("📊 Not enough P&L history yet.")
+        await message.answer("📊 Пока недостаточно истории прибыли и убытков.")
         return
     from aiogram.types import BufferedInputFile
     await message.answer_photo(
         BufferedInputFile(buf.read(), "pnl_chart.png"),
-        caption="📊 *Daily P&L* (30 days)",
+        caption="📊 *Прибыль и убыток по дням* (30 дней)",
     )
 
 
@@ -326,29 +326,29 @@ async def cmd_shadow(message):
     from src.core.live_shadow import live_shadow
 
     if not live_shadow.enabled:
-        await message.answer("🕶️ *Shadow mode is disabled.* Set `LIVE_SHADOW_ENABLED=true` in `.env`")
+        await message.answer("🕶️ *Теневой режим выключен.* Включите его: `LIVE_SHADOW_ENABLED=true` в `.env`")
         return
 
     status = live_shadow.get_status()
     if not status["cycles"]:
         # Nothing calls live_shadow.feed_cycle: zeros here would look like a result
         await message.answer(
-            "🕶️ *Shadow trading has no data.* It is not connected to the trading loop, "
-            "so there is nothing to compare yet."
+            "🕶️ *Теневая торговля: данных нет.* Она не подключена к торговому циклу, "
+            "поэтому сравнивать пока не с чем."
         )
         return
     text = (
-        f"🕶️ *Live Shadow Trading*\n\n"
-        f"Cycles: {status['cycles']} | Balance: ${status['balance']:.2f}\n"
-        f"Total Equity: ${status['total_equity']:.2f}\n"
-        f"Shadow P&L: ${status['total_pnl']:+.2f} "
+        f"🕶️ *Теневая торговля (live shadow)*\n\n"
+        f"Циклов: {status['cycles']} | Баланс: ${status['balance']:.2f}\n"
+        f"Капитал всего: ${status['total_equity']:.2f}\n"
+        f"Прибыль теневой торговли: ${status['total_pnl']:+.2f} "
         f"(ROI {status['roi_pct']:+.1f}%)\n"
-        f"Drawdown: {status['drawdown_pct']:.1f}%\n"
-        f"Trades: {status['total_trades']} | WR: {status['win_rate']:.0f}%\n"
-        f"Avg Profit: ${status['avg_profit']:.2f} | "
-        f"Avg Loss: ${status['avg_loss']:.2f}\n\n"
-        f"📦 Positions: idle={status['positions']['idle']} | "
-        f"selling={status['positions']['selling']} | "
-        f"sold={status['positions']['sold']}"
+        f"Просадка: {status['drawdown_pct']:.1f}%\n"
+        f"Сделок: {status['total_trades']} | Доля прибыльных: {status['win_rate']:.0f}%\n"
+        f"Средняя прибыль: ${status['avg_profit']:.2f} | "
+        f"Средний убыток: ${status['avg_loss']:.2f}\n\n"
+        f"📦 Позиции: держим={status['positions']['idle']} | "
+        f"продаётся={status['positions']['selling']} | "
+        f"продано={status['positions']['sold']}"
     )
     await message.answer(text)

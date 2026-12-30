@@ -67,7 +67,7 @@ async def test_liquidate_button_only_asks(chat: Chatting, monkeypatch) -> None: 
     monkeypatch.setattr(position_guard, "_run_db", candidates)
     monkeypatch.setattr(position_guard, "_get_price_db", lambda: None)
     shown = await chat.press(MenuCallback(action="liquidate").pack())
-    assert "LIQUIDATION CONFIRMATION" in shown[-1]
+    assert "ПОДТВЕРЖДЕНИЕ ЛИКВИДАЦИИ" in shown[-1]
     sales.assert_not_awaited()
 
 
@@ -75,7 +75,7 @@ async def test_liquidate_button_only_asks(chat: Chatting, monkeypatch) -> None: 
 async def test_sell_top_asks_and_cancel_sells_nothing(chat: Chatting, monkeypatch, ask) -> None:  # noqa: F811
     sales = _sales(monkeypatch)
     shown = await (chat.press(ask) if ask.startswith("menu:") else chat.say(ask))
-    assert "List up to 5" in shown[-1]
+    assert "Выставить на продажу до 5" in shown[-1]
     assert _last_markup(chat).inline_keyboard[0][0].callback_data == SELL_YES
     assert "отменена" in (await chat.press(SELL_NO))[-1]
     sales.assert_not_awaited()
@@ -84,7 +84,7 @@ async def test_sell_top_asks_and_cancel_sells_nothing(chat: Chatting, monkeypatc
 async def test_sell_top_yes_lists(chat: Chatting, monkeypatch) -> None:  # noqa: F811
     sales = _sales(monkeypatch)
     await chat.say(BTN_SELL_TOP)
-    assert "Listed 1 item" in (await chat.press(SELL_YES))[-1]
+    assert "выставлено предметов: 1" in (await chat.press(SELL_YES))[-1]
     sales.assert_awaited_once_with(max_items=5)
 
 
@@ -92,6 +92,6 @@ async def test_sell_top_is_refused_during_a_drawdown_freeze(chat: Chatting, monk
     sales = _sales(monkeypatch)
     frozen = MagicMock(drawdown_freeze_active=True, current_drawdown_pct=18.5)
     monkeypatch.setattr(control.state, "sniping_loop", MagicMock(risk=MagicMock(get_state=lambda: frozen)))
-    assert "Drawdown Freeze" in (await chat.say(BTN_SELL_TOP))[-1]
-    assert "Drawdown Freeze" in (await chat.press(SELL_YES))[-1]  # a dialog opened before the freeze
+    assert "Заморозка просадки" in (await chat.say(BTN_SELL_TOP))[-1]
+    assert "Заморозка просадки" in (await chat.press(SELL_YES))[-1]  # a dialog opened before the freeze
     sales.assert_not_awaited()

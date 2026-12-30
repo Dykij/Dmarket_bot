@@ -140,8 +140,8 @@ async def test_t3_cmd_liquidate_includes_all_candidates_and_exclusive(
 
     message.answer.assert_awaited_once()
     reply_text = message.answer.call_args.args[0]
-    assert "Ordinary items: *3*, cost basis *$55.00*" in reply_text
-    assert "Exclusive (keep-forever): *1*, cost basis *$15.00*" in reply_text
+    assert "Обычные предметы: *3*, себестоимость *$55.00*" in reply_text
+    assert "Эксклюзивные (храним всегда): *1*, себестоимость *$15.00*" in reply_text
 
 
 @pytest.mark.asyncio

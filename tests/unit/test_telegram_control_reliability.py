@@ -199,7 +199,7 @@ async def test_too_long_item_name_is_explained(chat) -> None:  # noqa: F811
 async def test_shadow_without_data_says_so_and_is_not_in_the_menu(chat, monkeypatch) -> None:  # noqa: F811
     monkeypatch.setattr(live_shadow, "_enabled", True)
     text = (await chat.say("/shadow"))[0]
-    assert "not connected" in text and "$" not in text
+    assert "не подключена" in text and "$" not in text
     assert "/shadow" not in (await chat.say("/help"))[0]
     from src.telegram.control_bot.lifecycle import set_commands
 
