@@ -68,6 +68,7 @@ async def cmd_help(message):
         "🎯 /sell\\_item — Sell one item (incl. ⭐)\n"
         "🔄 /refresh — Refresh clock sync + caches\n"
         "⏰ /clock — View clock sync status\n"
+        "🧾 /errors — Last errors of this run\n"
         "⚙️ /settings — Current configuration\n"
         "✖️ /cancel — Leave the /test dialog\n"
     )

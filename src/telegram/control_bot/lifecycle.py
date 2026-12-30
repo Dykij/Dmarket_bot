@@ -49,6 +49,7 @@ async def set_commands(bot: Bot) -> None:
         types.BotCommand(command="test", description="🧪 Test arbitrage for an item"),
         types.BotCommand(command="settings", description="⚙️ View config"),
         types.BotCommand(command="clock", description="🕐 Clock sync status"),
+        types.BotCommand(command="errors", description="🧾 Last errors"),
         types.BotCommand(command="refresh", description="🔄 Refresh clocksync"),
         types.BotCommand(command="cancel", description="✖️ Leave the /test dialog"),
         types.BotCommand(command="help", description="🆘 Show all commands"),

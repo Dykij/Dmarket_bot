@@ -21,6 +21,7 @@ from aiogram.methods import GetUpdates
 from src.utils.live_guard import force_dry_run_outside_production
 
 from .callback_data import MenuCallback
+from . import error_log
 from .callbacks import router as cb_router
 from .commands import router as cmds_router
 from .external_ping import ping_forever, ping_url
@@ -214,6 +215,7 @@ async def main() -> None:
         logger.error("Aborting: no TELEGRAM_BOT_TOKEN")
         return
 
+    error_log.install()  # для /errors: ошибки этого запуска в памяти
     bot, dp = _lazy_bot()
     dp.include_router(master_router)
     url = ping_url()

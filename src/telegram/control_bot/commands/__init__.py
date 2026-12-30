@@ -3,6 +3,7 @@ commands — All /command and reply-keyboard button handlers.
 
 Composed from focused sub-modules, each with its own router:
     lifecycle.py  — /start, /help, /settings
+    errors.py     — /errors (последние ошибки процесса)
     control.py    — /start_bot, /stop_bot, /panic (and _cancel_all_offers)
     views.py      — /balance, /status, /inventory, /profits, /portfolio, /daily, /analyze, /sell, /prices
     sell_item.py  — /sell_item (manual single-item sell)
@@ -17,7 +18,7 @@ from __future__ import annotations
 from aiogram import Router
 
 from ..keyboards import BTN_PANIC, BTN_START, BTN_STOP, BTN_TEST
-from . import control, lifecycle, sell_item, test, utils, views
+from . import control, errors, lifecycle, sell_item, test, utils, views
 from .control import _cancel_all_offers, cmd_panic, cmd_start_bot, cmd_stop_bot
 from .lifecycle import cmd_help, cmd_settings, cmd_start
 from .sell_item import (
@@ -48,6 +49,7 @@ router.include_router(control.router)
 router.include_router(views.router)
 router.include_router(sell_item.router)
 router.include_router(utils.router)
+router.include_router(errors.router)
 router.include_router(test.router)  # last: its dialog takes any text
 
 __all__ = [
