@@ -31,14 +31,14 @@ async def cmd_clock(message):
     cs = clock_sync.get_status()
     ago = cs["last_sync_ago_seconds"]
     text = (
-        f"🕐 *Clock Sync Status*\n\n"
-        f"   Offset: `{cs['offset_seconds']}s`\n"
-        f"   Last sync: `{'never' if ago is None else f'{ago}s ago'}`\n"
-        f"   Sync count: `{cs['sync_count']}`\n"
-        f"   Drift warnings: `{cs['drift_warnings']}`\n"
-        f"   Needs refresh: `{cs['needs_refresh']}`\n"
-        f"   *Healthy:* `{cs['is_healthy']}`\n\n"
-        f"   ⚠️ DMarket rejects X-Sign-Date if drift > 120s"
+        f"🕐 *Синхронизация часов*\n\n"
+        f"   Сдвиг: `{cs['offset_seconds']} с`\n"
+        f"   Последняя синхронизация: `{'никогда' if ago is None else f'{ago} с назад'}`\n"
+        f"   Синхронизаций: `{cs['sync_count']}`\n"
+        f"   Предупреждений о сдвиге: `{cs['drift_warnings']}`\n"
+        f"   Нужно обновить: `{cs['needs_refresh']}`\n"
+        f"   *В норме:* `{cs['is_healthy']}`\n\n"
+        f"   ⚠️ DMarket отклоняет запросы, если сдвиг больше 120 с"
     )
     await message.answer(text)
 
@@ -47,16 +47,16 @@ async def cmd_clock(message):
 @router.message(F.text == BTN_REFRESH)
 @safe_call
 async def cmd_refresh(message):
-    await message.answer("🔄 Refreshing clocksync + caches...")
+    await message.answer("🔄 Обновляю синхронизацию и кеши...")
     try:
         await clock_sync.sync_with_dmarket()
         cs = clock_sync.get_status()
         await message.answer(
-            f"✅ *Refreshed!*\n\n"
-            f"   New offset: `{cs['offset_seconds']}s`\n"
-            f"   Healthy: `{cs['is_healthy']}`\n"
-            f"   Last sync: `{cs['last_sync_ago_seconds']}s ago`"
+            f"✅ *Обновлено!*\n\n"
+            f"   Новый сдвиг: `{cs['offset_seconds']} с`\n"
+            f"   В норме: `{cs['is_healthy']}`\n"
+            f"   Последняя синхронизация: `{cs['last_sync_ago_seconds']} с назад`"
         )
     except Exception as e:
         logger.warning(f"Refresh failed: {e}", exc_info=False)
-        await message.answer("❌ Refresh failed. Check logs for details.")
+        await message.answer("❌ Обновить не удалось. Подробности в логе.")

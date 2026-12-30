@@ -64,7 +64,7 @@ async def prepare_sell_item(
     row = await _run_db(db, _find_unlocked_idle_row, row_id)
     if row is None:
         return (
-            "❌ Item is not available (locked, already listed, or sold).",
+            "❌ Предмет недоступен (заблокирован, уже выставлен или продан).",
             None,
         )
 
@@ -88,7 +88,7 @@ async def prepare_sell_item(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text="❌ Cancel",
+                        text="❌ Отмена",
                         callback_data=SellItemCallback(
                             action="no", row_id=row_id
                         ).pack(),
@@ -98,8 +98,8 @@ async def prepare_sell_item(
         )
         text = (
             f"🎯 {excl_mark}`{safe_name}`\n\n"
-            f"Buy price: ${buy_price:.2f}\n"
-            f"{_BIDS_UNREAD if unread else 'No current bid — not selling.'}"
+            f"Цена покупки: ${buy_price:.2f}\n"
+            f"{_BIDS_UNREAD if unread else 'Нет текущего спроса — не продаём.'}"
         )
         return text, kb
 
@@ -110,10 +110,10 @@ async def prepare_sell_item(
 
     text = (
         f"🎯 {excl_mark}`{safe_name}`\n\n"
-        f"Buy price: ${buy_price:.2f}\n"
-        f"Best bid: ${bid:.2f}\n"
+        f"Цена покупки: ${buy_price:.2f}\n"
+        f"Лучший спрос (bid): ${bid:.2f}\n"
         f"Fee ({fee_rate * 100:.1f}%): ${bid * fee_rate:.2f}\n"
-        f"Net proceeds: ${net_proceeds:.2f}\n"
+        f"Выручка без комиссии: ${net_proceeds:.2f}\n"
         f"P&L: ${pnl:+.2f}"
         f"{dry_note}"
     )
@@ -121,13 +121,13 @@ async def prepare_sell_item(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="✅ Sell",
+                    text="✅ Продать",
                     callback_data=SellItemCallback(
                         action="yes", row_id=row_id
                     ).pack(),
                 ),
                 InlineKeyboardButton(
-                    text="❌ Cancel",
+                    text="❌ Отмена",
                     callback_data=SellItemCallback(
                         action="no", row_id=row_id
                     ).pack(),
@@ -199,13 +199,13 @@ async def execute_sell_item(client: Any, row_id: int) -> dict[str, Any]:
 async def cmd_sell_item(message: types.Message) -> None:
     """List up to 20 unlocked idle items sorted by buy_price descending."""
     if state.client is None:
-        await message.answer("❌ Bot is not running. Start the bot first with /start\\_bot")
+        await message.answer("❌ Бот не работает. Сначала запустите его: /start\\_bot")
         return
 
     db = _price_history_mod.price_db
     idle = await _run_db(db, db.get_virtual_inventory, status="idle", only_unlocked=True)
     if not idle:
-        await message.answer("🎯 *Sell Item* — No unlocked items in inventory.")
+        await message.answer("🎯 *Продать предмет* — нет предметов, готовых к продаже.")
         return
 
     items = sorted(idle, key=lambda it: -float(it.get("buy_price") or 0))[:20]
@@ -226,7 +226,7 @@ async def cmd_sell_item(message: types.Message) -> None:
         )
 
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
-    await message.answer("🎯 *Select an item to sell:*", reply_markup=kb)
+    await message.answer("🎯 *Выберите предмет для продажи:*", reply_markup=kb)
 
 
 @router.callback_query(SellItemCallback.filter(F.action == "pick"))
@@ -241,7 +241,7 @@ async def cb_sell_item_pick(
 
     await ack(callback)
     if state.client is None:
-        await edit_text(callback.message, "❌ Bot is not running. Start the bot first with /start\\_bot")
+        await edit_text(callback.message, "❌ Бот не работает. Сначала запустите его: /start\\_bot")
         return
 
     text, kb = await prepare_sell_item(state.client, callback_data.row_id)
@@ -261,14 +261,14 @@ async def cb_sell_item_confirm(
     if not await press_is_fresh(callback):
         return
     if state.client is None:
-        await edit_text(callback.message, "❌ Bot is not running. Start the bot first with /start\\_bot")
+        await edit_text(callback.message, "❌ Бот не работает. Сначала запустите его: /start\\_bot")
         return
 
     if SALE_LOCK.locked():  # /liquidate or /sell could be selling the same item
         await callback.message.answer(SALE_RUNNING)
         return
     async with SALE_LOCK:
-        await tell(edit_text(callback.message, "⏳ *Selling item...*"))
+        await tell(edit_text(callback.message, "⏳ *Продаю предмет...*"))
         result = await execute_sell_item(state.client, callback_data.row_id)
     reason = result["reason"]
     if reason == "ok":
@@ -282,7 +282,7 @@ async def cb_sell_item_confirm(
             f"Price: ${result['price']:.2f}"
         )
     elif reason == "not_available":
-        await show_result(callback.message, "❌ Item is not available (locked, already listed, or sold).")
+        await show_result(callback.message, "❌ Предмет недоступен (заблокирован, уже выставлен или продан).")
     elif reason == "in_progress":
         logger.info("[SELL-ITEM] duplicate confirm for row %s ignored", callback_data.row_id)
     elif reason == "bid_unknown":
@@ -300,5 +300,5 @@ async def cb_sell_item_cancel(
 ) -> None:
     """Cancel single-item sell dialog."""
     if callback.message is not None and isinstance(callback.message, types.Message):
-        await callback.message.edit_text("❌ Sell cancelled.")
+        await callback.message.edit_text("❌ Продажа отменена.")
     await callback.answer()

@@ -216,7 +216,7 @@ async def test_status_shows_the_last_good_cycle(now) -> None:
     now.t += STALE_AFTER_S
     st = await bot.status()
     text = format_status(True, cycle=st["cycle"], cycle_stale=st["cycle_stale"])
-    assert "🟠 RUNNING, but the cycles do not work" in text
+    assert "🟠 РАБОТАЕТ, но циклы не проходят" in text
     assert "не работает 12 мин: нет\\_цен" in text
     assert "🟢" not in text
 

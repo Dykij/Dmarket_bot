@@ -40,9 +40,9 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PriceHistory
 def test_own_and_reverted_items_are_not_trades(db: PriceHistoryDB, detailed: bool) -> None:
     text = format_profits_summary(db.get_virtual_inventory("sold"), [], [], detailed)
     assert "$+1.66" in text
-    assert ("Trades: 2 (win rate: 50.0%)" if detailed else "2 trades, 50% win") in text
-    assert not detailed or "Fees paid: `$1.34`" in text
-    assert "Rollbacks (refunded): 1" in text
+    assert ("Сделок: 2 (прибыльных: 50.0%)" if detailed else "2 сделок, 50% прибыльных") in text
+    assert not detailed or "Комиссии: `$1.34`" in text
+    assert "Откатов (возвращено): 1" in text
 
 
 def test_locked_and_listed_items_are_held(db: PriceHistoryDB) -> None:
@@ -51,9 +51,9 @@ def test_locked_and_listed_items_are_held(db: PriceHistoryDB) -> None:
     db.add_virtual_item("listed", 5.0, 0)
     db.mark_listed(7, "offer-7", 5.0)  # a stop-loss price: 5.00 * 0.98 - 5.00 = -0.10
     text = format_profits_summary([], db.get_virtual_inventory("idle"), db.get_virtual_inventory("listed"))
-    assert "Items held: 2" in text
-    assert "Estimated value: `$+0.05`" in text  # locked: 5.00 * 3% = +0.15; listed: -0.10
-    assert "Комиссии" not in text
+    assert "Предметов в наличии: 2" in text
+    assert "Оценка: `$+0.05`" in text  # locked: 5.00 * 3% = +0.15; listed: -0.10
+    assert "Комиссии ещё не загружены" not in text  # без заметки о незагруженных комиссиях
 
 
 @pytest.mark.parametrize("detailed", [True, False])
@@ -72,7 +72,7 @@ async def test_daily_counts_the_same_trades(db: PriceHistoryDB, monkeypatch: pyt
     monkeypatch.setattr(views, "fetch_equity", no_dmarket)
     text = await views.build_daily_text()
     assert "$+1.66" in text
-    assert "Trades today: 2 (win: 1, 50%)" in text
+    assert "Сделок за день: 2 (прибыльных: 1, 50%)" in text
 
 
 async def test_analysis_does_not_take_the_owners_sale_for_a_profit(

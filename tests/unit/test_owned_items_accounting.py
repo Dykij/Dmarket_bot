@@ -87,4 +87,4 @@ def test_unrealized_profit_is_what_the_minimum_list_price_nets(fee: float) -> No
 
     net = _min_list_price(50.0, LIST_MIN_MARGIN_PCT, fee) * (1 - fee) - 50.0
     text = format_profits_summary([], [{"buy_price": 50.0}], [])
-    assert f"Estimated value: `${net:+.2f}`" in text
+    assert f"Оценка: `${net:+.2f}`" in text

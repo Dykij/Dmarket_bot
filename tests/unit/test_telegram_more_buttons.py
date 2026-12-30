@@ -77,7 +77,7 @@ async def test_sell_top_asks_and_cancel_sells_nothing(chat: Chatting, monkeypatc
     shown = await (chat.press(ask) if ask.startswith("menu:") else chat.say(ask))
     assert "List up to 5" in shown[-1]
     assert _last_markup(chat).inline_keyboard[0][0].callback_data == SELL_YES
-    assert "cancelled" in (await chat.press(SELL_NO))[-1]
+    assert "отменена" in (await chat.press(SELL_NO))[-1]
     sales.assert_not_awaited()
 
 

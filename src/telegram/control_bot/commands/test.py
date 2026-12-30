@@ -53,10 +53,10 @@ async def cmd_test(message, state: FSMContext | None = None):
         args = message.text.split(maxsplit=1)
         if len(args) < 2:
             await message.answer(
-                "🧪 *Test Arbitrage*\n\n"
-                "Usage: `/test <Item Name>`\n"
-                "Example: `/test AK-47 | Redline (Field-Tested)`\n\n"
-                "Or just send me the item name:"
+                "🧪 *Проверка арбитража*\n\n"
+                "Как пользоваться: `/test <название>`\n"
+                "Пример: `/test AK-47 | Redline (Field-Tested)`\n\n"
+                "Или просто пришлите название предмета:"
             )
             if state:
                 await state.set_state(TestItemFSM.waiting_for_item)
@@ -65,8 +65,8 @@ async def cmd_test(message, state: FSMContext | None = None):
     else:
         # User pressed the button — ask for the name
         await message.answer(
-            "🧪 *Test Arbitrage*\n\n"
-            "Send me the item name to test, e.g.:\n"
+            "🧪 *Проверка арбитража*\n\n"
+            "Пришлите название предмета для проверки, например:\n"
             "`AK-47 | Redline (Field-Tested)`"
         )
         if state:
@@ -80,8 +80,8 @@ async def cmd_test(message, state: FSMContext | None = None):
 async def cmd_test_btn(message, state: FSMContext):
     """Button handler — enter FSM immediately."""
     await message.answer(
-        "🧪 *Test Arbitrage*\n\n"
-        "Send me the item name to test, e.g.:\n"
+        "🧪 *Проверка арбитража*\n\n"
+        "Пришлите название предмета для проверки, например:\n"
         "`AK-47 | Redline (Field-Tested)`"
     )
     await state.set_state(TestItemFSM.waiting_for_item)
@@ -91,7 +91,7 @@ async def cmd_test_btn(message, state: FSMContext):
 @safe_call
 async def cmd_cancel(message, state: FSMContext):
     await state.clear()
-    await message.answer("✅ Cancelled.", reply_markup=get_main_keyboard())
+    await message.answer("✅ Отменено.", reply_markup=get_main_keyboard())
 
 
 # Commands go to their own handlers, not into the dialog
@@ -101,7 +101,7 @@ async def cmd_test_receive(message, state: FSMContext):
     """Receive item name after the user pressed the button or /test without args."""
     item_name = (message.text or "").strip()
     if not item_name:
-        await message.answer("❌ Empty item name. Send me the name or /cancel.")
+        await message.answer("❌ Пустое название. Пришлите название или /cancel.")
         return
     await state.clear()
     await _do_test(message, item_name)
@@ -110,10 +110,10 @@ async def cmd_test_receive(message, state: FSMContext):
 async def _do_test(message, item_name: str) -> None:
     """Run the actual arbitrage test (DMarket data only)."""
     if len(item_name) > MAX_ITEM_NAME:
-        await message.answer(f"❌ The item name is too long (over {MAX_ITEM_NAME} characters).")
+        await message.answer(f"❌ Название слишком длинное (больше {MAX_ITEM_NAME} символов).")
         return
     safe_name = code_md(item_name)
-    await message.answer(f"⏳ Testing {safe_name}...")
+    await message.answer(f"⏳ Проверяю {safe_name}...")
 
     from ..resilience import get_dmarket_secret
     client = DMarketAPIClient(Config.PUBLIC_KEY, get_dmarket_secret())  # type: ignore[arg-type]
@@ -135,7 +135,7 @@ async def _do_test(message, item_name: str) -> None:
         )
 
         if not found:
-            await message.answer(f"❌ {safe_name} not found on DMarket.")
+            await message.answer(f"❌ {safe_name} не найден на DMarket.")
             return
 
         item_name = get_item_title(found)  # the exact spelling: prices are keyed by it
@@ -151,23 +151,23 @@ async def _do_test(message, item_name: str) -> None:
         spread = ((best_bid - best_ask) / best_ask * 100) if best_ask > 0 else 0
 
         text = (
-            f"🧪 *Arbitrage Test:* {safe_name}\n\n"
+            f"🧪 *Проверка арбитража:* {safe_name}\n\n"
             f"📉 *DMarket:*\n"
-            f"   Cheapest listing: `${dm_price:.2f}`\n"
-            f"   Best ask: `${best_ask:.2f}`\n"
-            f"   Best bid: `${best_bid:.2f}`\n"
+            f"   Самое дешёвое предложение: `${dm_price:.2f}`\n"
+            f"   Лучшая цена продажи (ask): `${best_ask:.2f}`\n"
+            f"   Лучший спрос (bid): `${best_bid:.2f}`\n"
             f"   Spread: `{spread:+.1f}%`\n\n"
         )
 
         fee = get_total_fee_rate(item_name, best_bid, sale_time_after_lock())
         est_profit = (best_bid - 0.01) * (1 - fee) - best_ask
         if best_ask > 0 and est_profit > 0:
-            text += f"✅ *VIABLE:* profit after the {fee:.0%} fee!\n"
-            text += f"   Est. net profit: `${est_profit:+.2f}` per item"
+            text += f"✅ *Выгодно:* прибыль после комиссии {fee:.0%}!\n"
+            text += f"   Оценка чистой прибыли: `${est_profit:+.2f}` с предмета"
         elif best_bid > best_ask:
-            text += f"⚠️ *MARGINAL:* the spread does not cover the {fee:.0%} fee"
+            text += f"⚠️ *На грани:* спред не покрывает комиссию {fee:.0%}"
         else:
-            text += "❌ *NOT VIABLE:* No positive spread"
+            text += "❌ *Невыгодно:* спред не положительный"
 
         await message.answer(text)
     finally:

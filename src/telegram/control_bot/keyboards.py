@@ -115,11 +115,11 @@ def get_confirm_sell_top_kb() -> InlineKeyboardMarkup:
     """Confirmation of SELL-TOP and /sell: nothing is listed before «Yes»."""
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
-            text="✅ Yes, list up to 5",
+            text="✅ Да, выставить до 5",
             callback_data=ConfirmCallback(action="yes", context="sell_top").pack(),
         ),
         InlineKeyboardButton(
-            text="❌ Cancel",
+            text="❌ Отмена",
             callback_data=ConfirmCallback(action="no", context="sell_top").pack(),
         ),
     ]])
@@ -130,11 +130,11 @@ def get_inline_status_kb(is_running: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
-                text="🟡 RUNNING" if is_running else "🟢 START",
+                text="🟡 РАБОТАЕТ" if is_running else "🟢 START",
                 callback_data=CB_NOOP if is_running else MenuCallback(action="start").pack(),
             ),
             InlineKeyboardButton(
-                text="🔴 STOP" if is_running else "⚪ STOPPED",
+                text="🔴 STOP" if is_running else "⚪ ОСТАНОВЛЕН",
                 callback_data=MenuCallback(action="stop").pack() if is_running else CB_NOOP,
             ),
         ],

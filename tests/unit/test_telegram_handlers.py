@@ -95,14 +95,14 @@ async def test_button_works_twice_and_stops_spinning(chat: Chatting, action: str
 
 
 async def test_portfolio_and_daily_count_the_cash(chat: Chatting) -> None:
-    assert "Total Equity: $43.00" in (await chat.say("/portfolio"))[0]
+    assert "Капитал всего: $43.00" in (await chat.say("/portfolio"))[0]
     daily = (await chat.say("/daily"))[0]
-    assert "Total Equity: $43.00" in daily and "win: 1, 50%" in daily
+    assert "Капитал всего: $43.00" in daily and "прибыльных: 1, 50%" in daily
 
 
 async def test_dry_run_balance_shows_both_the_real_and_the_simulated_cash(chat: Chatting) -> None:
     text = (await chat.say("/balance"))[0]
-    assert "Cash: $39.00" in text and "On DMarket now: $43.00" in text and "Total Equity: $43.00" in text
+    assert "Наличные: $39.00" in text and "На DMarket сейчас: $43.00" in text and "Капитал всего: $43.00" in text
 
 
 async def test_analysis_shows_the_calculated_values(chat: Chatting, monkeypatch) -> None:
@@ -112,7 +112,7 @@ async def test_analysis_shows_the_calculated_values(chat: Chatting, monkeypatch)
     )
     monkeypatch.setattr(self_reflection, "analyze_recent_trades", AsyncMock(return_value=report))
     for text in ((await chat.say("/analyze"))[-1], (await chat.press("menu:analyze"))[-1]):
-        for part in ("Max Drawdown: 20.0%", "Win Rate: 60.0%", "Total Trades: 12", "$+0.37"):
+        for part in ("Макс. просадка: 20.0%", "Доля прибыльных: 60.0%", "Всего сделок: 12", "$+0.37"):
             assert part in text
 
 
@@ -124,12 +124,12 @@ async def test_test_dialog(chat: Chatting, monkeypatch) -> None:
 
     monkeypatch.setattr(test_cmd, "_do_test", record)
     await chat.say(BTN_TEST)
-    assert "Clock Sync" in (await chat.say("/clock"))[0]  # a command is not an item name
+    assert "Синхронизация часов" in (await chat.say("/clock"))[0]  # a command is not an item name
     await chat.say("AK-47 | Redline (Field-Tested)")
     await chat.say("not in the dialog any more")
     assert tested == ["AK-47 | Redline (Field-Tested)"]
     await chat.say("/test")
-    assert await chat.say("/cancel") == ["✅ Cancelled."]
+    assert await chat.say("/cancel") == ["✅ Отменено."]
     await chat.say("AWP | Asiimov (Field-Tested)")
     assert len(tested) == 1
 
@@ -144,7 +144,7 @@ async def test_item_is_looked_up_by_title(chat: Chatting, monkeypatch) -> None:
     monkeypatch.setattr(test_cmd, "DMarketAPIClient", lambda *_: client)
     shown = await chat.say("/test " + title.lower())
     assert client.get_market_items_v2.await_args.kwargs["title"] == title.lower()
-    assert "Best bid: $11.00" in shown[-1]
+    assert "Лучший спрос (bid): $11.00" in shown[-1]
 
 
 async def test_strangers_get_nothing(chat: Chatting) -> None:

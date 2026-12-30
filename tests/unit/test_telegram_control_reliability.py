@@ -102,7 +102,7 @@ async def test_two_liquidation_dialogs_sell_once(chat, monkeypatch) -> None:  # 
     monkeypatch.setattr(_PositionGuardMixin, "emergency_liquidate_all", liquidate)
     await asyncio.gather(chat.press(YES, message_id=1), chat.press(YES, message_id=2))
     assert len(runs) == 1
-    assert any("already" in text for text in chat.api.shown)
+    assert any("уже идёт" in text for text in chat.api.shown)
     await chat.press(YES, message_id=3)  # free again after the first one has ended
     assert len(runs) == 2
 
@@ -193,7 +193,7 @@ async def test_strangers_do_not_get_the_hint(chat) -> None:  # noqa: F811
 
 
 async def test_too_long_item_name_is_explained(chat) -> None:  # noqa: F811
-    assert "too long" in (await chat.say("/test " + "x" * 4000))[-1]
+    assert "слишком длинное" in (await chat.say("/test " + "x" * 4000))[-1]
 
 
 async def test_shadow_without_data_says_so_and_is_not_in_the_menu(chat, monkeypatch) -> None:  # noqa: F811
@@ -215,7 +215,7 @@ async def test_answer_refused_with_429_is_sent_again(chat, monkeypatch) -> None:
         chat, monkeypatch, SendMessage, times=1,
         error=lambda m: TelegramRetryAfter(m, "Too Many Requests", retry_after=0),
     )
-    assert "Clock Sync" in (await chat.say("/clock"))[0]
+    assert "Синхронизация часов" in (await chat.say("/clock"))[0]
     assert len(refused) == 1
 
 
@@ -283,7 +283,7 @@ async def test_a_late_press_does_not_sell(chat, monkeypatch, data) -> None:  # n
     monkeypatch.setattr(ResalePipeline, "__init__", lambda self, _client: None)
     monkeypatch.setattr(ResalePipeline, "sell_inventory_items", sales)
     _refuse(chat, monkeypatch, AnswerCallbackQuery, error=_too_old)
-    assert "NOT executed" in (await chat.press(data))[-1]
+    assert "НЕ выполнено" in (await chat.press(data))[-1]
     sales.assert_not_awaited()
 
 
@@ -364,7 +364,7 @@ async def test_sell_item_waits_for_another_sale(chat, monkeypatch) -> None:  # n
     button = SellItemCallback(action="yes", row_id=1).pack()
     async with sell_item.SALE_LOCK:
         shown = await chat.press(button)
-    assert "already running" in shown[-1]
+    assert "уже идёт" in shown[-1]
     sales.assert_not_awaited()
     await chat.press(button)
     sales.assert_awaited_once()

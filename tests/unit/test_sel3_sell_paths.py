@@ -207,7 +207,7 @@ async def test_t5_prepare_sell_item_no_bid(
 
     text, markup = await prepare_sell_item(client, row_id)
 
-    assert "No current bid" in text
+    assert "Нет текущего спроса" in text
     if markup is not None:
         buttons = [btn for row in markup.inline_keyboard for btn in row]
         actions = [SellItemCallback.unpack(b.callback_data).action for b in buttons if b.callback_data]

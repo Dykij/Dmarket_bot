@@ -45,7 +45,7 @@ def _status(db: PriceHistoryDB) -> tuple[str, float | None]:
 
 
 @pytest.mark.parametrize(("ordinary", "said", "sell"), [
-    (None, UNREAD, False), (15.0, "Best bid: $15.00", True), (0.0, "No current bid", False),
+    (None, UNREAD, False), (15.0, "Лучший спрос (bid): $15.00", True), (0.0, "Нет текущего спроса", False),
 ])
 async def test_preview(db, ordinary, said, sell) -> None:
     text, keyboard = await sell_item.prepare_sell_item(_client(ordinary), 1)

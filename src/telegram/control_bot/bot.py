@@ -92,7 +92,7 @@ class ThrottlingMiddleware:
                         f"({(now - last):.2f}s < {self.rate_limit}s)"
                     )
                     if isinstance(event, CallbackQuery):
-                        await event.answer("⏳ Too fast, press again")  # or the button keeps spinning
+                        await event.answer("⏳ Слишком часто, нажмите ещё раз")  # or the button keeps spinning
                     return
                 self._user_last[user_id] = now
         return await handler(event, data)
@@ -143,7 +143,7 @@ class AdminOnlyMiddleware:
             private = shown_in is None or shown_in.chat.type == ChatType.PRIVATE
             if user_id is None or not is_admin(user_id) or not private:
                 if isinstance(event, CallbackQuery):
-                    await event.answer("⛔ Access denied", show_alert=True)
+                    await event.answer("⛔ Доступ закрыт", show_alert=True)
                 return  # Block the event silently
         return await handler(event, data)
 

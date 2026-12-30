@@ -79,13 +79,13 @@ async def cb_balance(callback: types.CallbackQuery):
         return
     logger.info("cb_balance triggered")
     await ack(callback)
-    await edit_text(callback.message, "💰 Fetching balance...")
+    await edit_text(callback.message, "💰 Получаю баланс...")
     try:
         balance, equity = await fetch_equity()
         await edit_text(callback.message, format_balance(balance, equity), get_inline_balance_kb())
     except Exception as e:
         logger.exception("cb_balance error: %s", e)
-        await edit_text(callback.message, "❌ Error fetching balance. Check logs.")
+        await edit_text(callback.message, "❌ Не удалось получить баланс. Подробности в логе.")
 
 
 @router.callback_query(MenuCallback.filter(F.action == "inventory"))
@@ -136,7 +136,7 @@ async def cb_portfolio(callback: types.CallbackQuery):
         logger.debug("cb_portfolio ok — total=%.2f frozen=%.2f", equity["total"], equity.get("frozen", 0))
     except Exception as e:
         logger.exception("cb_portfolio error: %s", e)
-        await edit_text(callback.message, "❌ Error loading portfolio. Check logs.")
+        await edit_text(callback.message, "❌ Не удалось загрузить портфель. Подробности в логе.")
 
 
 @router.callback_query(MenuCallback.filter(F.action == "daily"))
@@ -151,7 +151,7 @@ async def cb_daily(callback: types.CallbackQuery):
         await edit_text(callback.message, await build_daily_text(), get_inline_daily_kb())
     except Exception as e:
         logger.exception("cb_daily error: %s", e)
-        await edit_text(callback.message, "❌ Error loading daily briefing. Check logs.")
+        await edit_text(callback.message, "❌ Не удалось загрузить сводку. Подробности в логе.")
 
 
 @router.callback_query(MenuCallback.filter(F.action == "analyze"))
@@ -162,7 +162,7 @@ async def cb_analyze(callback: types.CallbackQuery):
         return
     logger.info("cb_analyze triggered")
     await ack(callback)
-    await edit_text(callback.message, "🧠 Running analysis...")
+    await edit_text(callback.message, "🧠 Считаю анализ...")
     try:
         from src.analytics.self_reflection import self_reflection
         report = await self_reflection.analyze_recent_trades()
@@ -170,7 +170,7 @@ async def cb_analyze(callback: types.CallbackQuery):
         logger.debug("cb_analyze ok — report_available=%s", bool(report))
     except Exception as e:
         logger.exception("cb_analyze error: %s", e)
-        await edit_text(callback.message, "❌ Analysis failed. Check logs.")
+        await edit_text(callback.message, "❌ Анализ не удался. Подробности в логе.")
 
 
 @router.callback_query(MenuCallback.filter(F.action == "sell_top"))
@@ -199,12 +199,12 @@ async def cb_sell_top_confirm(callback: types.CallbackQuery):
     logger.info("cb_sell_top_confirm by user %s", callback.from_user.id)
     if not await press_is_fresh(callback):
         return
-    await tell(edit_text(callback.message, "🔍 Finding items to sell..."))  # also removes the buttons
+    await tell(edit_text(callback.message, "🔍 Ищу предметы для продажи..."))  # also removes the buttons
     try:
         await show_result(callback.message, await sell_top())
     except Exception as e:
         logger.exception("cb_sell_top_confirm error: %s", e)
-        await edit_text(callback.message, "❌ Sell failed. Check logs.")
+        await edit_text(callback.message, "❌ Продажа не удалась. Подробности в логе.")
 
 
 @router.callback_query(ConfirmCallback.filter((F.action == "no") & (F.context == "sell_top")))
@@ -212,7 +212,7 @@ async def cb_sell_top_confirm(callback: types.CallbackQuery):
 async def cb_sell_top_cancel(callback: types.CallbackQuery):
     await ack(callback)
     if callback.message is not None and isinstance(callback.message, types.Message):
-        await edit_text(callback.message, "❌ SELL-TOP cancelled.")
+        await edit_text(callback.message, "❌ Продажа отменена.")
 
 
 # ============================================================
@@ -276,10 +276,10 @@ async def cb_noop(callback: types.CallbackQuery):
 async def cb_unknown(callback: types.CallbackQuery):
     """A button of an older version: without an answer it keeps spinning."""
     logger.info("Unknown button: %r", callback.data)
-    await callback.answer("This button is outdated. Send /start", show_alert=True)
+    await callback.answer("Кнопка устарела. Отправьте /start", show_alert=True)
 
 
 @router.message()
 @safe_call
 async def msg_unknown(message: types.Message):
-    await message.answer("🤷 I do not know this command. See /help")
+    await message.answer("🤷 Не знаю такой команды. Список: /help")

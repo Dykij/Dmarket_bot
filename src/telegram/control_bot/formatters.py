@@ -46,16 +46,16 @@ def format_balance(balance: float, equity: dict) -> str:
 
     balance is what DMarket reports; equity["cash"] also counts the simulated trades of DRY_RUN.
     """
-    simulated = "" if abs(equity["cash"] - balance) < 0.005 else f"\n🏦 On DMarket now: `${balance:.2f}`"
+    simulated = "" if abs(equity["cash"] - balance) < 0.005 else f"\n🏦 На DMarket сейчас: `${balance:.2f}`"
     frozen_str = ""
     if equity.get("frozen", 0) > 0:
-        frozen_str = f"\n🔒 *Frozen (TP holds):* `${equity['frozen']:.2f}`"
+        frozen_str = f"\n🔒 *Заморожено (держится после продажи):* `${equity['frozen']:.2f}`"
     return (
-        f"💰 *DMarket Balance*\n\n"
-        f"💵 Cash: `${equity['cash']:.2f}`{simulated}\n"
-        f"💵 Available: `${equity['available']:.2f}`{frozen_str}\n"
-        f"📦 Locked in items: `${equity['assets']:.2f}` ({equity['count']} items)\n"
-        f"💎 *Total Equity:* `${equity['total']:.2f}`"
+        f"💰 *Баланс DMarket*\n\n"
+        f"💵 Наличные: `${equity['cash']:.2f}`{simulated}\n"
+        f"💵 Доступно: `${equity['available']:.2f}`{frozen_str}\n"
+        f"📦 В предметах: `${equity['assets']:.2f}` ({equity['count']} шт.)\n"
+        f"💎 *Капитал всего:* `${equity['total']:.2f}`"
     )
 
 
@@ -68,12 +68,12 @@ def format_status(
     cycle_stale: bool = False,
 ) -> str:
     """Format the status text shown in /status and btn:refresh_status."""
-    state_str = "🟢 RUNNING" if is_running else "🔴 STOPPED"
+    state_str = "🟢 РАБОТАЕТ" if is_running else "🔴 ОСТАНОВЛЕН"
     if crashed:
-        state_str = "💥 CRASHED, press START to run it again (details in the log)"
+        state_str = "💥 АВАРИЯ: нажмите START, чтобы запустить снова (подробности в логе)"
     elif cycle_stale:
-        state_str = "🟠 RUNNING, but the cycles do not work"
-    mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE TRADING"
+        state_str = "🟠 РАБОТАЕТ, но циклы не проходят"
+    mode = "🧪 СИМУЛЯЦИЯ" if Config.DRY_RUN else "💸 БОЕВАЯ ТОРГОВЛЯ"
 
     if balance_data is None:
         cash_str = locked_str = total_str = avail_str = frozen_str = "N/A"
@@ -86,39 +86,39 @@ def format_status(
 
     cs = clock_sync.get_status()
 
-    frozen_line = f"\n   🔒 Frozen: {frozen_str}" if frozen_str else ""
+    frozen_line = f"\n   🔒 Заморожено: {frozen_str}" if frozen_str else ""
     cycle_line = f"🔄 *Последний успешный проход:* {escape_md(cycle)}\n" if cycle and not cycle_stale else ""
     if cycle and cycle_stale:
         cycle_line = f"🟠 *Торговый цикл* {escape_md(cycle)}\n"
     halt_line = f"⛔ *Покупки остановлены:* {escape_md(buy_halt)}\n" if buy_halt else ""
 
     return (
-        f"📊 *Bot Status*\n\n"
-        f"*State:* {escape_md(state_str)}\n"
+        f"📊 *Состояние бота*\n\n"
+        f"*Состояние:* {escape_md(state_str)}\n"
         f"{cycle_line}"
         f"{halt_line}"
-        f"*Mode:* {escape_md(mode)}\n"
-        f"*Strategy:* {escape_md(Config.ACTIVE_STRATEGY)}\n"
-        f"*Version:* {escape_md(Config.BOT_VERSION)}\n\n"
-        f"💰 *Equity:*\n"
-        f"   Cash: {escape_md(cash_str)}\n"
-        f"   Available: {escape_md(avail_str)}{escape_md(frozen_line)}\n"
-        f"   Locked: {escape_md(locked_str)}\n"
-        f"   *Total:* {escape_md(total_str)}\n\n"
-        f"⚙️ *Risk:*\n"
-        f"   Min spread: {Config.INTRA_MIN_SPREAD_PCT}%\n"
-        f"   Max position: {Config.MAX_POSITION_RISK_PCT}%\n"
-        f"   Default fee: {get_sell_fee_rate()*100:.1f}%\n"
-        f"   TP lock: {Config.TRADE_LOCK_HOURS}h\n\n"
-        f"💳 *v14.4 Balance-Aware:*\n"
-        f"   Reserve: ${Config.BALANCE_RESERVE_USD:.2f}\n"
-        f"   Kelly fraction: {Config.KELLY_FRACTION:.0%} Half Kelly\n"
-        f"   Dynamic max item: {Config.MAX_SNIPING_PRICE_FLOOR:.0f}—{Config.MAX_SNIPING_PRICE_BALANCE_FRACTION:.0%}×effective balance\n"
-        f"   Lock-aware cap: {Config.LOCK_AWARE_LIQUID_FRACTION:.0%} liquid\n"
-        f"   Velocity min: {f'{Config.CAPITAL_VELOCITY_MIN}x/wk' if Config.CAPITAL_VELOCITY_ENABLED else 'off'}\n\n"
-        f"🕐 *Clock Sync:*\n"
-        f"   Offset: {cs['offset_seconds']}s\n"
-        f"   Synced: {cs['sync_count']}x | Healthy: {cs['is_healthy']}"
+        f"*Режим:* {escape_md(mode)}\n"
+        f"*Стратегия:* {escape_md(Config.ACTIVE_STRATEGY)}\n"
+        f"*Версия:* {escape_md(Config.BOT_VERSION)}\n\n"
+        f"💰 *Капитал:*\n"
+        f"   Наличные: {escape_md(cash_str)}\n"
+        f"   Доступно: {escape_md(avail_str)}{escape_md(frozen_line)}\n"
+        f"   В предметах: {escape_md(locked_str)}\n"
+        f"   *Всего:* {escape_md(total_str)}\n\n"
+        f"⚙️ *Риск:*\n"
+        f"   Мин. спред: {Config.INTRA_MIN_SPREAD_PCT}%\n"
+        f"   Макс. позиция: {Config.MAX_POSITION_RISK_PCT}%\n"
+        f"   Комиссия по умолчанию: {get_sell_fee_rate()*100:.1f}%\n"
+        f"   Удержание после продажи: {Config.TRADE_LOCK_HOURS} ч\n\n"
+        f"💳 *Расчёт от баланса (v14.4):*\n"
+        f"   Резерв: ${Config.BALANCE_RESERVE_USD:.2f}\n"
+        f"   Доля Келли: {Config.KELLY_FRACTION:.0%} (половина Келли)\n"
+        f"   Макс. цена предмета: {Config.MAX_SNIPING_PRICE_FLOOR:.0f}—{Config.MAX_SNIPING_PRICE_BALANCE_FRACTION:.0%}×доступный баланс\n"
+        f"   Лимит с учётом удержания: {Config.LOCK_AWARE_LIQUID_FRACTION:.0%} ликвидных\n"
+        f"   Мин. оборот: {f'{Config.CAPITAL_VELOCITY_MIN}x/нед' if Config.CAPITAL_VELOCITY_ENABLED else 'выкл.'}\n\n"
+        f"🕐 *Синхронизация часов:*\n"
+        f"   Сдвиг: {cs['offset_seconds']} с\n"
+        f"   Синхронизаций: {cs['sync_count']} | в норме: {cs['is_healthy']}"
     )
 
 
@@ -141,20 +141,20 @@ def format_inventory_summary(
     exclusive_count = sum(1 for it in idle if _row_bool(it, "exclusive"))
 
     text = (
-        f"📦 *Virtual Inventory*\n\n"
-        f"🔒 Locked (trade protection): {len(locked)}\n"
-        f"🔓 Unlocked (ready to sell): {len(unlocked)}\n"
-        f"⭐ Exclusive (keep forever): {exclusive_count}\n"
-        f"🏪 Listed for sale: {len(selling)}\n"
-        f"✅ Sold: {len(sold)}\n"
+        f"📦 *Виртуальный инвентарь*\n\n"
+        f"🔒 Под защитой от продажи: {len(locked)}\n"
+        f"🔓 Готово к продаже: {len(unlocked)}\n"
+        f"⭐ Эксклюзивные (держим всегда): {exclusive_count}\n"
+        f"🏪 Выставлено на продажу: {len(selling)}\n"
+        f"✅ Продано: {len(sold)}\n"
         f"━━━━━━━━━━━━━━\n"
-        f"📊 *Total items:* {len(idle) + len(selling) + len(sold)}\n"
+        f"📊 *Всего предметов:* {len(idle) + len(selling) + len(sold)}\n"
     )
 
     all_items = list(idle) + list(selling)
     if all_items:
         top = sorted(all_items, key=lambda x: -x['buy_price'])[:top_n]
-        text += f"\n*Top {min(top_n, len(top))} items by value:*\n"
+        text += f"\n*Топ {min(top_n, len(top))} предметов по стоимости:*\n"
         for it in top:
             exclusive_mark = " ⭐" if _row_bool(it, "exclusive") else ""
             status_emoji = "🔒" if it['unlock_at'] > time.time() else "🔓"
@@ -215,26 +215,26 @@ def format_profits_summary(
     total = realized + unrealized
     total_fees = sum(it['fee_paid'] or 0 for it in trades)
 
-    rollback_line = f"\n   Rollbacks (refunded): {rollback_count}" if rollback_count > 0 else ""
+    rollback_line = f"\n   Откатов (возвращено): {rollback_count}" if rollback_count > 0 else ""
 
     if detailed:
         return (
-            f"📈 *Profit & Loss*\n\n"
-            f"💵 *Realized:*\n"
-            f"   Total: `${realized:+.2f}`\n"
-            f"   Trades: {realized_count} (win rate: {win_rate:.1f}%)\n"
-            f"   Fees paid: `${total_fees:.2f}`{rollback_line}\n\n"
-            f"📊 *Unrealized (if sold at the list price):*\n"
-            f"   Items held: {held}\n"
-            f"   Estimated value: `${unrealized:+.2f}`{note}\n\n"
-            f"💎 *Total P&L:* `${total:+.2f}`\n"
+            f"📈 *Прибыль и убыток*\n\n"
+            f"💵 *Реализовано:*\n"
+            f"   Итого: `${realized:+.2f}`\n"
+            f"   Сделок: {realized_count} (прибыльных: {win_rate:.1f}%)\n"
+            f"   Комиссии: `${total_fees:.2f}`{rollback_line}\n\n"
+            f"📊 *Нереализовано (если продать по цене выставления):*\n"
+            f"   Предметов в наличии: {held}\n"
+            f"   Оценка: `${unrealized:+.2f}`{note}\n\n"
+            f"💎 *Итого:* `${total:+.2f}`\n"
         )
     else:
         return (
-            f"📈 *P&L Summary*\n\n"
-            f"💵 Realized: `${realized:+.2f}` ({realized_count} trades, {win_rate:.0f}% win){rollback_line}\n"
-            f"📊 Unrealized: `${unrealized:+.2f}` ({held} items){note}\n"
-            f"💎 *Total:* `${total:+.2f}`"
+            f"📈 *Прибыль и убыток, кратко*\n\n"
+            f"💵 Реализовано: `${realized:+.2f}` ({realized_count} сделок, {win_rate:.0f}% прибыльных){rollback_line}\n"
+            f"📊 Нереализовано: `${unrealized:+.2f}` ({held} предм.){note}\n"
+            f"💎 *Итого:* `${total:+.2f}`"
         )
 
 
@@ -248,14 +248,14 @@ def format_portfolio_summary(equity: dict, sold: list) -> str:
     count = equity["count"]
     realized = sum(it["profit"] or 0 for it in sold)
     return (
-        f"💼 *Portfolio Summary*\n\n"
-        f"💵 Cash: `${cash:.2f}`\n"
-        f"💵 Available: `${available:.2f}`\n"
-        f"🔒 Frozen (TP holds): `${frozen:.2f}`\n"
-        f"📦 Assets: `${assets:.2f}` ({count} items)\n"
+        f"💼 *Портфель*\n\n"
+        f"💵 Наличные: `${cash:.2f}`\n"
+        f"💵 Доступно: `${available:.2f}`\n"
+        f"🔒 Заморожено (держится после продажи): `${frozen:.2f}`\n"
+        f"📦 Предметы: `${assets:.2f}` ({count} шт.)\n"
         f"━━━━━━━━━━━━━━\n"
-        f"📈 Realized P&L: `${realized:+.2f}`\n"
-        f"💎 *Total Equity:* `${total:.2f}`\n"
+        f"📈 Реализованная прибыль: `${realized:+.2f}`\n"
+        f"💎 *Капитал всего:* `${total:.2f}`\n"
     )
 
 
@@ -269,15 +269,15 @@ def format_daily_summary(
 ) -> str:
     """Format daily briefing shown in /daily and btn:daily."""
     win_rate = (today_wins / today_trades * 100) if today_trades > 0 else 0
-    frozen_line = f"\n🔒 Frozen funds: `${frozen:.2f}`" if frozen > 0 else ""
+    frozen_line = f"\n🔒 Заморожено: `${frozen:.2f}`" if frozen > 0 else ""
     total = "N/A" if total_equity is None else f"${total_equity:.2f}"
     return (
-        f"📅 *Daily Briefing*\n\n"
-        f"📈 Today's P&L: `${today_pnl:+.2f}`\n"
-        f"🔄 Trades today: {today_trades} (win: {today_wins}, {win_rate:.0f}%)\n"
+        f"📅 *Сводка за день*\n\n"
+        f"📈 Прибыль за день: `${today_pnl:+.2f}`\n"
+        f"🔄 Сделок за день: {today_trades} (прибыльных: {today_wins}, {win_rate:.0f}%)\n"
         f"━━━━━━━━━━━━━━\n"
-        f"💰 Total Equity: `{total}`\n"
-        f"📦 Inventory Value: `${inventory_value:.2f}`{frozen_line}\n"
+        f"💰 Капитал всего: `{total}`\n"
+        f"📦 Стоимость инвентаря: `${inventory_value:.2f}`{frozen_line}\n"
     )
 
 
@@ -285,17 +285,17 @@ def format_analysis(report: ReflectionResult | None) -> str:
     """Format the strategy analysis shown in /analyze and btn:analyze."""
     if report is None or report.confidence <= 0 or report.total_trades_analyzed == 0:
         return (
-            "🧠 *Strategy Analysis* — Not enough trade data yet.\n"
-            f"Minimum {Config.MIN_TRADES_FOR_ADJUSTMENT} trades required."
+            "🧠 *Анализ стратегии* — данных о сделках пока мало.\n"
+            f"Нужно минимум сделок: {Config.MIN_TRADES_FOR_ADJUSTMENT}."
         )
     return (
-        f"🧠 *Strategy Analysis*\n\n"
+        f"🧠 *Анализ стратегии*\n\n"
         f"Sharpe: {report.sharpe_ratio:.2f}\n"
         f"Sortino: {report.sortino_ratio:.2f}\n"
-        f"Max Drawdown: {report.max_drawdown:.1%} (sum of trade returns)\n"
-        f"Win Rate: {report.win_rate:.1%}\n"
-        f"Total Trades: {report.total_trades_analyzed}\n"
-        f"Avg Profit/Trade: ${report.avg_profit_per_trade:+.2f}\n"
-        f"Confidence: {report.confidence:.0%}\n\n"
-        f"Suggested spread change: {report.recommended_spread_adjustment:+.2f}%"
+        f"Макс. просадка: {report.max_drawdown:.1%} (сумма доходностей сделок)\n"
+        f"Доля прибыльных: {report.win_rate:.1%}\n"
+        f"Всего сделок: {report.total_trades_analyzed}\n"
+        f"Средняя прибыль на сделку: ${report.avg_profit_per_trade:+.2f}\n"
+        f"Уверенность: {report.confidence:.0%}\n\n"
+        f"Предлагаемое изменение спреда: {report.recommended_spread_adjustment:+.2f}%"
     )

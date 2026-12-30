@@ -67,7 +67,7 @@ def safe_call(func: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
                     message = a
                     break
             try:
-                err_text = "❌ Internal error.\n\nCheck logs for details."
+                err_text = "❌ Внутренняя ошибка.\n\nПодробности в логе."
                 if message:
                     await message.answer(err_text)
                 if callback_obj is not None:
@@ -111,7 +111,7 @@ async def press_is_fresh(callback: types.CallbackQuery) -> bool:
     except TelegramBadRequest as e:
         logger.warning("An old press was not executed: %s", e)
         if isinstance(callback.message, types.Message):
-            await callback.message.answer("⌛ This press arrived too late and was NOT executed. Send the command again.")
+            await callback.message.answer("⌛ Нажатие пришло слишком поздно и НЕ выполнено. Отправьте команду заново.")
         return False
 
 
@@ -126,7 +126,7 @@ async def show_result(message: types.Message, text: str) -> None:
 
 # /liquidate, /sell and SELL-TOP take the same items: two at once could list one item twice
 SALE_LOCK = asyncio.Lock()
-SALE_RUNNING = "⏳ Another sale is already running. Wait for its result."
+SALE_RUNNING = "⏳ Другая продажа уже идёт. Дождитесь её результата."
 
 
 async def retry_async(
