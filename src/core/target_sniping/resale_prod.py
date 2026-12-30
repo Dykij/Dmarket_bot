@@ -94,6 +94,39 @@ async def _record_revert(bot: Any, row: Any, *, counted_as_sale: bool) -> None:
     task.add_done_callback(bot._background_tasks.discard)
 
 
+async def _report_late_arrival(bot: Any, title: str, price: float) -> None:
+    """An item came after its buy was closed as failed: recorded as the owner's copy, not linked."""
+    logger.warning(f"[SYNC] {title}: arrived after its buy (${price:.2f}) was closed as failed; not linked")
+    task = asyncio.create_task(
+        _get_notifier().custom(
+            f"Предмет {title} пришёл в инвентарь после того, как его покупка за ${price:.2f} "
+            "была закрыта как неудачная. Записан как ваша копия без цены, не продаётся. "
+            "Если это была ваша покупка, проверьте расчёты.",
+            severity="warning",
+        )
+    )
+    bot._background_tasks = getattr(bot, "_background_tasks", set())
+    bot._background_tasks.add(task)
+    task.add_done_callback(bot._background_tasks.discard)
+
+
+async def _report_expired_buys(bot: Any, buys: list[tuple[str, float]]) -> None:
+    """Buys without an answer whose item did not come in 24 h: closed as failed, and the owner is told."""
+    names = ", ".join(f"{title} (${price:.2f})" for title, price in buys)
+    logger.warning(f"[SYNC] buys without an answer, item not seen in 24 h, closed as failed: {names}")
+    task = asyncio.create_task(
+        _get_notifier().custom(
+            f"Покупки без ответа DMarket не пришли в инвентарь за 24 ч и закрыты как неудачные: {names}. "
+            "Если предмет появится позже, он будет записан как ваша копия без цены и продаваться не будет. "
+            "Проверьте инвентарь и баланс.",
+            severity="warning",
+        )
+    )
+    bot._background_tasks = getattr(bot, "_background_tasks", set())
+    bot._background_tasks.add(task)
+    task.add_done_callback(bot._background_tasks.discard)
+
+
 async def _report_undelivered(bot: Any, buys: list[tuple[str, float]]) -> None:
     """DMarket accepted these buys, but the items never entered the inventory."""
     names = ", ".join(f"{title} (${price:.2f})" for title, price in buys)
@@ -190,6 +223,17 @@ class _ResaleProdMixin:
                     continue
                 # Not bought by the bot: it is the owner's own copy, even if the bot traded the
                 # same title before. Price 0.0 = unknown, and such a row is never listed.
+                # A buy of this title closed as failed (no item seen in time) may be the same
+                # item arriving late: that is not linked, but the owner is told.
+                late = await price_db.run_in_thread(
+                    price_db.execute_and_fetchone,
+                    "SELECT buy_price FROM virtual_inventory WHERE hash_name = ? AND status = 'failed' "
+                    "AND simulated = 0 AND buy_price > 0 AND (dm_item_id IS NULL OR dm_item_id = '') "
+                    "ORDER BY id DESC LIMIT 1",
+                    (title,),
+                )
+                if late:
+                    await _report_late_arrival(self, title, float(late["buy_price"]))
                 logger.warning(
                     f"[SYNC] {title} ({dm_item_id}): buy price unknown, the bot will not sell it"
                 )
@@ -211,7 +255,7 @@ class _ResaleProdMixin:
             # because the bot was off, and its item must be linked first
             expired = await price_db.run_in_thread(price_db.expire_pending_buys, PENDING_BUY_SECONDS)
             if expired:
-                logger.warning(f"[SYNC] {expired} buy(s) without an answer never arrived: closed as failed")
+                await _report_expired_buys(self, expired)
             # An accepted buy (TxPending) is not final either: the purchase may have been cancelled
             lost = await price_db.run_in_thread(price_db.close_undelivered_buys, PENDING_BUY_SECONDS)
             if lost:

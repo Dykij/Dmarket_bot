@@ -7,9 +7,11 @@ import time
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
+
 import pytest
 from tenacity import Future, RetryError
 
+from src.api.dmarket_api_client.exceptions import DMarketResponseError
 from src.config import Config
 from src.core.target_sniping import execution, resale_prod
 from src.core.target_sniping.execution import _ExecutionMixin
@@ -132,7 +134,13 @@ async def test_phantom_item_seen_again_is_sellable(db) -> None:
 
 
 def _http(status: int) -> aiohttp.ClientResponseError:
+    """An answer aiohttp could not read: a plain ClientResponseError, so the outcome is unknown."""
     return aiohttp.ClientResponseError(MagicMock(), (), status=status)
+
+
+def _dm(status: int) -> DMarketResponseError:
+    """A readable DMarket refusal (the body was parsed): a definite rejection."""
+    return DMarketResponseError(MagicMock(), (), status=status, dm_code="InvalidOffer")
 
 
 def _candidate() -> dict:
@@ -164,7 +172,7 @@ async def test_price_survives_a_lost_buy_answer(db, trades, monkeypatch, error) 
     assert trades.conn.execute("SELECT buy_price FROM open_positions").fetchone()[0] == 7.5
 
 
-@pytest.mark.parametrize("error", [_http(400), _http(429), RetryError(Future(3))])
+@pytest.mark.parametrize("error", [_dm(400), _http(429), RetryError(Future(3))])
 async def test_refused_buy_leaves_no_row(db, monkeypatch, error) -> None:
     bot = _Bot([_candidate()])
     await _buy(bot, error, monkeypatch)

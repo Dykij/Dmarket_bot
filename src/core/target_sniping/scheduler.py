@@ -69,6 +69,19 @@ async def _prune_in_batches(db: Any, cleanup: Any, *, days: int) -> int:
 
 
 class _SchedulerMixin:
+    async def recover_open_buy_intents(self) -> None:
+        """Live start: settle the buys that a stopped run left open, before the first cycle."""
+        from src.config import Config
+        from src.core.target_sniping.execution import _recover_open_buy_intents
+
+        if Config.DRY_RUN:
+            return
+        try:
+            await _recover_open_buy_intents(self._record_unanswered_buys)  # type: ignore[attr-defined]
+        except Exception as e:
+            # Не прерываем старт: покупка всё равно не уйдёт без записанного намерения, а сверка повторится
+            logger.error(f"[BUY] recovery of open buy intents failed ({type(e).__name__}); retried before the next buy")
+
     """Main async loop: start() and scan-delay computation."""
 
     # These attributes are set on the instance by SnipingLoop.__init__
@@ -100,6 +113,8 @@ class _SchedulerMixin:
         )
 
         gc.set_threshold(700, 10, 5)  # More frequent gen2 GC (default: 700, 10, 10)
+        # Покупки, которые прошлый запуск не закрыл, сверяются до первого цикла (live only)
+        await self.recover_open_buy_intents()
 
         # v14.9: Use TaskGroup for structured concurrency
         # All background tasks managed in a single group for clean shutdown

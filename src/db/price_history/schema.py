@@ -13,7 +13,7 @@ logger = logging.getLogger("PriceHistoryDB")
 
 # Schema versions recorded in each DB's schema_version table. Bump only with a new, additive,
 # reversible migration step. Old rows are never deleted or rewritten by a migration.
-STATE_SCHEMA_VERSION = 3   # 1: base tables, 2: virtual_inventory columns added by ALTER, 3: simulated
+STATE_SCHEMA_VERSION = 4   # 1: base tables, 2: virtual_inventory columns added by ALTER, 3: simulated, 4: buy_intents
 HISTORY_SCHEMA_VERSION = 4  # 1: base tables, 3: trade_history.side, 4: unique index (or skipped)
 PRE_MIGRATION_KEEP = 3      # pre-migration copies kept per database
 
@@ -333,7 +333,23 @@ class _SchemaMixin:
             # transaction; "PRAGMA journal_mode" cannot run inside one).
             _record_version(self.state_conn, 1, "base tables")
             _record_version(self.state_conn, 2, "virtual_inventory columns (ALTER ADD COLUMN)")
+            # v4: a buy is written before its request (see buy_intents.py); additive table only
+            self.state_conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS buy_intents (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at REAL    NOT NULL,
+                    status     TEXT    NOT NULL,
+                    payload    TEXT    NOT NULL,
+                    closed_at  REAL
+                )
+            """
+            )
+            self.state_conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_buy_intents_status ON buy_intents(status)"
+            )
             _record_version(self.state_conn, 3, "virtual_inventory.simulated")
+            _record_version(self.state_conn, 4, "buy_intents: a buy is written before its request")
 
         # --- HISTORY DB (OLAP) ---
         self.history_conn.execute("BEGIN IMMEDIATE")

@@ -122,6 +122,7 @@ def test_every_method_takes_the_db_lock(db: PriceHistoryDB, name: str) -> None:
         "trades": [{"price": 1.0, "date": "1"}],
         "items": [{"title": "Item", "fee_rate": 0.02}],
         "query": "SELECT 1",
+        "purchases": [{"title": "Item", "base_price": 1.0, "item_id": "x", "is_rare": False}],
     }
     fn = getattr(db, name)
     args = {

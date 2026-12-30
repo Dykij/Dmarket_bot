@@ -42,6 +42,7 @@ from src.db.sqlite_helpers import apply_sqlite_pragmas
 from src.utils.data_dir import get_data_dir
 
 from .analytics_logs import _AnalyticsLogsMixin
+from .buy_intents import _BuyIntentsMixin
 from .asset_status import _AssetStatusMixin
 from .history import _HistoryMixin
 from .inventory import _InventoryMixin
@@ -58,6 +59,7 @@ _db_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="sqlite")
 
 
 class PriceHistoryDB(_SchemaMixin, _HistoryMixin,
+    _BuyIntentsMixin,
     _StateMixin,
     _InventoryMixin,
     _AnalyticsLogsMixin,

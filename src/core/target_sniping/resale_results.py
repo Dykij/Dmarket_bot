@@ -121,7 +121,8 @@ def _is_unknown_outcome(exc: BaseException) -> bool:
       боевой декодер core.py:23-46).
     - 200 <= status < 300 (2xx != 200): запрос обработан сервером, но клиент
       трактует не-200 статус как ошибку.
-    HTTP 4xx (except 429) or other errors mean definite rejection or invalid input.
+    HTTP 4xx (except 429) read from a DMarket answer means definite rejection or invalid input.
+    3xx and a plain ClientResponseError 400 (an answer aiohttp could not read) are unknown.
     """
     if isinstance(
         exc,
@@ -138,8 +139,13 @@ def _is_unknown_outcome(exc: BaseException) -> bool:
         return True
     if msgspec is not None and isinstance(exc, msgspec.DecodeError):
         return True
+    if isinstance(exc, UnicodeDecodeError):
+        # Ответ пришёл в непонятной кодировке: сервер уже обработал запрос
+        return True
     if isinstance(exc, aiohttp.ClientResponseError):
-        return exc.status >= 500 or exc.status == 429 or (200 <= exc.status < 300)
+        # Отказ — только ответ DMarket с разобранным телом и кодом 4xx, кроме 429.
+        # Любой другой ClientResponseError (3xx, нечитаемое тело с 400, 5xx) — неизвестный исход.
+        return not _is_definite_rejection(exc)
     return False
 
 

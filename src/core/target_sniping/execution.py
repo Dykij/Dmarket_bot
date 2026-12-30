@@ -38,6 +38,46 @@ def _get_notifier():
 
 
 
+async def _close_buy_intent(intent_id: int | None, status: str) -> None:
+    """Closes the intent of a buy. A failed close is logged: after a restart the buy is then read as unknown."""
+    if intent_id is None:
+        return
+    try:
+        await price_db.run_in_thread(price_db.close_buy_intent, intent_id, status)
+    except Exception as e:
+        logger.error(
+            f"[BUY] intent {intent_id} not closed as {status} ({type(e).__name__}); read as unknown after a restart"
+        )
+
+
+async def _recover_open_buy_intents(record_unanswered: Any) -> None:
+    """A buy whose intent was written but never closed: the process stopped during its request.
+
+    Idempotent. Rows that the stopped run had already written since the intent (answered path, or
+    pending rows of the unknown path) are counted first, so a buy is never recorded twice. Only
+    the purchases with no row yet are kept as pending, and the intent is then closed.
+
+    record_unanswered: the bot's _record_unanswered_buys, which keeps the price paid as pending.
+    """
+    for intent in await price_db.run_in_thread(price_db.open_buy_intents):
+        logger.error(f"[BUY] intent {intent['id']} was left open: the process stopped during a buy request")
+        purchases = intent["purchases"]
+        landed = await price_db.run_in_thread(
+            price_db.count_buys_since,
+            intent["created_at"],
+            [p["title"] for p in purchases],
+        )
+        missing = []
+        for p in purchases:
+            if landed.get(p["title"], 0) > 0:
+                landed[p["title"]] -= 1
+            else:
+                missing.append(p)
+        if missing:
+            await record_unanswered(missing, RuntimeError("the process stopped during the buy request"))
+        await _close_buy_intent(intent["id"], "unknown" if missing else "answered")
+
+
 class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
     """Instant-buy execution pipeline."""
 
@@ -82,62 +122,85 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
         await self._simulate_network_latency()
         self._maybe_inject_error("buy_items")
         buy_payloads = [item["buy_offer"] for item in verified_buys]
+        intent_id: int | None = None
+        if not Config.DRY_RUN:
+            # Покупки, чей исход остался неизвестным после остановки процесса, сначала становятся
+            # ожидающими. Если намерение не записалось, покупка не отправляется.
+            await _recover_open_buy_intents(self._record_unanswered_buys)
+            intent_id = await price_db.run_in_thread(price_db.record_buy_intent, verified_buys)
         # BUG-12 FIX: Catch CircuitOpenError — circuit breaker blocked the request
         try:
             buy_response = await self.client.buy_items(buy_payloads)
         except Exception as e:
-            if "CircuitOpen" in type(e).__name__ or "circuit" in str(e).lower():
+            if "CircuitOpen" in type(e).__name__:
                 logger.warning("[CB] Buy blocked by circuit breaker — skipping cycle")
+                await _close_buy_intent(intent_id, "refused")
                 return 0.0
             # RetryError: a buy is retried only when the server certainly did not process it
             not_processed = isinstance(e, RetryError) or _retry_if_not_processed(e)
             if not Config.DRY_RUN and _is_unknown_outcome(e) and not not_processed:
                 await self._record_unanswered_buys(verified_buys, e)
+                await _close_buy_intent(intent_id, "unknown")
+            else:
+                await _close_buy_intent(intent_id, "refused")
             raise
-        balance_before_buys = available_balance
-        successful_offer_ids, bought_items = self._parse_buy_response(buy_response, verified_buys)
+        try:
+            successful_offer_ids, bought_items = self._parse_buy_response(buy_response, verified_buys)
+        except Exception as e:
+            # Ответ пришёл, но не разобран: покупка могла пройти, значит учитываем её как ожидающую
+            if intent_id is not None:
+                await self._record_unanswered_buys(verified_buys, e)
+            await _close_buy_intent(intent_id, "unknown")
+            raise
+        try:
+            balance_before_buys = available_balance
 
-        is_dry = Config.DRY_RUN
-        _existing_held_all = await price_db.run_in_thread(price_db.get_virtual_inventory, "idle")
+            is_dry = Config.DRY_RUN
+            _existing_held_all = await price_db.run_in_thread(price_db.get_virtual_inventory, "idle")
 
-        for item_data in verified_buys:
-            title = item_data["title"]
-            item_id = item_data["item_id"]
-            base_price = item_data["base_price"]
-            list_price = item_data["list_price"]
-            is_rare = item_data.get("is_rare", False)
-            # v15.10: Use actual buy→sell spread, not bid-ask (which is negative)
-            item_margin = (
-                (list_price - base_price) / base_price
-                if base_price > 0
-                else 0.0
-            )
+            for item_data in verified_buys:
+                title = item_data["title"]
+                item_id = item_data["item_id"]
+                base_price = item_data["base_price"]
+                list_price = item_data["list_price"]
+                is_rare = item_data.get("is_rare", False)
+                # v15.10: Use actual buy→sell spread, not bid-ask (which is negative)
+                item_margin = (
+                    (list_price - base_price) / base_price
+                    if base_price > 0
+                    else 0.0
+                )
 
-            new_dm_item_id = ""
-            # FIX: Match by offerId (unique) instead of title (can have duplicates)
-            for bi in bought_items:
-                if bi.get("offerId") == item_data.get("buy_offer", {}).get("offerId") and bi.get("itemId"):
-                    new_dm_item_id = bi["itemId"]
-                    break
-            # Fallback: match by title if offerId not available
-            if not new_dm_item_id:
+                new_dm_item_id = ""
+                # FIX: Match by offerId (unique) instead of title (can have duplicates)
                 for bi in bought_items:
-                    if bi["title"] == title and bi.get("itemId"):
+                    if bi.get("offerId") == item_data.get("buy_offer", {}).get("offerId") and bi.get("itemId"):
                         new_dm_item_id = bi["itemId"]
                         break
-            await self._check_post_buy_advisory(title, base_price, _existing_held_all)
-            if is_dry:
-                should_continue = await self._simulate_dry_run_execution(
-                    item_data, title, base_price, list_price, item_id,
-                    is_rare, item_margin, game_id, available_balance, new_dm_item_id
+                # Fallback: match by title if offerId not available
+                if not new_dm_item_id:
+                    for bi in bought_items:
+                        if bi["title"] == title and bi.get("itemId"):
+                            new_dm_item_id = bi["itemId"]
+                            break
+                await self._check_post_buy_advisory(title, base_price, _existing_held_all)
+                if is_dry:
+                    should_continue = await self._simulate_dry_run_execution(
+                        item_data, title, base_price, list_price, item_id,
+                        is_rare, item_margin, game_id, available_balance, new_dm_item_id
+                    )
+                    if not should_continue:
+                        continue
+                available_balance = await self._record_execution_outcome(
+                    is_dry, item_data, successful_offer_ids, item_id, title,
+                    base_price, new_dm_item_id, is_rare, game_id, available_balance, list_price
                 )
-                if not should_continue:
-                    continue
-            available_balance = await self._record_execution_outcome(
-                is_dry, item_data, successful_offer_ids, item_id, title,
-                base_price, new_dm_item_id, is_rare, game_id, available_balance, list_price
-            )
-        return balance_before_buys - available_balance
+            return balance_before_buys - available_balance
+        finally:
+            # Ответ получен и разобран: покупка либо записана, либо явно отброшена. Строку намерения
+            # не оставляем открытой, иначе после перезапуска покупка посчиталась бы дважды.
+            await _close_buy_intent(intent_id, "answered")
+
     
     async def _record_unanswered_buys(self, sent: list[dict[str, Any]], error: Exception) -> None:
         """The request may have gone through: keep the price paid until the inventory answers.

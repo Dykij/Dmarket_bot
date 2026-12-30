@@ -16,6 +16,7 @@ Composed from focused mixins:
 from __future__ import annotations
 
 from .analytics_logs import _AnalyticsLogsMixin
+from .buy_intents import _BuyIntentsMixin
 from .asset_status import _AssetStatusMixin
 from .core import PriceHistoryDB
 from .history import _HistoryMixin
@@ -36,6 +37,7 @@ __all__ = [
     "_AssetStatusMixin",
     "_LowFeeMixin",
     "_PumpBlacklistMixin",
+    "_BuyIntentsMixin",
 ]
 
 

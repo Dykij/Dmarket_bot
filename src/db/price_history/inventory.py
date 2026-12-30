@@ -267,15 +267,20 @@ class _InventoryMixin:
 
     @with_db_retry(operation_name="expire_pending_buys")
     @with_db_lock
-    def expire_pending_buys(self, max_age_seconds: float) -> int:
-        """Close buys whose answer was lost and whose item never came. Returns their count."""
+    def expire_pending_buys(self, max_age_seconds: float) -> list[tuple[str, float]]:
+        """Close buys whose answer was lost and whose item never came. Returns (title, price paid) of each.
+
+        Closed as 'failed', so a later copy of the item is never linked to this buy (it is the owner's).
+        The caller reports them, so the closing is not silent.
+        """
         with self.state_conn:
-            cursor = self.state_conn.execute(
+            rows = self.state_conn.execute(
                 "UPDATE virtual_inventory SET status = 'failed' "
-                "WHERE status = 'pending' AND acquired_at < ?",
+                "WHERE status = 'pending' AND acquired_at < ? "
+                "RETURNING hash_name, buy_price",
                 (clock.now_ts() - max_age_seconds,),
-            )
-            return cursor.rowcount
+            ).fetchall()
+        return [(row["hash_name"], float(row["buy_price"])) for row in rows]
 
     @with_db_retry(operation_name="close_undelivered_buys")
     @with_db_lock
