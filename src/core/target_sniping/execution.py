@@ -214,6 +214,7 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
             await price_db.run_in_thread(
                 price_db.add_virtual_item, item_data["title"], item_data["base_price"],
                 Config.TRADE_LOCK_HOURS, item_data.get("is_rare", False), status="pending",
+                offer_attr_id=str(item_data.get("offer_attr_id") or ""),
             )
             # Count it as spent and never send the same offer again in this run
             self.liquidity.record_spend(item_data["base_price"])
@@ -405,7 +406,10 @@ class _ExecutionMixin(_BatchPrepareMixin, _BuyResponseMixin):
         if is_dry or item_data["buy_offer"].get("offerId") in successful_offer_ids:
             await price_db.run_in_thread(price_db.record_placed_target, item_id, title, base_price)
             if not is_dry:
-                await price_db.run_in_thread(price_db.add_virtual_item, title, base_price, Config.TRADE_LOCK_HOURS, is_rare)
+                await price_db.run_in_thread(
+                    price_db.add_virtual_item, title, base_price, Config.TRADE_LOCK_HOURS, is_rare,
+                    offer_attr_id=str(item_data.get("offer_attr_id") or ""),
+                )
             # The money is already spent: always count it. The limit itself is checked before
             # the buy, in _prepare_execution_batch.
             self.liquidity.record_spend(base_price)

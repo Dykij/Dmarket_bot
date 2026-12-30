@@ -59,3 +59,17 @@ async def test_an_item_that_arrives_after_its_buy_was_closed_is_reported_and_not
     assert owner_copy["dm_item_id"] == UUID and owner_copy["buy_price"] == 0.0  # не привязана к покупке
     late.assert_awaited_once()
     assert late.await_args.args[1:] == (TITLE, 7.5)
+
+
+@pytest.mark.asyncio
+async def test_two_unlinked_buys_of_one_title_give_an_ambiguity_warning(db, caplog) -> None:
+    db.add_virtual_item(TITLE, 7.5, status="idle")
+    db.add_virtual_item(TITLE, 9.0, status="idle")
+    client = _client({"items": [_v2_item(UUID, TITLE, in_market=True)], "cursor": ""})
+    with patch("src.core.target_sniping.resale_prod.price_db", db), patch(
+        "src.core.target_sniping.resale_prod._record_confirmed_buy", AsyncMock()
+    ):
+        await _ResaleProdMixin._sync_real_inventory(_mixin(client), "a8db")
+    linked = [dict(r) for r in db.state_conn.execute("SELECT buy_price, dm_item_id FROM virtual_inventory ORDER BY id")]
+    assert linked[0]["dm_item_id"] == UUID and linked[1]["dm_item_id"] is None  # старейшая, как и раньше
+    assert "ambiguous" in caplog.text

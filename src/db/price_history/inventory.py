@@ -50,6 +50,7 @@ class _InventoryMixin:
         hold_days: float = 0.0,
         status: str = "idle",
         simulated: bool = False,
+        offer_attr_id: str = "",
     ) -> None:
         """Add item to virtual sandbox inventory (v9.0 with Trade Lock).
 
@@ -60,6 +61,7 @@ class _InventoryMixin:
         obi_score: Order Book Imbalance score [-1, 1].
         hold_days: Expected hold time in days.
         status: 'pending' for a buy that was sent but whose answer was lost.
+        offer_attr_id: attributes.id of the bought market offer; "" = unknown.
         """
         now = clock.now_ts()
         unlock_at = now + (trade_lock_hours * 3600)
@@ -67,10 +69,10 @@ class _InventoryMixin:
             self.state_conn.execute(
                 "INSERT INTO virtual_inventory "
                 "(hash_name, buy_price, acquired_at, unlock_at, status, exclusive, "
-                "strategy, demand_ratio, obi_score, hold_days, simulated) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "strategy, demand_ratio, obi_score, hold_days, simulated, offer_attr_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (hash_name, buy_price, now, unlock_at, status, 1 if exclusive else 0,
-                 strategy, demand_ratio, obi_score, hold_days, int(simulated)),
+                 strategy, demand_ratio, obi_score, hold_days, int(simulated), offer_attr_id or None),
             )
         logger.info(
             f"📦 [DB] Virtual item added: {hash_name} "

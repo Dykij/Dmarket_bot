@@ -53,6 +53,18 @@ def usable_offers(page: dict[str, Any], title: str) -> list[dict[str, Any]]:
     return [o for o in offers if get_item_title(o) == title and can_buy_and_resell(o)]
 
 
+def get_offer_attr_id(item: dict[str, Any]) -> str:
+    """attributes.id of a market offer (the id the bought item is expected to keep), or "".
+
+    Only the flat dict form of V2 offers is read; anything else gives "" and the buy is linked
+    by title later, as before.
+    """
+    attrs = item.get("attributes")
+    if isinstance(attrs, dict):
+        return str(attrs.get("id") or "")
+    return ""
+
+
 def get_rarity_attributes(item: dict[str, Any]) -> dict[str, Any]:
     """Float, pattern, phase, fade and stickers of an item, from the V1 or V2 format.
 

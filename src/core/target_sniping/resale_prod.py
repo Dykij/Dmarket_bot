@@ -205,15 +205,43 @@ class _ResaleProdMixin:
                 # same title instead of inserting a duplicate; confirmed buys
                 # ('idle') go before buys whose answer was lost ('pending'). A buy simulated in
                 # DRY_RUN is not on the account: this copy would be the owner's own.
-                unlinked = await price_db.run_in_thread(
-                    price_db.execute_and_fetchone,
-                    "SELECT id, status, buy_price FROM virtual_inventory "
-                    "WHERE hash_name = ? AND status IN ('idle', 'pending') AND simulated = 0 "
-                    "AND (dm_item_id IS NULL OR dm_item_id = '') "
-                    "ORDER BY status ASC, id ASC LIMIT 1",
-                    (title,),
-                )
+                # First by the offer's attributes.id, kept with the buy (v5 column offer_attr_id);
+                # title only when no buy has that id, e.g. the id was not known at the buy.
+                unlinked = None
+                if dm_item_id:
+                    unlinked = await price_db.run_in_thread(
+                        price_db.execute_and_fetchone,
+                        "SELECT id, status, buy_price FROM virtual_inventory "
+                        "WHERE offer_attr_id = ? AND hash_name = ? AND status IN ('idle', 'pending') "
+                        "AND simulated = 0 AND (dm_item_id IS NULL OR dm_item_id = '') "
+                        "ORDER BY status ASC, id ASC LIMIT 1",
+                        (dm_item_id, title),
+                    )
+                linked_by_id = unlinked is not None
+                if not unlinked:
+                    unlinked = await price_db.run_in_thread(
+                        price_db.execute_and_fetchone,
+                        "SELECT id, status, buy_price FROM virtual_inventory "
+                        "WHERE hash_name = ? AND status IN ('idle', 'pending') AND simulated = 0 "
+                        "AND (dm_item_id IS NULL OR dm_item_id = '') "
+                        "ORDER BY status ASC, id ASC LIMIT 1",
+                        (title,),
+                    )
                 if unlinked:
+                    # Связь по названию: при нескольких непривязанных покупках одного названия выбор
+                    # произвольный (старейшая). Владелец должен это видеть.
+                    same = await price_db.run_in_thread(
+                        price_db.execute_and_fetchone,
+                        "SELECT COUNT(*) AS n FROM virtual_inventory WHERE hash_name = ? "
+                        "AND status IN ('idle', 'pending') AND simulated = 0 "
+                        "AND (dm_item_id IS NULL OR dm_item_id = '')",
+                        (title,),
+                    )
+                    if not linked_by_id and same and int(same["n"]) > 1:
+                        logger.warning(
+                            f"[SYNC] {title}: {int(same['n'])} unlinked buys of this title; the item is linked "
+                            "to the oldest one by title, the match is ambiguous"
+                        )
                     row_id = int(unlinked["id"])
                     await price_db.run_in_thread(price_db.attach_dm_item_id, row_id, dm_item_id)
                     if unlinked["status"] == "pending":

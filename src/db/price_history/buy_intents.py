@@ -34,7 +34,7 @@ class _BuyIntentsMixin:
         """Записывает покупки до запроса. Возвращает id намерения.
 
         Ошибка записи поднимается наружу: при ней покупка не отправляется.
-        purchases: dict с ключами title, base_price, item_id, is_rare.
+        purchases: dict с ключами title, base_price, item_id, is_rare; offer_attr_id необязателен.
         """
         payload = json.dumps(
             [
@@ -42,6 +42,7 @@ class _BuyIntentsMixin:
                     "title": str(p["title"]),
                     "base_price": float(p["base_price"]),
                     "item_id": str(p["item_id"]),
+                    "offer_attr_id": str(p.get("offer_attr_id") or ""),
                     "is_rare": bool(p.get("is_rare", False)),
                 }
                 for p in purchases

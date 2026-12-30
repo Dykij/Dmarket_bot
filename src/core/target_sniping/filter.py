@@ -15,7 +15,7 @@ from src.core.sandbox_scenarios import scenario_engine
 from src.core.target_sniping.buy_decision import (
     _BuyDecisionMixin,
 )
-from src.core.target_sniping.item_utils import get_item_title
+from src.core.target_sniping.item_utils import get_item_title, get_offer_attr_id
 
 # P1-17: filter_evaluator.py removed (dead code, missing 15+ production filters)
 from src.core.target_sniping.microstructure_pipeline import run_microstructure_pipeline
@@ -458,6 +458,7 @@ class _FilterMixin(_BuyDecisionMixin, _ValueLayersMixin):  # P1-17: removed _Fil
             "buy_offer": buy_offer,
             "title": title,
             "item_id": item_id,
+            "offer_attr_id": get_offer_attr_id(item),
             "base_price": base_price,
             "list_price": list_price,
             "best_bid": best_bid,
