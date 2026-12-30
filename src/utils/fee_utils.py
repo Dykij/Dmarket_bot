@@ -29,7 +29,7 @@ UNKNOWN_FEE_RATE = 0.10
 
 _REFRESH_SECONDS = 6 * 3600  # DMarket publishes a new list every day
 _RETRY_SECONDS = 600
-_FETCH_TIMEOUT_SECONDS = 120  # the list is paged by 20 titles
+_FETCH_TIMEOUT_SECONDS = 120  # above the time budget of get_customized_fees_all: hitting it drops what was read
 
 _schedule: FeeSchedule | None = None
 _next_refresh_ts: float = 0.0
@@ -42,8 +42,28 @@ def set_fee_schedule(schedule: FeeSchedule | None) -> None:
     _next_refresh_ts = 0.0
 
 
+def _merge_partial(*, partial: FeeSchedule, old: FeeSchedule, now: float) -> FeeSchedule:
+    """`partial` plus the unexpired entries of `old` for the titles that `partial` lacks."""
+    kept = {
+        title: live
+        for title, entries in old.reduced.items()
+        if title not in partial.reduced and (live := [e for e in entries if now < e.expires_at])
+    }
+    return FeeSchedule(
+        default_fraction=partial.default_fraction,
+        min_amount=partial.min_amount,
+        reduced=kept | partial.reduced,
+    )
+
+
 async def refresh_fee_schedule(client: Any, game_id: str) -> None:
-    """Reload the fee list when it is due. A failure keeps the old list: its entries expire alone."""
+    """Reload the fee list when it is due. A failure keeps the old list: its entries expire alone.
+
+    A list marked `complete: False` only updates the old one and is read again after _RETRY_SECONDS.
+    A whole list without a single usable title is accepted: the discounts end. If it ended unexpired
+    ones, it may be a fault, so it is read again after _RETRY_SECONDS as well.
+    An answer without `complete` counts as whole: the backtest client sends none.
+    """
     global _schedule, _next_refresh_ts
     now = clock.now_ts()
     if now < _next_refresh_ts:
@@ -55,11 +75,27 @@ async def refresh_fee_schedule(client: Any, game_id: str) -> None:
         )
         if not isinstance(raw, dict) or not raw.get("defaultFee"):
             raise ValueError("customized-fees answer has no defaultFee")
-        _schedule = parse_customized_fees(raw)
+        loaded = parse_customized_fees(raw)
     except Exception as e:
         logger.warning(
             f"[FEES] customized-fees not loaded ({type(e).__name__}: {e}); "
             f"titles without a known fee cost {UNKNOWN_FEE_RATE:.0%}"
+        )
+        return
+    if not raw.get("complete", True):
+        titles_read = len(loaded.reduced)
+        _schedule = _merge_partial(partial=loaded, old=_schedule, now=now) if _schedule is not None else loaded
+        logger.warning(
+            f"[FEES] partial list: default {_schedule.default_fraction:.1%}, {titles_read} titles read, "
+            f"{len(_schedule.reduced) - titles_read} kept from the old list; next read in {_RETRY_SECONDS} s"
+        )
+        return
+    old_entries = [e for entries in _schedule.reduced.values() for e in entries] if _schedule is not None else []
+    _schedule = loaded
+    if not loaded.reduced and any(now < e.expires_at for e in old_entries):
+        logger.warning(
+            f"[FEES] empty list: all reduced fees dropped, default {loaded.default_fraction:.1%} for every title; "
+            f"next read in {_RETRY_SECONDS} s"
         )
         return
     _next_refresh_ts = now + _REFRESH_SECONDS
