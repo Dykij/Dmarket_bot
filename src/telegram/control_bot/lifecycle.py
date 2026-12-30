@@ -29,31 +29,31 @@ logger = logging.getLogger("TelegramControl.lifecycle")
 async def set_commands(bot: Bot) -> None:
     """Register all commands in the Telegram bot menu."""
     commands = [
-        types.BotCommand(command="start", description="🚀 Open Control Panel"),
-        types.BotCommand(command="start_bot", description="▶️ Start sniping loop"),
-        types.BotCommand(command="stop_bot", description="⏸ Stop sniping loop"),
-        types.BotCommand(command="panic", description="🔥 Emergency stop + cancel offers"),
-        types.BotCommand(command="balance", description="💰 Real DMarket balance"),
-        types.BotCommand(command="status", description="📊 Bot status + equity"),
-        types.BotCommand(command="inventory", description="📦 View inventory"),
-        types.BotCommand(command="profits", description="📈 P&L summary"),
-        types.BotCommand(command="portfolio", description="💼 Portfolio overview"),
-        types.BotCommand(command="daily", description="📅 Daily briefing"),
-        types.BotCommand(command="analyze", description="🧠 Strategy analysis"),
-        types.BotCommand(command="sell", description="🔍 Sell top-5 idle items (asks first)"),
-        types.BotCommand(command="sell_item", description="🎯 Sell one item (incl. ⭐)"),
-        types.BotCommand(command="liquidate", description="💧 Sell ALL unlocked items (asks first)"),
-        types.BotCommand(command="prices", description="📊 Held items (buy price)"),
-        types.BotCommand(command="chart", description="📈 Equity chart"),
-        types.BotCommand(command="pnl", description="📊 Daily P&L chart"),
-        types.BotCommand(command="test", description="🧪 Test arbitrage for an item"),
-        types.BotCommand(command="settings", description="⚙️ View config"),
-        types.BotCommand(command="clock", description="🕐 Clock sync status"),
-        types.BotCommand(command="errors", description="🧾 Last errors"),
-        types.BotCommand(command="notify", description="🔔 Notifications: reports, quiet hours"),
-        types.BotCommand(command="refresh", description="🔄 Refresh clocksync"),
-        types.BotCommand(command="cancel", description="✖️ Leave the /test dialog"),
-        types.BotCommand(command="help", description="🆘 Show all commands"),
+        types.BotCommand(command="start", description="🚀 Панель управления"),
+        types.BotCommand(command="start_bot", description="▶️ Запустить торговлю"),
+        types.BotCommand(command="stop_bot", description="⏸ Остановить торговлю"),
+        types.BotCommand(command="panic", description="🔥 Аварийная остановка и отмена заявок"),
+        types.BotCommand(command="balance", description="💰 Баланс на DMarket"),
+        types.BotCommand(command="status", description="📊 Состояние и капитал"),
+        types.BotCommand(command="inventory", description="📦 Инвентарь"),
+        types.BotCommand(command="profits", description="📈 Прибыль и убыток"),
+        types.BotCommand(command="portfolio", description="💼 Портфель"),
+        types.BotCommand(command="daily", description="📅 Сводка за день"),
+        types.BotCommand(command="analyze", description="🧠 Анализ стратегии"),
+        types.BotCommand(command="sell", description="🔍 Продать 5 залежавшихся (спрашивает)"),
+        types.BotCommand(command="sell_item", description="🎯 Продать один предмет (вкл. ⭐)"),
+        types.BotCommand(command="liquidate", description="💧 Продать ВСЕ свободные (спрашивает)"),
+        types.BotCommand(command="prices", description="📊 Купленные предметы и цены"),
+        types.BotCommand(command="chart", description="📈 График капитала"),
+        types.BotCommand(command="pnl", description="📊 График прибыли за день"),
+        types.BotCommand(command="test", description="🧪 Проверить арбитраж предмета"),
+        types.BotCommand(command="settings", description="⚙️ Текущие настройки"),
+        types.BotCommand(command="clock", description="🕐 Статус синхронизации часов"),
+        types.BotCommand(command="refresh", description="🔄 Обновить синхронизацию"),
+        types.BotCommand(command="cancel", description="✖️ Выйти из диалога /test"),
+        types.BotCommand(command="help", description="🆘 Все команды"),
+        types.BotCommand(command="errors", description="🧾 Последние ошибки"),
+        types.BotCommand(command="notify", description="🔔 Уведомления: отчёты и тихие часы"),
     ]
     await bot.set_my_commands(commands)
     logger.info(f"Registered {len(commands)} commands for admins={_ADMIN_IDS}")
@@ -77,13 +77,13 @@ async def on_startup(bot: Bot) -> None:
         try:
             await bot.send_message(
                 str(admin_id),
-                f"🤖 *Bot Online!*\n\n"
-                f"Version: {escape_md(Config.BOT_VERSION)}\n"
-                f"Mode: {'🧪 SIMULATION' if Config.DRY_RUN else '💸 LIVE'}\n"
-                f"Time: `{time.strftime('%Y-%m-%d %H:%M:%S')}`\n\n"
+                f"🤖 *Бот запущен!*\n\n"
+                f"Версия: {escape_md(Config.BOT_VERSION)}\n"
+                f"Режим: {'🧪 симуляция' if Config.DRY_RUN else '💸 боевой'}\n"
+                f"Время: `{time.strftime('%Y-%m-%d %H:%M:%S')}`\n\n"
                 f"{trading}\n\n"
-                f"Commands sent while the bot was offline are ignored.\n"
-                f"Use /help for commands.",
+                f"Команды, присланные пока бот был выключен, игнорируются.\n"
+                f"Все команды: /help.",
             )
         except Exception as e:
             logger.error(f"Could not notify admin {admin_id}: {e}", exc_info=True)
@@ -107,8 +107,8 @@ async def on_shutdown(bot: Bot) -> None:
         with contextlib.suppress(Exception):
             await bot.send_message(
                 str(admin_id),
-                "🛑 *Bot shutting down.*\n"
-                f"Time: `{time.strftime('%Y-%m-%d %H:%M:%S')}`",
+                "🛑 *Бот выключается.*\n"
+                f"Время: `{time.strftime('%Y-%m-%d %H:%M:%S')}`",
             )
     with contextlib.suppress(Exception):
         await bot.session.close()

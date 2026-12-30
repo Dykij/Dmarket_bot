@@ -142,7 +142,7 @@ async def test_queued_reports_are_not_sent_again() -> None:
         await reporter.check_and_send_reports()
     await _drain(notifier)
     text = "\n".join(session.texts)
-    for title in ("HOURLY STATUS", "CRON REPORT", "DAILY REPORT", "WEEKLY REPORT"):
+    for title in ("ЧАСОВОЙ СТАТУС", "ОТЧЁТ КАЖДЫЕ 5 Ч", "СУТОЧНЫЙ ОТЧЁТ", "НЕДЕЛЬНЫЙ ОТЧЁТ"):
         assert text.count(title) == 1
 
 
@@ -152,7 +152,7 @@ async def test_weekly_numbers_survive_a_restart_and_a_failed_send() -> None:
     first._boot_time = time.time() - 10
     for _ in range(100):
         first.record_cycle(balance=40.0)
-    assert "(+" not in (await first._report_weekly()).split("Balance")[1]  # nothing to compare with
+    assert "(+" not in (await first._report_weekly()).split("Баланс")[1]  # nothing to compare with
     await first.check_and_send_reports()
 
     failing = SimpleNamespace(accept=AsyncMock(return_value=False))
@@ -161,8 +161,8 @@ async def test_weekly_numbers_survive_a_restart_and_a_failed_send() -> None:
     for _ in range(2):  # a failed send must not move the point of comparison
         await second.check_and_send_reports()
         text = failing.accept.await_args.args[0]
-        assert "Total cycles: 1 (+1 this week)" in text
-        assert "Balance: $43.00 (+3.00)" in text
+        assert "Циклов всего: 1 (+1 за неделю)" in text
+        assert "Баланс: $43.00 (+3.00)" in text
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="signals")

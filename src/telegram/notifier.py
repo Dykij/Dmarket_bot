@@ -388,19 +388,19 @@ class _TelegramNotifier:
         margin = ((expected_sell_usd - price_usd) / price_usd * 100) if price_usd > 0 else 0
         safe_title = html.escape(str(title))
         text = (
-            f"🟢 <b>BOUGHT</b>\n"
+            f"🟢 <b>КУПЛЕНО</b>\n"
             f"<code>{safe_title}</code>\n"
-            f"Buy: ${price_usd:.2f} → Sell target: ${expected_sell_usd:.2f} "
+            f"Цена: ${price_usd:.2f} → цель продажи: ${expected_sell_usd:.2f} "
             f"(<b>{margin:+.1f}%</b>)\n"
-            f"Strategy: {strategy}"
+            f"Стратегия: {strategy}"
         )
         return await self._send_raw(text, severity="info")
 
     async def listed(self, title: str, buy_price_usd: float, list_price_usd: float) -> bool:
         """Alert: an item we own was put up for sale."""
         return await self._send_raw(
-            f"🏷️ <b>LISTED</b>\n<code>{html.escape(str(title))}</code>\n"
-            f"Bought: ${buy_price_usd:.2f} → Asking: ${list_price_usd:.2f}",
+            f"🏷️ <b>ВЫСТАВЛЕНО</b>\n<code>{html.escape(str(title))}</code>\n"
+            f"Куплено: ${buy_price_usd:.2f} → цена: ${list_price_usd:.2f}",
             severity="info",
         )
 
@@ -415,10 +415,10 @@ class _TelegramNotifier:
         emoji = "🟢" if profit_usd >= 0 else "🔴"
         safe_title = html.escape(str(title))
         text = (
-            f"{emoji} <b>SOLD</b>\n"
+            f"{emoji} <b>ПРОДАНО</b>\n"
             f"<code>{safe_title}</code>\n"
-            f"Buy: ${buy_price_usd:.2f} → Sell: ${sell_price_usd:.2f}\n"
-            f"PnL: <b>${profit_usd:+.2f}</b>"
+            f"Куплено: ${buy_price_usd:.2f} → продано: ${sell_price_usd:.2f}\n"
+            f"Прибыль: <b>${profit_usd:+.2f}</b>"
         )
         return await self._send_raw(text, severity="info")
 
@@ -431,9 +431,9 @@ class _TelegramNotifier:
     ) -> bool:
         """Alert: equity crossed a $5 threshold (either up or down)."""
         text = (
-            f"📊 <b>EQUITY UPDATE</b>\n"
-            f"Cash: ${cash:.2f} | Assets: ${assets_value:.2f}\n"
-            f"Total: <b>${total:.2f}</b> | Items: {items_count}"
+            f"📊 <b>ИТОГ КАПИТАЛА</b>\n"
+            f"Наличные: ${cash:.2f} | В предметах: ${assets_value:.2f}\n"
+            f"Итого: <b>${total:.2f}</b> | Предметов: {items_count}"
         )
         return await self._send_raw(text, severity="info")
 
@@ -441,7 +441,7 @@ class _TelegramNotifier:
         """Alert: non-fatal error (use sparingly)."""
         safe_message = html.escape(message[:3500])
         return await self._send_raw(
-            f"⚠️ <b>ERROR</b>\n{safe_message}",
+            f"⚠️ <b>ОШИБКА</b>\n{safe_message}",
             severity="warning",
         )
 
@@ -449,7 +449,7 @@ class _TelegramNotifier:
         """Alert: process is about to crash/restart (severity=critical)."""
         safe_message = html.escape(message[:3500])
         return await self._send_raw(
-            f"🔴 <b>CRASH</b>\n{safe_message}",
+            f"🔴 <b>АВАРИЯ</b>\n{safe_message}",
             severity="critical",
         )
 
@@ -457,9 +457,9 @@ class _TelegramNotifier:
         """Alert: a circuit breaker tripped."""
         safe_name = html.escape(str(name))
         return await self._send_raw(
-            f"⛔ <b>CIRCUIT BREAKER</b>\n"
-            f"<code>{safe_name}</code> is OPEN\n"
-            f"Cooldown: {cooldown_s:.0f}s",
+            f"⛔ <b>ЗАЩИТА СРАБОТАЛА</b>\n"
+            f"<code>{safe_name}</code> — открыта\n"
+            f"Пауза: {cooldown_s:.0f} с",
             severity="warning",
         )
 
@@ -473,10 +473,10 @@ class _TelegramNotifier:
         """Daily summary (severity=info, throttled to 1/24h by caller)."""
         emoji = "📈" if realized_pnl >= 0 else "📉"
         text = (
-            f"🌅 <b>DAILY BRIEFING</b>\n"
-            f"{emoji} Today's PnL: <b>${realized_pnl:+.2f}</b>\n"
-            f"Total equity: ${total_equity:.2f}\n"
-            f"Holding: {items_holding} | Sold today: {items_sold_today}"
+            f"🌅 <b>ДНЕВНАЯ СВОДКА</b>\n"
+            f"{emoji} Прибыль за день: <b>${realized_pnl:+.2f}</b>\n"
+            f"Капитал: ${total_equity:.2f}\n"
+            f"В наличии: {items_holding} | Продано сегодня: {items_sold_today}"
         )
         return await self._send_raw(text, severity="info")
 

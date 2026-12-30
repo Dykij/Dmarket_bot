@@ -90,7 +90,7 @@ def get_main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=BTN_MORE)],
         ],
         resize_keyboard=True,
-        input_field_placeholder="Choose action or /help",
+        input_field_placeholder="Выберите действие или /help",
     )
     logger.debug("Main keyboard created: 17 buttons, 9 rows")
     return kb

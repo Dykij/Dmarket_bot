@@ -149,7 +149,7 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "BOUGHT" in payload["text"]
+        assert "КУПЛЕНО" in payload["text"]
         assert "AK-47" in payload["text"]
         assert "$12.50" in payload["text"]
         assert "$15.00" in payload["text"]
@@ -172,7 +172,7 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "SOLD" in payload["text"]
+        assert "ПРОДАНО" in payload["text"]
         assert "$+2.50" in payload["text"]
 
     @pytest.mark.asyncio
@@ -193,7 +193,7 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "SOLD" in payload["text"]
+        assert "ПРОДАНО" in payload["text"]
         assert "$-1.50" in payload["text"]
 
     @pytest.mark.asyncio
@@ -209,7 +209,7 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "ERROR" in payload["text"]
+        assert "ОШИБКА" in payload["text"]
         assert "Circuit breaker" in payload["text"]
 
     @pytest.mark.asyncio
@@ -225,7 +225,7 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "CRASH" in payload["text"]
+        assert "АВАРИЯ" in payload["text"]
 
     @pytest.mark.asyncio
     async def test_circuit_open_alert(self) -> None:
@@ -240,8 +240,8 @@ class TestSendAlert:
         assert result is True
         call_args = mock_session.post.call_args
         payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
-        assert "CIRCUIT BREAKER" in payload["text"]
-        assert "300s" in payload["text"]
+        assert "ЗАЩИТА СРАБОТАЛА" in payload["text"]
+        assert "300 с" in payload["text"]
 
 
 # =====================================================================

@@ -171,11 +171,11 @@ class TelegramReporter:
         )
         uptime_min = (time.time() - self._boot_time) / 60
         lines = [
-            "<b>HOURLY STATUS</b>",
-            f"Uptime: {uptime_min:.0f}m | Cycles: {self._session_cycles}",
-            f"Listings: {self._session_listings} | Candidates: {self._session_candidates}",
-            f"Balance: ${self._last_balance:.2f} | Drawdown: {self._last_drawdown:.1f}%",
-            f"429 errors: {self._session_429} | Avg cycle: {avg_time:.1f}s",
+            "<b>ЧАСОВОЙ СТАТУС</b>",
+            f"Работа: {uptime_min:.0f} мин | Циклов: {self._session_cycles}",
+            f"Листингов: {self._session_listings} | Кандидатов: {self._session_candidates}",
+            f"Баланс: ${self._last_balance:.2f} | Просадка: {self._last_drawdown:.1f}%",
+            f"Ошибок 429: {self._session_429} | Средний цикл: {avg_time:.1f} с",
         ]
         return "\n".join(lines)
 
@@ -187,22 +187,22 @@ class TelegramReporter:
         )
         uptime_min = (time.time() - self._boot_time) / 60
         lines = [
-            "<b>CRON REPORT (5h)</b>",
-            f"Run uptime: {uptime_min:.0f}m",
-            f"Cycles: {self._session_cycles}",
-            f"Listings fetched: {self._session_listings}",
-            f"Candidates found: {self._session_candidates}",
-            f"429 errors: {self._session_429}",
-            f"Avg cycle time: {avg_time:.1f}s",
-            f"Balance: ${self._last_balance:.2f}",
-            f"Drawdown: {self._last_drawdown:.1f}%",
+            "<b>ОТЧЁТ КАЖДЫЕ 5 Ч</b>",
+            f"Время работы: {uptime_min:.0f} мин",
+            f"Циклов: {self._session_cycles}",
+            f"Получено листингов: {self._session_listings}",
+            f"Найдено кандидатов: {self._session_candidates}",
+            f"Ошибок 429: {self._session_429}",
+            f"Среднее время цикла: {avg_time:.1f} с",
+            f"Баланс: ${self._last_balance:.2f}",
+            f"Просадка: {self._last_drawdown:.1f}%",
         ]
         # Oracle status (if available)
         stats = await self._safe_get_stats()
         if stats:
 
             if "rate_limiter_margin" in stats:
-                lines.append(f"Rate margin: {stats['rate_limiter_margin']}")
+                lines.append(f"Запас по лимиту: {stats['rate_limiter_margin']}")
         return "\n".join(lines)
 
     async def _report_daily(self) -> str:
@@ -222,21 +222,21 @@ class TelegramReporter:
             self._state_after_send = {"report_max_balance": max_balance, "report_min_balance": min_balance}
 
         lines = [
-            "<b>DAILY REPORT</b>",
-            f"Cycles: {self._session_cycles}",
-            f"Listings: {self._session_listings}",
-            f"Candidates: {self._session_candidates}",
-            f"429 errors: {self._session_429}",
-            f"Avg cycle: {avg_time:.1f}s",
-            f"Balance: ${self._last_balance:.2f}",
-            f"Balance range (all time): {balance_range}",
-            f"Drawdown: {self._last_drawdown:.1f}%",
+            "<b>СУТОЧНЫЙ ОТЧЁТ</b>",
+            f"Циклов: {self._session_cycles}",
+            f"Листингов: {self._session_listings}",
+            f"Кандидатов: {self._session_candidates}",
+            f"Ошибок 429: {self._session_429}",
+            f"Средний цикл: {avg_time:.1f} с",
+            f"Баланс: ${self._last_balance:.2f}",
+            f"Диапазон баланса (за всё время): {balance_range}",
+            f"Просадка: {self._last_drawdown:.1f}%",
         ]
         stats = await self._safe_get_stats()
         if stats:
 
             if "rate_limiter_margin" in stats:
-                lines.append(f"Rate margin: {stats['rate_limiter_margin']}")
+                lines.append(f"Запас по лимиту: {stats['rate_limiter_margin']}")
         return "\n".join(lines)
 
     async def _report_weekly(self) -> str:
@@ -261,12 +261,12 @@ class TelegramReporter:
         }
 
         lines = [
-            "<b>WEEKLY REPORT</b>",
-            f"Total cycles: {self._session_cycles} ({cycles_delta:+.0f} this week)",
-            f"Total 429 errors: {self._session_429} ({errors_delta:+.0f} this week)",
-            f"Balance: ${self._last_balance:.2f}{change}",
-            f"Drawdown: {self._last_drawdown:.1f}%",
-            f"Avg cycle time: "
+            "<b>НЕДЕЛЬНЫЙ ОТЧЁТ</b>",
+            f"Циклов всего: {self._session_cycles} ({cycles_delta:+.0f} за неделю)",
+            f"Ошибок 429 всего: {self._session_429} ({errors_delta:+.0f} за неделю)",
+            f"Баланс: ${self._last_balance:.2f}{change}",
+            f"Просадка: {self._last_drawdown:.1f}%",
+            f"Среднее время цикла: "
             f"{sum(self._session_cycle_times) / max(len(self._session_cycle_times), 1):.1f}s",
         ]
         return "\n".join(lines)

@@ -127,8 +127,8 @@ async def test_close_cancels_the_waiting_task() -> None:
 async def test_listing_is_not_announced_as_a_purchase() -> None:
     session = _Session()
     await _notifier(session).listed("AK-47 | Redline", 10.0, 11.5)
-    assert "LISTED" in session.texts[0]
-    assert "BOUGHT" not in session.texts[0]
+    assert "ВЫСТАВЛЕНО" in session.texts[0]
+    assert "КУПЛЕНО" not in session.texts[0]
     assert "$10.00" in session.texts[0] and "$11.50" in session.texts[0]
 
 

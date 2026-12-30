@@ -47,16 +47,16 @@ async def start_bot(message: types.Message, user_id: int) -> None:
     """Start the loop. ``user_id``: who pressed; under a button ``message`` is the bot's own."""
     started = await state.start()
     if not started:
-        await message.answer("⚠️ *Bot is already running!*\nUse /stop\\_bot to stop.")
+        await message.answer("⚠️ *Бот уже работает!*\nОстановить: /stop\\_bot.")
         return
     await remember_trading(True)
     mode = "🧪 SIMULATION" if Config.DRY_RUN else "💸 LIVE"
     await message.answer(
-        f"✅ *Bot STARTED* in {mode} mode!\n\n"
-        f"Strategy: {escape_md(Config.ACTIVE_STRATEGY)}\n"
-        f"Game: {Config.GAME_ID}\n"
-        f"Scan interval: {Config.SCAN_INTERVAL}s\n\n"
-        f"Use 📊 STATUS to monitor progress."
+        f"✅ *Торговля запущена.* Режим: {mode}\n\n"
+        f"Стратегия: {escape_md(Config.ACTIVE_STRATEGY)}\n"
+        f"Игра: {Config.GAME_ID}\n"
+        f"Интервал сканирования: {Config.SCAN_INTERVAL} с\n\n"
+        f"Ход работы — кнопка 📊 STATUS."
     )
     logger.info(f"Bot started by admin {user_id}")
 
@@ -73,11 +73,11 @@ async def stop_bot(message: types.Message, user_id: int) -> None:
     stopped = await state.stop()
     await remember_trading(False)
     if not stopped:
-        await message.answer("⚠️ *Bot is not running.*")
+        await message.answer("⚠️ *Бот не работает.*")
         return
     await message.answer(
-        "🛑 *Bot STOPPED.*\n\n"
-        "Active orders remain on DMarket (cancel manually if needed)."
+        "🛑 *Торговля остановлена.*\n\n"
+        "Активные заявки остаются на DMarket: при необходимости отмените их вручную."
     )
     logger.info(f"Bot stopped by admin {user_id}")
 

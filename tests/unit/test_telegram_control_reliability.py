@@ -292,9 +292,9 @@ async def test_daily_report_does_not_take_an_unknown_balance_for_a_minimum() -> 
 
     db = MagicMock(get_state=lambda key: {"report_min_balance": "0.0", "report_max_balance": "50"}.get(key))
     reporter = TelegramReporter(MagicMock(), db)
-    assert "(all time): $50.00 - $50.00" in await reporter._report_daily()
+    assert "(за всё время): $50.00 - $50.00" in await reporter._report_daily()
     reporter.record_cycle(balance=43.0)
-    assert "(all time): $43.00 - $50.00" in await reporter._report_daily()
+    assert "(за всё время): $43.00 - $50.00" in await reporter._report_daily()
 
 
 # ---- the trading cycle runs on the same event loop ----

@@ -261,7 +261,7 @@ async def test_broken_database_does_not_break_stop_or_the_greeting(monkeypatch) 
     monkeypatch.setattr(control, "state", MagicMock(stop=AsyncMock(return_value=True)))
     message = _message()
     await control.stop_bot(message, 1)
-    assert "STOPPED" in message.answer.await_args.args[0]
+    assert "остановлена" in message.answer.await_args.args[0]
     assert "Торговля выключена" in await _greeting(monkeypatch)
 
 
