@@ -32,6 +32,7 @@ from .lifecycle import (
     on_startup,
     set_commands,
 )
+from .outgoing import OutgoingTextMiddleware, PollingConflictMiddleware
 from .state import _TOKEN, is_admin, state
 
 logger = logging.getLogger("TelegramControl.bot")
@@ -162,7 +163,9 @@ def create_bot() -> tuple[Bot, Dispatcher]:
         token=_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.MARKDOWN),
     )
-    bot.session.middleware(RetryAfterMiddleware())
+    bot.session.middleware(PollingConflictMiddleware())
+    bot.session.middleware(OutgoingTextMiddleware())
+    bot.session.middleware(RetryAfterMiddleware())  # innermost: each of the two requests above may wait out a 429
     storage = MemoryStorage()
     dp = Dispatcher(storage=storage)
     dp.message.middleware(AdminOnlyMiddleware())

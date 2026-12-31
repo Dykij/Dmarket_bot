@@ -88,6 +88,16 @@ def test_crash_report_is_valid_html() -> None:
     assert_valid(text)
 
 
+async def test_crash_report_survives_a_missing_aiohttp(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456789:not-a-real-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setitem(sys.modules, "aiohttp", None)  # `import aiohttp` raises ImportError
+    with caplog.at_level("DEBUG", logger="ErrorReporter"):
+        await ErrorReporter(RuntimeError("boom"), tb="").send_telegram()
+    assert "send failed to https://api.telegram.org/bot<REDACTED>/sendMessage: ModuleNotFoundError" in caplog.text
+    assert "not-a-real-token" not in caplog.text
+
+
 async def test_pump_alerts_escape_the_title() -> None:
     now = time.time()
     db = MagicMock(get_recent_prices=MagicMock(return_value=[(3.0, now - 60), (3.0, now - 600), (2.0, now - 3700)]))

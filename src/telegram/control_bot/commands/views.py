@@ -53,6 +53,7 @@ from ..resilience import (
     fetch_equity,
     read_db,
     safe_call,
+    tell,
 )
 from ..state import state
 
@@ -168,6 +169,7 @@ async def cmd_daily(message):
 @safe_call
 async def cmd_analyze(message):
     logger.info("cmd_analyze by user %s", message.from_user.id)
+    await tell(message.answer("⏳ Считаю…"))
     from src.analytics.self_reflection import self_reflection
     report = await self_reflection.analyze_recent_trades()
     await message.answer(format_analysis(report), reply_markup=get_inline_analyze_kb())

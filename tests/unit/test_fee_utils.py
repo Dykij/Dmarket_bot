@@ -304,3 +304,26 @@ async def test_stop_loss_ignores_the_fee_level(monkeypatch, bid: float, sold: in
     row = {"id": 1, "hash_name": "Not listed", "buy_price": 10.0, "acquired_at": NOW - DAY}
     with patch.object(position_guard, "_run_db", AsyncMock(return_value=[row])):
         assert await guard.check_stop_losses("a8db") == sold
+
+
+@pytest.mark.asyncio
+async def test_whole_list_over_live_discounts_is_read_again_in_six_hours(monkeypatch) -> None:
+    """Only an empty list is suspicious; an ordinary one must not be read every ten minutes."""
+    set_fee_schedule(parse_customized_fees(_list(_entry("Old"))))
+    client = AsyncMock()
+    client.get_customized_fees_all.return_value = _list(_entry("New"), complete=True)
+
+    await refresh_fee_schedule(client, "a8db")
+
+    await _assert_next_read(client, monkeypatch, start_s=0, seconds=6 * 3600)
+
+
+@pytest.mark.asyncio
+async def test_empty_list_is_doubted_when_a_later_entry_of_a_title_is_live(monkeypatch) -> None:
+    set_fee_schedule(parse_customized_fees(_list(_entry("Old", expires_in=0), _entry("Old", "0.03"))))
+    client = AsyncMock()
+    client.get_customized_fees_all.return_value = _list(complete=True)
+
+    await refresh_fee_schedule(client, "a8db")
+
+    await _assert_next_read(client, monkeypatch, start_s=0, seconds=600)

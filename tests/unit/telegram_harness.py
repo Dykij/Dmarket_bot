@@ -1,7 +1,8 @@
 """Feeds updates to the real aiogram dispatcher; the Bot API is replaced by a checking double.
 
 The double refuses what Telegram refuses (https://core.telegram.org/bots/api/formatting.md):
-an unclosed legacy Markdown entity, a text over 4096 characters, an edit that changes nothing.
+an unclosed legacy Markdown entity, a text over 4096 or a caption over 1024 characters after
+parsing (counted in UTF-16 units, the strictest reading), an edit that changes nothing.
 """
 
 from __future__ import annotations
@@ -50,6 +51,10 @@ def rendered(text: str) -> str:
     return out
 
 
+def utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
 class ApiDouble(BaseSession):
     def __init__(self) -> None:
         super().__init__()
@@ -65,15 +70,9 @@ class ApiDouble(BaseSession):
     async def make_request(self, bot: Bot, method: Any, timeout: Any = None) -> Any:
         self.calls.append(method)
         if isinstance(method, (SendMessage, EditMessageText)):
-            mode = method.parse_mode
-            if isinstance(mode, Default):
-                mode = bot.default.parse_mode
-            try:
-                text = rendered(method.text) if mode else method.text
-            except ValueError as e:
-                raise TelegramBadRequest(method, f"can't parse entities: {e}") from e
-            if not 1 <= len(text) <= 4096:
-                raise TelegramBadRequest(method, "message is too long")
+            text = self._read(bot, method, method.text)
+            if not 1 <= utf16_units(text) <= 4096:
+                raise TelegramBadRequest(method, "Bad Request: message is too long")
             now = (text, method.reply_markup)
             if isinstance(method, EditMessageText):
                 if self._text_of.get(method.message_id) == now:
@@ -85,9 +84,22 @@ class ApiDouble(BaseSession):
             self.shown.append(text)
             return message(text, message_id).as_(bot)
         if isinstance(method, SendPhoto):
-            rendered(method.caption or "")
+            caption = self._read(bot, method, method.caption or "")
+            if utf16_units(caption) > 1024:
+                raise TelegramBadRequest(method, "Bad Request: message caption is too long")
+            self.shown.append(caption)
             return message("", next(_ids)).as_(bot)
         return True
+
+    @staticmethod
+    def _read(bot: Bot, method: Any, text: str) -> str:
+        mode = method.parse_mode
+        if isinstance(mode, Default):
+            mode = bot.default.parse_mode
+        try:
+            return rendered(text) if mode else text
+        except ValueError as e:
+            raise TelegramBadRequest(method, f"Bad Request: can't parse entities: {e}") from e
 
     @property
     def answered(self) -> int:

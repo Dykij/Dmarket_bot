@@ -271,6 +271,8 @@ class ErrorReporter:
         Best-effort Telegram send. Never raises — logging is the
         primary channel; Telegram is a bonus.
         """
+        # P1-15: Redact URL to prevent token leakage in tracebacks. Before the try: the except uses it
+        _redacted_url = "https://api.telegram.org/bot<REDACTED>/sendMessage"
         try:
             token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
             chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -278,8 +280,6 @@ class ErrorReporter:
                 return
             import aiohttp
 
-            # P1-15: Redact URL to prevent token leakage in tracebacks
-            _redacted_url = "https://api.telegram.org/bot<REDACTED>/sendMessage"
             url = f"https://api.telegram.org/bot{token}/sendMessage"
             async with aiohttp.ClientSession() as session, session.post(
                 url,
