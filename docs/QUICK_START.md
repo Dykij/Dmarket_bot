@@ -45,9 +45,9 @@ cp .env.example .env
 | `DRY_RUN` | `src/config.py:241` | `true` по умолчанию |
 | `ENVIRONMENT` | `src/utils/live_guard.py` | `production` нужен для живой торговли |
 | `ENCRYPTION_KEY` | `src/utils/vault.py:59` | Ключ Fernet; обязателен при `DRY_RUN=false` |
-| `TELEGRAM_BOT_TOKEN` | `src/telegram/control_bot/state.py`, `src/risk/error_reporter.py:271` | Токен бота |
+| `TELEGRAM_BOT_TOKEN` | `src/telegram/control_bot/state.py`, `src/risk/error_reporter.py:277` | Токен бота |
 | `TELEGRAM_ADMIN_IDS` (или устаревшая `TELEGRAM_ADMIN_ID`) | `src/telegram/control_bot/state.py:51,61` | Кто может управлять ботом; без неё панель не стартует |
-| `TELEGRAM_CHAT_ID` | `src/risk/error_reporter.py:272` | Куда слать отчёты об ошибках |
+| `TELEGRAM_CHAT_ID` | `src/risk/error_reporter.py:278` | Куда слать отчёты об ошибках |
 | `HEALTH_PORT`, `HEALTH_HOST`, `HEALTH_USERNAME`, `HEALTH_PASSWORD` | `src/utils/health_server.py` | HTTP `/healthz`, `/readyz`, `/metrics`; выключен, пока `HEALTH_PORT` не задан; по умолчанию `127.0.0.1` |
 | `LOG_LEVEL` | `src/__main__.py:40` | `INFO` по умолчанию |
 
@@ -57,9 +57,11 @@ cp .env.example .env
 
 ## Telegram-панель
 
-Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`.
+Кнопки: STATUS, BALANCE, INVENTORY, PNL, PROFITS, CHART, SETTINGS. Команды (`src/telegram/control_bot/`): `/start`, `/help`, `/status`, `/balance`, `/inventory`, `/portfolio`, `/pnl`, `/profits`, `/daily`, `/chart`, `/prices`, `/analyze`, `/settings`, `/clock`, `/refresh`, `/test`, `/sell`, `/sell_item`, `/liquidate`, `/panic`, `/start_bot`, `/stop_bot`, `/cancel`, `/errors`, `/notify`.
 
 Все команды есть в меню Telegram. В DRY_RUN `/balance`, `/portfolio` и `/daily` считают деньги вместе с симулированными покупками и продажами (`src/core/cash.py`).
+
+`/errors` показывает до 10 последних ошибок процесса панели с его запуска. `/notify` включает и выключает плановые отчёты и задаёт тихие часы; примеры — в ответе на саму команду.
 
 Нажатия и команды, присланные, пока панель была выключена, при запуске отбрасываются (`drop_pending_updates`), чтобы старое `/start_bot` или `/liquidate` не выполнилось позже.
 

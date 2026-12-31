@@ -52,7 +52,7 @@ bash scripts/setup_server.sh
 docker compose -f docker-compose.vps.yml up -d
 ```
 
-**7. Проверьте в Telegram:** панель пришлёт «Bot Online» с пометкой `SIMULATION`. Нажмите START, чтобы включить поиск сделок.
+**7. Проверьте в Telegram:** панель пришлёт «Бот запущен!» и режим «симуляция». Нажмите START, чтобы включить поиск сделок.
 
 ## Каждый день
 

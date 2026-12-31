@@ -81,6 +81,7 @@ active:
   - src/db/db_retry.py
   - src/db/price_history/analytics_logs.py
   - src/db/price_history/asset_status.py
+  - src/db/price_history/buy_intents.py
   - src/db/price_history/core.py
   - src/db/price_history/history.py
   - src/db/price_history/inventory.py
@@ -107,20 +108,25 @@ active:
   - src/telegram/control_bot/callback_data.py
   - src/telegram/control_bot/callbacks.py
   - src/telegram/control_bot/commands/control.py
+  - src/telegram/control_bot/commands/errors.py
   - src/telegram/control_bot/commands/lifecycle.py
+  - src/telegram/control_bot/commands/notify.py
   - src/telegram/control_bot/commands/panic_offers.py
   - src/telegram/control_bot/commands/sell_item.py
   - src/telegram/control_bot/commands/test.py
   - src/telegram/control_bot/commands/utils.py
   - src/telegram/control_bot/commands/views.py
+  - src/telegram/control_bot/error_log.py
   - src/telegram/control_bot/external_ping.py
   - src/telegram/control_bot/filters.py
   - src/telegram/control_bot/formatters.py
   - src/telegram/control_bot/keyboards.py
   - src/telegram/control_bot/lifecycle.py
+  - src/telegram/control_bot/outgoing.py
   - src/telegram/control_bot/resilience.py
   - src/telegram/control_bot/state.py
   - src/telegram/notifier.py
+  - src/telegram/notify_settings.py
   - src/telegram_reporter.py
   - src/utils/charts.py
   - src/utils/clock.py

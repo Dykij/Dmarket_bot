@@ -6,7 +6,7 @@
 
 | Файл | Кто открывает | Что внутри |
 |---|---|---|
-| `dmarket_state.db` | `PriceHistoryDB` (`src/db/price_history/core.py`) | `virtual_inventory`, `scanning_state`, `active_targets`, `missed_opportunities`, `decision_logs`, `asset_status`, `low_fee_cache`, `pump_blacklist`, `equity_snapshots`, `risk_events`, `schema_version` |
+| `dmarket_state.db` | `PriceHistoryDB` (`src/db/price_history/core.py`) | `virtual_inventory`, `scanning_state`, `active_targets`, `missed_opportunities`, `decision_logs`, `asset_status`, `low_fee_cache`, `pump_blacklist`, `equity_snapshots`, `risk_events`, `buy_intents`, `schema_version` |
 | `dmarket_history.db` | `PriceHistoryDB` | `price_history`, `trade_history`, `schema_version` |
 | `dmarket_trading.db` | `ProfitTrackerDB` (`src/db/profit_tracker.py`, глобальный `db`) | `trades`, `daily_pnl`, `open_positions` |
 | `dmarket_shadow.db` | `ShadowEngine` (`src/core/shadow_engine.py`) | `shadow_inventory`, `shadow_snapshots`, `shadow_strategies` |

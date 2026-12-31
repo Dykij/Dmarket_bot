@@ -52,7 +52,7 @@ Telegram-панель — отдельный unit с `ExecStart=… -m src.teleg
 
 - HTTP-сервер здоровья (`src/utils/health_server.py`): `/healthz`, `/readyz`, `/metrics`. Включается только при заданном `HEALTH_PORT`, слушает `127.0.0.1` (переопределяется `HEALTH_HOST`). Если задан `HEALTH_PASSWORD`, требуется HTTP Basic Auth (`HEALTH_USERNAME`/`HEALTH_PASSWORD`). `/readyz` отвечает 503, пока покупки остановлены (причина — `halts.reason`).
 - Остановка покупок по риску: одно сообщение в Telegram в начале и одно в конце. Причина видна в `/status` и в ежедневной сводке (`SnipingLoop.buy_halt`); там же показаны исчерпанные лимиты (дневные траты, мало денег, полный инвентарь), сообщений о них нет.
-- Отчёты об ошибках в Telegram: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (`src/risk/error_reporter.py:271-272`).
+- Отчёты об ошибках в Telegram: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (`src/risk/error_reporter.py:277-278`).
 - Команды `/status`, `/daily`, `/pnl` в Telegram-панели.
 
 ## Перед включением реальной торговли (решение владельца)

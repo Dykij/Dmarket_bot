@@ -5,14 +5,14 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 ## Current State (2026-11-28)
 
 - **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.3"`, `src/collector/obi_collector.py:38`).
-- **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:50`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:56`), `PriceHistoryDB` (`src/db/price_history/core.py:60`), `ProfitTrackerDB` (`src/db/profit_tracker.py:25`), `set_commands` (`src/telegram/control_bot/lifecycle.py:29`), `obi_collector` (`src/collector/obi_collector.py:1`).
+- **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:50`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:56`), `PriceHistoryDB` (`src/db/price_history/core.py:61`), `ProfitTrackerDB` (`src/db/profit_tracker.py:25`), `set_commands` (`src/telegram/control_bot/lifecycle.py:29`), `obi_collector` (`src/collector/obi_collector.py:1`).
 - **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `ENDPOINT_LIMITS`: `/marketplace-api/v2/offers` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS shared by all other methods, `aggregated-prices` and `offers:batch*` included. **Ранее:** у `aggregated-prices` был свой лимит 10 RPS (исправлено 2026-12-24). **Причина:** справка DMarket считает все остальные методы вместе.
 - **Ранее:** ключ `/marketplace-api/v1/fee` (`110.0` RPS) → удалён 2026-12-10. **Причина:** пути нет в официальной спецификации Trading API v2.0.0 (https://docs.dmarket.com/v1/swagger.html, сверка 2026-12-10), вызывающих в `src/` нет.
-- **Fees:** решения берут `get_sell_fee_rate(title, price)` (`src/utils/fee_utils.py:82`) из `customized-fees`; вне списка и при сбое `UNKNOWN_FEE_RATE = 0.10`. `Config.FEE_RATE = 0.05` в решениях не участвует (с 2026-12-16). `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:44`).
+- **Fees:** решения берут `get_sell_fee_rate(title, price)` (`src/utils/fee_utils.py:118`) из `customized-fees`; вне списка и при сбое `UNKNOWN_FEE_RATE = 0.10`. `Config.FEE_RATE = 0.05` в решениях не участвует (с 2026-12-16). `WITHDRAWAL_FEE_RATE = 0.0` (`src/config.py:44`).
 - **Signing:** Pure-Python PyNaCl Ed25519 `SigningKey` (`src/api/dmarket_api_client/core.py:106,130,244-265`).
 - **Databases:** `dmarket_state.db` (OLTP) and `dmarket_history.db` (OLAP) in `src/db/price_history/core.py:4-6`; `dmarket_trading.db` in `src/db/profit_tracker.py:26`.
-- **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:97`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:51-53,61,150,313`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:327` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
-- **Telegram commands:** 24 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py`): `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/liquidate`, `/prices`, `/chart`, `/pnl`, `/shadow`, `/test`, `/settings`, `/clock`, `/refresh`, `/cancel`, `/help`. **Ранее:** 19 в меню, `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` работали только при ручном вводе (2026-12-22).
+- **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:99`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:51-53,61,150,313`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:327` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
+- **Telegram commands:** 25 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py`): `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/liquidate`, `/prices`, `/chart`, `/pnl`, `/test`, `/settings`, `/clock`, `/refresh`, `/cancel`, `/help`, `/errors`, `/notify`; `/shadow` works but is not in the menu. The texts are in Russian. Every request of the panel goes through the layers of `outgoing.py`: refused markup, length, a second copy of the panel (409). **Ранее:** 19 в меню, `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` работали только при ручном вводе (2026-12-22).
 - **DRY_RUN:** `True` by default (`src/config.py:241,245-247`).
 - **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.3"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-collector.yml`, exports to `data-v2` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 on `1.2` found no economically significant signal, owner decision).
 - **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`).
@@ -183,11 +183,12 @@ src/
 │   ├── security_auditor.py        # Secret leak detection
 │   └── ...
 │
-├── db/                            # SQLite persistence (4 databases, 19 tables)
-│   ├── price_history/             # State + History DBs (mixin-based, 9 mixins)
+├── db/                            # SQLite persistence (4 databases, 20 tables)
+│   ├── price_history/             # State + History DBs (mixin-based, 10 mixins)
 │   │   ├── core.py                # Connection management, WAL, migrations
 │   │   ├── history.py             # Price history queries
 │   │   ├── inventory.py           # Virtual inventory CRUD
+│   │   ├── buy_intents.py         # Buys written before their request (live only)
 │   │   ├── analytics_logs.py      # Analytics logging
 │   │   ├── targets.py             # Active targets persistence
 │   │   ├── asset_status.py        # Trade protection tracking
@@ -197,8 +198,9 @@ src/
 │   └── profit_tracker.py          # Trading DB (trades + daily P&L)
 │
 ├── telegram/                      # Telegram bot interface
-│   ├── notifier.py                # Async notification sender
-│   └── control_bot/               # Full Telegram bot (15 files)
+│   ├── notifier.py                # Async notification sender, queue kept on disk
+│   ├── notify_settings.py         # Report switches and quiet hours (/notify)
+│   └── control_bot/               # Full Telegram bot (24 files)
 │
 ├── utils/                         # Vault, health server, charts, etc.
 ├── reflexion/                     # State/Snapshot with rollback
@@ -346,6 +348,7 @@ All 30 operations of the spec with units and limits: [DMARKET_API_FULL_SPEC.md](
 |---------|-------------|
 | Slippage Protection | Re-verify listing prices before buy; abort if >5% increase |
 | Idempotency Keys | Not sent: spec v2.0.0 has no idempotency key (`tests/unit/test_no_client_order_id.py`). **Ранее:** `clientOrderId` = SHA256(item_id + price_cents)[:16] → removed in `672927e` (2026-11-21). |
+| Buy Intent | With real money a row in `buy_intents` is written before the buy request; without it nothing is bought. A row left open by a stopped process is settled at the start and before the next buy |
 | Inventory Cap | Cumulative tracking prevents intra-batch overspending |
 | Circuit Breaker | Blocks requests when circuit is open (5 consecutive failures) |
 
@@ -413,7 +416,7 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 
 - `backtest/run_one.py` всегда передаёт `BacktestConfig(config_overrides=DECK_PROFILE_2026_12_06)` (`DECK_PROFILE_NAME = "DECK_2026_12_06"`, `backtest/engine.py`): `MIN_SPREAD_PCT=1.5`, `MAX_SAME_ITEM_HOLDINGS=2`, `PRICE_RANGE_SCAN_ENABLED=False` — поля `.env` Deck, влияющие на путь покупки. Значения зафиксированы в коде, `.env` при прогоне не читается. В результат пишутся `config_profile`, `config_overrides`, `applied_config`.
 - Допустимые ключи — только `ALLOWED_CONFIG_OVERRIDES` (ключ и тип проверяются до любых изменений, иначе `ValueError`). `_config_targets` дополнительно берёт объекты `Config` модулей `core`, `demand_strategy`, `resale_pricing`, `strategies.base` из `sys.modules`; оба новых поля входят в снимок и восстановление настроек.
-- Сознательные расхождения с Deck: 300 названий (D10); `TRADE_LOCK_HOURS=168` (D6) с 2026-12-17 совпадает с `src/config.py`. Самоанализ (`scheduler.py:181-188`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
+- Сознательные расхождения с Deck: 300 названий (D10); `TRADE_LOCK_HOURS=168` (D6) с 2026-12-17 совпадает с `src/config.py`. Самоанализ (`scheduler.py:236-237`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
 - **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
 
 ### Ворота `run_matrix` (`backtest/run_matrix.py:87-139`)
