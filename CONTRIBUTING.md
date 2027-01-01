@@ -73,10 +73,12 @@ docker compose build --no-cache
 
 ### 1. Create a Branch
 
+Start from `test/intramarket-audit`, not from `main`: `main` is the default branch, but its code is old, and changes are merged into it only with the owner's separate consent.
+
 ```bash
-# Update main branch
-git checkout main
-git pull origin main
+# Update the working branch
+git checkout test/intramarket-audit
+git pull origin test/intramarket-audit
 
 # Create feature branch
 git checkout -b feature/your-feature-name
@@ -292,7 +294,7 @@ There is no PR template. Describe:
 ### Before Reporting
 
 1. **Check existing issues**: Search for similar bugs
-2. **Try latest version**: Update to latest main branch
+2. **Try latest version**: Update to the latest `test/intramarket-audit` branch
 3. **Reproduce**: Ensure the bug is reproducible
 
 ### Bug Report Template
