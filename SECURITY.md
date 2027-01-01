@@ -125,11 +125,8 @@ We'd like to thank the following people for responsibly disclosing security issu
 
 ---
 
-**Last Updated**: December 28, 2025
+**Last Updated**: January 1, 2027
 
 
 ---
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
-
------ 
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
+🦅 *DMarket Quantitative Engine | v16.2 | January 2027*
