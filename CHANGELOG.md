@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2027-01-01 — Docs: old reports are out of the root, one old list is deleted, CONTRIBUTING names the working branch (old-files) (`4728b513`)
+- **Before:** three old reports and an old `MEMORY.md` were in the root of the repository, an old analysis of the database was next to the current documents in `docs/`. `docs/VULTURE_EXCEPTIONS.txt` was a list from 2026-08-03 that no script and no test reads. `CONTRIBUTING.md` told to start a branch from `main`, where the code is old.
+- **After:** moved, the text is not changed:
+  - `MEMORY.md` → `docs/reports/MEMORY_2026-11-28.md` (the date in the name keeps it apart from `docs/MEMORY.md`)
+  - `DEAD_CODE_INTEGRATION_PLAN.md` → `docs/reports/DEAD_CODE_INTEGRATION_PLAN.md`
+  - `ORACLE_REMOVAL_AND_FORMULA_AUDIT_REPORT.md` → `docs/reports/ORACLE_REMOVAL_AND_FORMULA_AUDIT_REPORT.md`
+  - `ORACLE_REMOVAL_FIXES_APPLIED_REPORT.md` → `docs/reports/ORACLE_REMOVAL_FIXES_APPLIED_REPORT.md`
+  - `docs/DATABASE_ANALYSIS.md` → `docs/reports/DATABASE_ANALYSIS.md`
+
+  Deleted: `docs/VULTURE_EXCEPTIONS.txt`. `CONTRIBUTING.md`: a branch starts from `test/intramarket-audit` and is updated from it; a merge into `main` needs the owner's separate consent.
+- **Not in git:** `auditor_output.md`, `draft_report.md`, `final_report.md` and `final_report_D.md` were local files in the root and never were in the history. The owner deleted them from the root; the copies are in `claude-workspace/archive/2027-01-01-root-reports/`, outside the repository.
+- **How:** the owner deleted and moved the files. The five documents have no relative links, so nothing in them had to be corrected. Older entries of this file keep the old names: they describe the files as they were then.
+- **Why:** old reports in the root and next to the current documents were easy to take for current ones. Owner's task, part 6 of the audit of the infrastructure, Proceed-old-files, 2027-01-01.
+- **Verification:** a search in the instructions, `docs/`, `src/`, `tests/`, `scripts/`, `backtest/` and `.github/` finds no reference to an old place, except the local map `docs/AGENTS.md`, which is not in git and gets its own patch. `check_docs.py` on the 18 current documents: WRONG=0. The code and the tests are not changed, so the test suite was not run.
+- **Known limitations:** `CONTRIBUTING.md` does not name the base branch of a pull request. GitHub offers `main`, and `ci.yml` checks only pull requests into `main`.
+
 ### 2027-01-01 — Docs: the signature and the date of SECURITY.md (docs-audit-5) (`0a2d9654`)
 - **Before:** `SECURITY.md` ended with the same signature twice, "v14.9 | June 2026", and with "Last Updated: December 28, 2025". The bot is v16.2 (`src/config.py:150`). The audit of the documents (docs-audit, entry below) missed it.
 - **After:** one signature, "v16.2 | January 2027", and "Last Updated: January 1, 2027".
