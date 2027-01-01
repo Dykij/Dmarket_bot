@@ -1,6 +1,6 @@
 # DMarket Bot — Architecture (v16.2)
 
-Current as of 2027-01-01 (HEAD `31e1ead7`). Changes: `CHANGELOG.md`.
+Current as of 2027-01-01 (HEAD `ee409ebd`). Changes: `CHANGELOG.md`.
 
 ## Current State (2027-01-01)
 
@@ -15,7 +15,7 @@ Current as of 2027-01-01 (HEAD `31e1ead7`). Changes: `CHANGELOG.md`.
 - **Telegram commands:** 25 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py`): `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/liquidate`, `/prices`, `/chart`, `/pnl`, `/test`, `/settings`, `/clock`, `/refresh`, `/cancel`, `/help`, `/errors`, `/notify`; `/shadow` works but is not in the menu. The texts are in Russian. Every request of the panel goes through the layers of `outgoing.py`: refused markup, length, a second copy of the panel (409). **Ранее:** 19 в меню, `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` работали только при ручном вводе (2026-12-22).
 - **DRY_RUN:** `True` by default (`src/config.py:241,245-247`).
 - **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.3"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-collector.yml`, exports to `data-v2` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 on `1.2` found no economically significant signal, owner decision; collection of `data-v2` runs until 2027-02-17 00:00 UTC).
-- **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`).
+- **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`), x86_64 and ARM64. Services, memory, health check, volumes: [deployment.md](deployment.md). **Ранее:** `rustup` и `maturin` в builder → удалено без замены в `7f2bc37`.
 - **Clock:** `src/utils/clock.py` — единый подменяемый источник времени (`now_ts`, `monotonic_ts`, `now_utc`, `now_local`, `today_date`, `set_now`, `clear`, `frozen`) для бэктеста; без подмены делегирует напрямую системным часам (`time.time`, `time.monotonic`, `datetime.now`, `date.today`) в момент вызова.
 - **Price history recording:** `CycleOrchestrator._maybe_record_price_history` → `PriceHistoryDB.record_prices_batch` (`src/db/price_history/history.py`) пишет `best_ask > 0` из `ctx.agg_prices` (`source='dmarket'`, `recorded_at = clock.now_ts()`) по каждому названию не чаще `Config.PRICE_HISTORY_RECORD_INTERVAL_SEC` (300 с) за флагом `Config.PRICE_HISTORY_RECORDING_ENABLED = False` (выключено по умолчанию; в `docker-compose.vps.yml` включено, там только симуляция; для реальной торговли — по итогам бэктеста).
 - **Цены вне `TRACKED_TITLES`:** `_stage_scan` дозапрашивает цены купленных предметов (`_fetch_prices_of_held_items`) и предметов из дополнительных поисков (`_add_prices_of_found_items`): без цены найденный предмет отбрасывается, а купленный не выставляется и не проверяется на убыток. Цены купленных идут только в `_current_agg_prices` (продажа, стоп-лосс): `ctx.agg_prices` — ещё и список названий для покупки.
@@ -25,7 +25,7 @@ Current as of 2027-01-01 (HEAD `31e1ead7`). Changes: `CHANGELOG.md`.
 The DMarket Bot v16.2 is a **bid/ask spread trading system** for CS2 skins on the DMarket marketplace: it buys only when the best bid is above the best ask by the sell fee plus the margin. 153 Python modules in `src/`. Most quantitative algorithms belong to the microstructure pipeline, which is off by default (`STRICT_MICROSTRUCTURE_FILTERS=False`).
 
 Key architectural properties:
-- **Entry condition**: `best_bid > best_ask × (1 + sell fee + margin)`; OBI/OFI/Queue Imbalance (Gould & Bonart 2016, Cont et al. 2014) neither start nor stop a buy, positive OFI raises the Kelly price limit
+- **Entry condition**: the spread gate of the [Trading Cycle](#trading-cycle); OBI/OFI/Queue Imbalance (Gould & Bonart 2016, Cont et al. 2014) neither start nor stop a buy
 - **Data source**: DMarket aggregated prices only (bid_count, ask_count, best_bid, best_ask)
 - **6-stage cycle pipeline**: Prepare → Scan → Prefetch → Evaluate → Execute → Postprocess
 - **Demand score only** (does not affect a buy): spread entropy, PVC, dynamic liquidity, OBI risk-gate, OFI momentum, Z-score, peak avoidance. **Off by default**: HMM, VPIN, Hawkes. GARCH is not in the code
@@ -65,37 +65,103 @@ Key architectural properties:
 | volatility | 4 | **ACTIVE** |
 | volume | 3 | **ACTIVE** |
 
-## System Architecture
+## Trading Cycle
+
+One cycle of `SnipingLoop.run_cycle`. The order of the checks is described only here. `[off]` — off by default in `src/config.py`. The numbers are the defaults.
 
 ```
-┌──────────────────────────────────────────────────────────────────┐
-│                    DMarket Bot v16.2                              │
-│                                                                  │
-│  ┌────────────┐  ┌─────────────┐                                │
-│  │ Aggregated │  │ Price-Range │                                │
-│  │ Prices API │  │ Scanner     │                                │
-│  │ (DMarket)  │  │ (500 items) │                                │
-│  └─────┬──────┘  └──────┬──────┘                                │
-│        │                │                                       │
-│        └────────────────┘                                       │
-│                        ↓                                        │
-│  ┌────────────────────────────────────────────────────────────┐ │
-│  │ 6-Stage Cycle Pipeline (CycleOrchestrator)                 │ │
-│  │                                                            │ │
-│  │  1. Prepare   — balance, state reconciliation              │ │
-│  │  2. Scan      — aggregated prices, cheapest listings       │ │
-│  │  3. Prefetch  — bulk fees (customized-fees), pump detect   │ │
-│  │  4. Evaluate  — risk, Kelly, spread gate, value detection  │ │
-│  │  5. Execute   — slippage check + buy                       │ │
-│  │  6. Postproc  — auto-resale, reprice, telemetry            │ │
-│  └────────────────────────────────────────────────────────────┘ │
-│                        ↓                                        │
-│  ┌────────────────────────────────────────────────────────────┐ │
-│  │ Execution: PATCH /exchange/v1/offers-buy                   │ │
-│  │ → POST /marketplace-api/v2/offers:batchCreate (resale)     │ │
-│  └────────────────────────────────────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────┘
+START CYCLE (run_cycle); the pause between cycles is SCAN_INTERVAL = 30 s, longer while DMarket gives no prices
+  │
+  ├── 1. _stage_prepare
+  │      ├── State reconciliation (every 20 cycles; does nothing in DRY_RUN)
+  │      ├── Balance: effective = max(0, cash - BALANCE_RESERVE_USD $5)
+  │      ├── Equity for the drawdown limits: cash + inventory at the buy price
+  │      └── Dynamic max price = max($5 floor, effective × 10%), not above effective
+  │
+  ├── 2. _stage_scan
+  │      ├── DMarket aggregated-prices for 40 TRACKED_TITLES; no prices → the cycle ends
+  │      ├── Prices of the held items, for selling only
+  │      ├── [off] Capital velocity gate
+  │      ├── Cheapest listings fetch; listings older than 72 h are dropped
+  │      ├── Secondary scans: float/phase (every 5 cycles), price-range (up to 100 titles), low-fee
+  │      └── Prices of the items these scans found
+  │
+  ├── 3. _stage_prefetch
+  │      ├── Reduced fee list refresh (customized-fees; other titles cost 10%)
+  │      ├── Pump detection per title
+  │      ├── Last sales of 5 titles, for VWAP, CVD and VPIN
+  │      └── Dynamic margin = max(1%, MIN_SPREAD_PCT 6% + volatility adjustment) × event multiplier
+  │
+  ├── 4. _stage_evaluate (parallel, semaphore=10)
+  │      ├── Rank candidates by spread
+  │      └── For each candidate: _evaluate_candidate() — the first refusal ends it
+  │           ├── Pre-validation (title, offer id, price ≥ $0.50, not bought before, not locked)
+  │           ├── Bait detection (suspicious price changes)
+  │           ├── Budget & balance (MAX_PRICE_USD, cash)
+  │           ├── Dynamic max price of step 1
+  │           ├── Risk gate (pump blacklist, daily trades and loss, 3 losses in a row, drawdown)
+  │           ├── Kelly sizing (Bayesian + EWMA, Half Kelly 50%): the price must fit the position
+  │           ├── Order book has a bid and an ask: one order or more on each side,
+  │           │   MIN_BID_ASK_COUNT (2) in total
+  │           ├── [off] Microstructure pipeline (STRICT_MICROSTRUCTURE_FILTERS):
+  │           │   OBI, queue imbalance, VWAP, CVD, VPIN, adverse selection,
+  │           │   vol regime, roll spread, Hawkes, Bollinger, DEMA,
+  │           │   MACD, Hurst, HMM regime
+  │           ├── Spend limit: 15% of the cash per day, 10% per buy
+  │           ├── Crash detection (3 price falls in a row)
+  │           ├── [off] Sales filter (USE_LIQUIDITY_FILTER)
+  │           ├── Wash trading detection
+  │           ├── Volatility validation
+  │           ├── First look for an edge: spread, price below recent sales, or demand score; none → reject
+  │           ├── Price above 1.5 × best ask → reject
+  │           ├── Market price = best_bid - $0.01, raised by the value detection layers:
+  │           │   float premium, dirty BS, filler demand,
+  │           │   pattern/phase, sticker value, float-date; a luxury sticker → reject
+  │           ├── Market price with the premiums below 1.02 × buy price → reject
+  │           ├── Fee evaluation (sell + withdrawal; the buyer pays no fee): a profit must remain,
+  │           │   and the best bid alone must return the money (except for a rare item)
+  │           ├── Spread gate — the only entry condition, see below
+  │           ├── Minimum profit: dynamic margin × time of day + 0.5% per day of the trade lock
+  │           ├── Saturation check (max same-item holdings)
+  │           ├── Lock-aware inventory cap (≤80%)
+  │           └── [off] Composite microstructure score (reject if < 0.2)
+  │
+  ├── 5. _stage_execute
+  │      ├── Balance is read again
+  │      ├── Slippage protection (re-verify listing prices, abort if >5%)
+  │      ├── Pre-trade risk check (in DRY_RUN after the simulated buy request)
+  │      ├── Inventory caps, cash and daily spend for the whole batch (cumulative tracking)
+  │      ├── Live only: a buy_intents row is written first
+  │      ├── PATCH /exchange/v1/offers-buy
+  │      └── Response parsing → virtual inventory recording, Telegram message
+  │
+  └── 6. _stage_postprocess
+         ├── Auto-resale of unlocked items, never of exclusive ones
+         │   ├── Stop-loss and take-profit
+         │   ├── DMarket best_bid pricing (via _current_agg_prices)
+         │   ├── [off] Avellaneda-Stoikov reservation price (AS_ENABLED)
+         │   ├── [off] VWAP bands (VWAP_BANDS_ENABLED), DOM gap-aware pricing (DOM_GAP_ENABLED)
+         │   └── POST /marketplace-api/v2/offers:batchCreate, Telegram message
+         ├── Repricing unsold offers (every 60 cycles; in DRY_RUN only a log line)
+         │   └── POST /marketplace-api/v2/offers:batchUpdate
+         ├── Equity update for the drawdown limits
+         └── Telemetry + cycle metrics
 ```
+
+**Spread gate, the only entry condition** (`src/core/target_sniping/validations.py:353-384`):
+
+```
+best_bid ≥ best_ask × (1 + sell_fee + WITHDRAWAL_FEE_RATE + dynamic margin)
+and the spread is at least 1.3 of the fees
+sell_fee = get_sell_fee_rate(title, price)
+```
+
+**OBI demand score** (`demand_strategy.py`) does not start a buy:
+- OFI here is the change of OBI between two scans: `OFI = OBI_current - OBI_previous`; OFI < -0.1 halves the score. The formulas of OBI and queue imbalance: `README.md`.
+- The score is computed only when there is no spread and the price is not below recent sales; the spread gate then rejects such a candidate.
+- It keeps a smoothed OBI of the title. A positive value raises the Kelly price limit at the next evaluations of the title (`buy_decision.py:239-248`, the code calls it OFI).
+
+**Ранее:** `FairPriceCalculator` (`src/api/fair_price_calculator.py`) → удалено без замены в `25aad53` (2026-11-21). **Причина:** мёртвый код, живых ссылок от точек входа нет.
 
 ## Project Structure
 
@@ -263,33 +329,6 @@ flowchart TD
 - **Slippage Fallback (50edab6)**: Fallback to `current_listings[0]` allowed wrong prices to slip through. Fixed via fail-closed (`return None`).
 - **DRY_RUN Risk Code**: `adjusted_size_usd` continuous-math soft adjustments have no effect in PROD, as assets are indivisible and PROD `pre_trade_check` is a binary block.
 
-## Filter Pipeline
-
-```
-Pre-validation     — title/itemId/price check, duplicate, locked, min price
-Bait detection     — suspicious listing patterns
-Budget & balance   — effective_balance check
-Dynamic price cap  — max($5 floor, effective_balance × 10%)
-Risk gate          — drawdown freeze, daily loss, pump blacklist
-Kelly sizing       — Bayesian + EWMA adaptive (Half Kelly 50%)
-Microstructure     — OFF by default (STRICT_MICROSTRUCTURE_FILTERS): OBI, VWAP, CVD,
-                     VPIN, adverse selection, vol regime, roll spread, Hawkes,
-                     Bollinger, DEMA, MACD, Hurst, HMM
-Liquidity gate     — daily spend limit; the sales filter is OFF (USE_LIQUIDITY_FILTER)
-Crash detection    — market crash signals
-Wash trading       — wash trade pattern detection
-Volatility         — volatility validation
-Spread gate        — the only entry condition: best_bid > best_ask + sell fee + margin, and the spread is at least 1.3 of the fee (DMarket-internal only; **Ранее:** oracle-валидация в `filter.py` → заменено на DMarket `agg_prices` в `2b8dcc0` 2026-08-05; комментарии обновлены в `cb70b75` 2026-11-25)
-List price calc    — DMarket best_bid; Avellaneda-Stoikov is OFF (AS_ENABLED)
-Value detection    — float premium, dirty BS, filler demand,
-                     pattern/phase, sticker value, float-date
-Min margin check   — list_price < 1.02 × base → reject
-Fee evaluation     — sell + withdrawal fees (the buyer pays none)
-Saturation         — max same-item holdings
-Lock-aware cap     — ≤80% capital in trade-lock
-Composite score    — OFF by default; reject if < 0.2
-```
-
 ## API Endpoints (Verified)
 
 All 30 operations of the spec with units and limits: [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md).
@@ -320,26 +359,27 @@ All 30 operations of the spec with units and limits: [DMARKET_API_FULL_SPEC.md](
 | Instrument | Description |
 |------------|-------------|
 | Half Kelly (50%) | `f* = win_rate - (1 - win_rate) / win_loss_ratio` |
-| Confidence-Weighted Kelly | Kelly with Bayesian win rate, EWMA volatility and positive OFI |
+| Confidence-Weighted Kelly | Kelly with Bayesian win rate, EWMA volatility and a positive smoothed OBI of the title |
 | Fee-Aware Stop-Loss | Fires when the lowest ask is 5% below the buy price (`STOP_LOSS_PCT` 10 minus 5 points kept for the fee); the offer never loses more than 15% after the real fee |
-| Fee-Aware Take-Profit | Includes sell fees in profit calculation |
-| Drawdown Freeze | Stop buys at >15% drawdown from peak; the soft halt stops them from 5% |
+| Fee-Aware Take-Profit | Sells when the best bid is above the buy price by `TAKE_PROFIT_PCT` (15%) after the sell fee |
+| Drawdown Freeze | Stop buys at 15% drawdown from peak, sells go on; the soft halt stops buys from 5%, in DRY_RUN from 1.5% |
 | Pump Detector | 15% spike/1h → 24h blacklist |
-| Lock-Aware Cap | ≤80% capital in trade-lock |
+| Lock-Aware Cap | No buy if locked value + price is above 80% of the effective balance |
 | Capital Velocity | OFF by default (`CAPITAL_VELOCITY_ENABLED`); min 0.5× turnover/week |
 | HMM CRISIS Gate | OFF by default (`STRICT_MICROSTRUCTURE_FILTERS`); hard block of all buys at CRISIS regime |
-| State Reconciliation | Virtual vs real inventory sync |
+| State Reconciliation | Virtual vs real inventory sync, live only |
 | Portfolio Concentration | Item limit only (`MAX_SAME_ITEM_HOLDINGS` = 3) |
 
 ## Execution Safety
 
-| Control | Description |
-|---------|-------------|
-| Slippage Protection | Re-verify listing prices before buy; abort if >5% increase |
-| Idempotency Keys | Not sent: spec v2.0.0 has no idempotency key (`tests/unit/test_no_client_order_id.py`). **Ранее:** `clientOrderId` = SHA256(item_id + price_cents)[:16] → removed in `672927e` (2026-11-21). |
-| Buy Intent | With real money a row in `buy_intents` is written before the buy request; without it nothing is bought. A row left open by a stopped process is settled at the start and before the next buy |
-| Inventory Cap | Cumulative tracking prevents intra-batch overspending |
-| Circuit Breaker | Blocks requests when circuit is open (5 consecutive failures) |
+| Control | File | Description |
+|---------|------|-------------|
+| Slippage Protection | `execution_prepare.py` | Re-verify listing prices before buy; abort if >5% increase |
+| Idempotency Keys | — | Not sent: spec v2.0.0 has no idempotency key (`tests/unit/test_no_client_order_id.py`). **Ранее:** `clientOrderId` = SHA256(item_id + price_cents)[:16] → removed in `672927e` (2026-11-21). |
+| Buy Intent | `execution.py` | With real money a row in `buy_intents` is written before the buy request; without it nothing is bought. A row left open by a stopped process is settled at the start and before the next buy |
+| Inventory Cap | `execution_prepare.py` | Cumulative tracking prevents intra-batch overspending |
+| Circuit Breaker | `backoff.py` | Blocks requests when circuit is open (5 consecutive failures) |
+| Stop-Loss, Take-Profit | `position_guard.py` | Only after the 7-day lock; conditions in Risk Management |
 
 ## Execution Strategy
 

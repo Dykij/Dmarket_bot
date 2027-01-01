@@ -21,7 +21,7 @@ The DMarket bot is a **spread trading engine** that:
 
 The bot operates **only inside DMarket**, with one entry condition:
 - **SPREAD** (required): best_bid > best_ask × (1 + sell fee + margin)
-- **OBI demand score** (not an entry): normalized OBI, queue imbalance; positive OFI raises the Kelly price limit
+- **OBI demand score** (not an entry): normalized OBI, queue imbalance; a positive smoothed OBI raises the Kelly price limit
 
 ---
 
