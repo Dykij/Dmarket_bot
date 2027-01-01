@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2027-01-01 — Docs: SYSTEM_FLOW.md is merged into docs/ARCHITECTURE.md (merge-flow) (`c5de427f`)
+- **Before:** `SYSTEM_FLOW.md` (192 lines) and `docs/ARCHITECTURE.md` (472) described the same cycle and the same order of checks. A change of the code had to be written in both, and they differed from each other and from the code.
+- **After:** one document, `docs/ARCHITECTURE.md` (512 lines). Its new section "Trading Cycle" has the scheme of the cycle, the order of the checks of a candidate (described once), the entry condition and the demand score. `SYSTEM_FLOW.md` is deleted, without a stub.
+- **Moved:** the scheme of the cycle with its periods and limits, the OFI formula, the exact conditions of the lock-aware cap and the take-profit, the files of the safety controls, the image architectures, the notes about the removed `FairPriceCalculator` and `rustup`/`maturin`. The sections "System Architecture" and "Filter Pipeline" repeated the cycle and are gone.
+- **Left out:** the price algorithm of `FairPriceCalculator` (its code was deleted in `25aad53`), the image size of 250 MB (never measured), "cycle counters reset" (the code increments them).
+- **Contradictions, settled by the code:**
+  - the spread gate runs after the value detection, the minimum margin and the fee checks, not before them (`filter.py:392-428`, `buy_decision.py:48-94`);
+  - a positive smoothed OBI raises the Kelly limit, not OFI (`buy_decision.py:239-248`);
+  - the entry condition uses the dynamic margin, there is no `MIN_MARGIN` (`validations.py:351`);
+  - the pre-trade risk check does not count fees; the price check and the inventory cap are in `execution_prepare.py`;
+  - the price-range scan takes up to 100 titles, not 500 (`scanner.py:124`);
+  - Avellaneda-Stoikov changes the sell price only, not the evaluation of a candidate (`resale_pricing.py:30`);
+  - in DRY_RUN the soft halt starts at 1.5% of drawdown, not at 5% (`dynamic_manager.py:14`), and the state reconciliation does nothing (`inventory.py:47`).
+- **Links:** `ALGORITHMS.md` points to the section "Trading Cycle". In `docs/STRATEGY_ROADMAP.md` the phrase about the Kelly price limit is corrected: a positive smoothed OBI raises it, not OFI. Historical documents and older entries of this file keep the old name.
+- **Why:** owner's decision, one place for each fact. Part 7 of the audit of the infrastructure, Proceed-merge-flow, 2027-01-01.
+- **Verification:** each of the 111 statements of `SYSTEM_FLOW.md` has its place: 29 moved, 73 were there already, 9 left out. The moved ones were compared with the code on `ee409ebd`; an independent read-only check of the table confirmed the order of the checks and found three inaccuracies, which are corrected. The local script `check_docs.py`: 17 documents, WRONG=0. No code, tests or settings are changed, so the test suite was not run.
+- **Known limitations:** the 1.5% soft halt of DRY_RUN also works in the backtest, because the backtest runs with `DRY_RUN=True` (`backtest/engine.py:197`): it stops buying from 1.5% of drawdown, the live bot from 5%.
+
 ### 2027-01-01 — Docs: old reports are out of the root, one old list is deleted, CONTRIBUTING names the working branch (old-files) (`4728b513`)
 - **Before:** three old reports and an old `MEMORY.md` were in the root of the repository, an old analysis of the database was next to the current documents in `docs/`. `docs/VULTURE_EXCEPTIONS.txt` was a list from 2026-08-03 that no script and no test reads. `CONTRIBUTING.md` told to start a branch from `main`, where the code is old.
 - **After:** moved, the text is not changed:
