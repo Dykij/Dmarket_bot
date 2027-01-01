@@ -1,6 +1,6 @@
 # Безопасность
 
-Актуально на 2026-12-11. Инварианты проекта — `AGENTS.md`; архитектура — `docs/ARCHITECTURE.md`.
+Актуально на 2027-01-01. Инварианты проекта — `AGENTS.md`; архитектура — `docs/ARCHITECTURE.md`.
 
 ## Торговля на реальных деньгах
 
@@ -17,7 +17,7 @@
 |---|---|
 | Сделок за день ≥ `MAX_DAILY_TRADES` (200) | дневной лимит сделок |
 | Дневной убыток ≥ `MAX_DAILY_LOSS_USD` ($10) | `Daily loss limit hit: …` |
-| Открытых позиций ≥ `MAX_CONCURRENT_POSITIONS` (50) | `Concurrent positions cap reached: …` |
+| Открытых позиций ≥ `MAX_CONCURRENT_POSITIONS` (50); сейчас не срабатывает: число позиций в проверку не передаётся, считается 0 | `Concurrent positions cap reached: …` |
 | Капитал ≤ 0 | `Zero or negative equity: …` |
 | Сумма покупки > доступного баланса за вычетом резерва `BALANCE_RESERVE_USD` ($5) | `Insufficient balance: …` |
 | 3 убыточные сделки подряд | `Consecutive loss streak (…)` |
@@ -58,7 +58,7 @@
 
 ## Базы данных
 
-- Только SQLite в `data/` (схема — `docs/DATABASE_ANALYSIS.md`), режим WAL (`src/db/sqlite_helpers.py:5`).
+- Только SQLite в `data/` (схема — `docs/DATABASE.md`), режим WAL (`src/db/sqlite_helpers.py:5`).
 - Запросы параметризованы (`?`), без подстановки строк в SQL.
 - Резервная копия: остановить бота и скопировать `data/*.db` вместе с `-wal`/`-shm`, либо `sqlite3 data/<db> ".backup <файл>"`.
 - `virtual_inventory` не заполнять вручную (`AGENTS.md`).

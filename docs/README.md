@@ -1,6 +1,6 @@
 # 📚 DMarket Quantitative Engine Documentation
 
-Актуально на 2026-12-11. Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
+Актуально на 2027-01-01. Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
 
 ## Состав документации
 
@@ -8,12 +8,14 @@
 |----------|----------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура и текущее состояние (Current State) |
 | [DMARKET_API_FULL_SPEC.md](DMARKET_API_FULL_SPEC.md) | Справочник API DMarket v2.0.0: все 30 операций, единицы цен, лимиты, что использует бот (первичный источник — https://docs.dmarket.com/v1/swagger.html) |
-| [DATABASE_ANALYSIS.md](DATABASE_ANALYSIS.md) | Схема баз SQLite |
+| [DATABASE.md](DATABASE.md) | Базы SQLite: схема, миграции, копии |
 | [CS2_FINANCIAL_INSTRUMENTS.md](CS2_FINANCIAL_INSTRUMENTS.md) | Рыночные метрики CS2 (стакан, VPIN, CVD, float) |
 | [SECURITY.md](SECURITY.md) | Безопасность: DRY_RUN, ключи, доступ к Telegram |
 | [QUICK_START.md](QUICK_START.md) | Быстрый старт (Docker и без Docker) |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Решение типичных проблем |
 | [deployment.md](deployment.md) | Развёртывание |
+| [VPS.md](VPS.md) | Запуск на сервере по шагам (только симуляция) |
+| [MODULE_MANIFEST.yaml](MODULE_MANIFEST.yaml) | Реестр модулей |
 | [STRATEGY_ROADMAP.md](STRATEGY_ROADMAP.md) | Стратегия и roadmap |
 
 - **Ранее:** `API_COMPLETE_REFERENCE.md` (REST API бота, которого нет), `TELEGRAM_BOT_API.md` (копия справочника Telegram 9.2), `API_ANALYSIS.md`, `ANALYSIS_TYPES.md` (общая методология; есть скиллы `archy-check`, `security-audit`, `python-asyncio`) → удалены 2026-12-11.
@@ -23,7 +25,7 @@
 Бот работает исключительно внутри DMarket (`src/core/target_sniping/`):
 - **Ранее:** `oracle` (`oracle_ask`, внешние площадки) → заменено на DMarket-only логику (`agg_prices` в `src/core/target_sniping/filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; дочистка в `cb70b75`–`36de495`, 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket без внешних оракулов.
 - Комиссия в торговых решениях: реальная по названию из `/exchange/v1/customized-fees` (`src/utils/fee_utils.py:118`), вне списка и при сбое 10% (`:28`). `Config.FEE_RATE` = 5% в решениях не участвует (с 2026-12-16).
-- 6-недельный `DRY_RUN` тест OBI/OFI (`src/collector/obi_collector.py`, сбор 2026-10-08…11-19, остановлен 2026-11-21) значимого сигнала не выявил (решение владельца).
+- 6-недельный `DRY_RUN` тест OBI/OFI (`src/collector/obi_collector.py`, сбор 2026-10-08…11-19, остановлен 2026-11-21) значимого сигнала не выявил (решение владельца). Сейчас идёт сбор `data-v2` сборщиком 1.3, до 2027-02-17 00:00 UTC; потом владелец утверждает критерии, и делается один прогон бэктеста.
 
 ## Состояние экспериментальных модулей
 

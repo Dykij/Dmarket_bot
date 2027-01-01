@@ -1,3 +1,4 @@
+# Отчёт на 2026-08-03, не текущее состояние. Скрипты и тесты этот файл не читают.
 # Vulture Exceptions — Known false positives
 # These are NOT dead code — they are used by frameworks, type checkers, or test fixtures.
 

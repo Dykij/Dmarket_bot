@@ -1,10 +1,10 @@
-# DMarket Bot — Architecture (v18.0)
+# DMarket Bot — Architecture (v16.2)
 
-Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc474`). Changes: `CHANGELOG.md`.
+Current as of 2027-01-01 (HEAD `31e1ead7`). Changes: `CHANGELOG.md`.
 
-## Current State (2026-11-28)
+## Current State (2027-01-01)
 
-- **Entry points:** `src/__main__.py` (`python -m src`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.3"`, `src/collector/obi_collector.py:38`).
+- **Entry points:** `src/__main__.py` (`python -m src`), the Telegram panel `src/telegram/__main__.py` and `src/telegram/control_bot/__main__.py` (`python -m src.telegram`), `src/collector/obi_collector.py` (snapshot collector `VERSION = "1.3"`, `src/collector/obi_collector.py:38`).
 - **Core modules:** `SnipingLoop` (`src/core/target_sniping/core.py:50`), `DMarketAPIClient` (`src/api/dmarket_api_client/core.py:56`), `PriceHistoryDB` (`src/db/price_history/core.py:61`), `ProfitTrackerDB` (`src/db/profit_tracker.py:25`), `set_commands` (`src/telegram/control_bot/lifecycle.py:29`), `obi_collector` (`src/collector/obi_collector.py:1`).
 - **Endpoints and rate limits:** `EndpointRateLimiter` (`src/api/dmarket_api_client/rate_limiter.py`) with `SAFETY_MARGIN = 0.5` and adaptive bounds `0.3–0.7` (`ADAPTIVE_MARGIN_MIN = 0.3`, `ADAPTIVE_MARGIN_MAX = 0.7`); limits in `ENDPOINT_LIMITS`: `/marketplace-api/v2/offers` (`10.0` RPS), `/exchange/v1/customized-fees` (`6.0` RPS), `/trade-aggregator/v1/last-sales` (`6.0` RPS), `DEFAULT_LIMIT = 20.0` RPS shared by all other methods, `aggregated-prices` and `offers:batch*` included. **Ранее:** у `aggregated-prices` был свой лимит 10 RPS (исправлено 2026-12-24). **Причина:** справка DMarket считает все остальные методы вместе.
 - **Ранее:** ключ `/marketplace-api/v1/fee` (`110.0` RPS) → удалён 2026-12-10. **Причина:** пути нет в официальной спецификации Trading API v2.0.0 (https://docs.dmarket.com/v1/swagger.html, сверка 2026-12-10), вызывающих в `src/` нет.
@@ -14,7 +14,7 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 - **DB concurrency (`history_conn`):** `_db_lock` is `threading.RLock()` (`src/db/price_history/core.py:99`); `get_recent_prices`, `get_avg_price`, `get_trade_history` (`src/db/price_history/history.py:51-53,61,150,313`) acquire `_db_lock` via `_history_lock_ctx()`; candidate price-history reads in `src/core/target_sniping/filter.py:327` run through `price_db.run_in_thread(price_db.get_recent_prices, ...)`. **Ранее:** `filter.py` (строки 439, 760 на момент `5c4abbfe`) читал через `loop.run_in_executor(None, price_db.get_recent_prices, ...)` без блокировки; `history.py` читал `history_conn` без блокировки (`_history_lock` не захватывался); `_db_lock` был обычным `threading.Lock` → заменено в `5c4abbfe` (2026-12-06). **Причина:** гонка при параллельных чтениях из `_evaluate_candidate` вызывала исключения и неверные/усечённые результаты, а также недетерминизм бэктеста; тест `tests/unit/test_price_history_race.py`.
 - **Telegram commands:** 25 menu commands registered in `set_commands` (`src/telegram/control_bot/lifecycle.py`): `/start`, `/start_bot`, `/stop_bot`, `/panic`, `/balance`, `/status`, `/inventory`, `/profits`, `/portfolio`, `/daily`, `/analyze`, `/sell`, `/sell_item`, `/liquidate`, `/prices`, `/chart`, `/pnl`, `/test`, `/settings`, `/clock`, `/refresh`, `/cancel`, `/help`, `/errors`, `/notify`; `/shadow` works but is not in the menu. The texts are in Russian. Every request of the panel goes through the layers of `outgoing.py`: refused markup, length, a second copy of the panel (409). **Ранее:** 19 в меню, `/pnl`, `/shadow`, `/liquidate`, `/cancel`, `/chart` работали только при ручном вводе (2026-12-22).
 - **DRY_RUN:** `True` by default (`src/config.py:241,245-247`).
-- **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.3"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-collector.yml`, exports to `data-v2` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 on `1.2` found no economically significant signal, owner decision).
+- **Collector:** `src/collector/obi_collector.py` (`VERSION = "1.3"`, `CHUNK = 100`, `src/collector/titles_v1.txt` — 300 titles, 300s interval, `.github/workflows/obi-collector.yml`, exports to `data-v2` branch via `src/collector/export_data.sh`; 6-week `DRY_RUN` test 2026-10-08 to ~2026-11-19 on `1.2` found no economically significant signal, owner decision; collection of `data-v2` runs until 2027-02-17 00:00 UTC).
 - **Python runtime:** `.venv` Python 3.14.8; Docker runtime `python:3.13-slim` (`Dockerfile:44`).
 - **Clock:** `src/utils/clock.py` — единый подменяемый источник времени (`now_ts`, `monotonic_ts`, `now_utc`, `now_local`, `today_date`, `set_now`, `clear`, `frozen`) для бэктеста; без подмены делегирует напрямую системным часам (`time.time`, `time.monotonic`, `datetime.now`, `date.today`) в момент вызова.
 - **Price history recording:** `CycleOrchestrator._maybe_record_price_history` → `PriceHistoryDB.record_prices_batch` (`src/db/price_history/history.py`) пишет `best_ask > 0` из `ctx.agg_prices` (`source='dmarket'`, `recorded_at = clock.now_ts()`) по каждому названию не чаще `Config.PRICE_HISTORY_RECORD_INTERVAL_SEC` (300 с) за флагом `Config.PRICE_HISTORY_RECORDING_ENABLED = False` (выключено по умолчанию; в `docker-compose.vps.yml` включено, там только симуляция; для реальной торговли — по итогам бэктеста).
@@ -22,19 +22,19 @@ Current as of 2026-11-28 (HEAD `3a1174d`), dead-code removal 2026-12-02 (`58fc47
 
 ## Overview
 
-The DMarket Bot v18.0 is an **Order Book Imbalance (OBI) Demand-Based Trading System** for CS2 skins on the DMarket marketplace. 204 Python modules across 15+ packages, 30+ quantitative algorithms, 16 microstructure filters.
+The DMarket Bot v16.2 is a **bid/ask spread trading system** for CS2 skins on the DMarket marketplace: it buys only when the best bid is above the best ask by the sell fee plus the margin. 153 Python modules in `src/`. Most quantitative algorithms belong to the microstructure pipeline, which is off by default (`STRICT_MICROSTRUCTURE_FILTERS=False`).
 
 Key architectural properties:
-- **Primary signal**: OBI/OFI/Queue Imbalance (Gould & Bonart 2016, Cont et al. 2014)
+- **Entry condition**: `best_bid > best_ask × (1 + sell fee + margin)`; OBI/OFI/Queue Imbalance (Gould & Bonart 2016, Cont et al. 2014) neither start nor stop a buy, positive OFI raises the Kelly price limit
 - **Data source**: DMarket aggregated prices only (bid_count, ask_count, best_bid, best_ask)
 - **6-stage cycle pipeline**: Prepare → Scan → Prefetch → Evaluate → Execute → Postprocess
-- **16 active filters**: Spread entropy, PVC, dynamic liquidity, time filter, OBI risk-gate, OFI momentum, Z-score, peak avoidance, dynamic stop-loss, Kelly+OFI, GARCH+PVC, HMM+VPIN, Hawkes+entropy, demand expansion
+- **Demand score only** (does not affect a buy): spread entropy, PVC, dynamic liquidity, OBI risk-gate, OFI momentum, Z-score, peak avoidance. **Off by default**: HMM, VPIN, Hawkes. GARCH is not in the code
 
 ## Signal Sources v18
 
 | Source | Status | Used By | Notes |
 |--------|--------|---------|-------|
-| DMarket aggregated prices | **PRIMARY** | demand_strategy, filter | bid_count, ask_count, best_bid, best_ask |
+| DMarket aggregated prices | **PRIMARY** | filter, validations, demand_strategy | bid_count, ask_count, best_bid, best_ask |
 | DMarket targets-by-title | **ACTIVE** (2026-12-24: `get_ordinary_bid`) | `src/core/target_sniping/crossed_bids.py` | Лучшая заявка, под которую подходит любой экземпляр. Запрашивается, только если `best_bid` выше `best_ask`; заявки на особый float, паттерн или фазу не считаются |
 
 **Ранее:** внешние оракулы (`multi_source_oracle.py`, `csfloat_oracle.py`, `steam_oracle.py`, `waxpeer_oracle.py`) → заменено на DMarket-only логику (`agg_prices` в `filter.py`, `resale_prod.py`, `resale_pipeline.py`) в `2b8dcc0` (2026-08-05; архивация в `8e793a9` 2026-08-03, `WITHDRAWAL_FEE_RATE=0.0` в `25aad53` 2026-11-21, очистка остаточных комментариев и `*_API_KEY` в `cb70b75`–`36de495` 2026-11-25–2026-11-26). **Причина:** стратегия работает строго внутри DMarket по стакану OBI/OFI (решение владельца). **Подробности:** `CHANGELOG.md`, записи 2026-08-05 и 2026-11-26.
@@ -45,14 +45,12 @@ Key architectural properties:
 
 | Module | Callers | Status |
 |--------|---------|--------|
-| ewma | 5 | **ACTIVE** |
-| hawkes | 2 | **ACTIVE** |
+| ewma | 3 | **ACTIVE** |
+| hawkes | 1 | off by default (`STRICT_MICROSTRUCTURE_FILTERS`) |
 | bayesian_stats | 1 | **ACTIVE** |
-| hmm_regime | 1 | **ACTIVE** |
-| trend_strength | 1 | **ACTIVE** |
-| regime_detector | 3 | **ACTIVE** |
-| pair_trading | 0 | UNUSED (one-asset strategy) |
-| spread_optimizer | 0 | ORPHANED |
+| hmm_regime | 1 | off by default (`STRICT_MICROSTRUCTURE_FILTERS`) |
+| trend_strength | 1 | imported, no effect: `ranking.py` gets no price history |
+| regime_detector | 2 | **ACTIVE** |
 
 **Ранее (2026-12-14):** `sell_optimizer`, `info_theory`, `thompson_sampling`, `sliding_window` (ORPHANED) удалены вместе с мёртвыми функциями и путями без данных (multi-level OBI, slippage, Slippage-at-Risk, OFI-блок конвейера, smart reprice) — список и проверки в `research/dmarket-backtest-plan-2026-12-14.md` (локальный, не в git).
 
@@ -62,8 +60,8 @@ Key architectural properties:
 
 | Module | Callers | Status |
 |--------|---------|--------|
-| obi | 4 | **ACTIVE** |
-| signals | 4 | **ACTIVE** |
+| obi | 5 | **ACTIVE** |
+| signals | 1 | off by default (`COMPOSITE_SCORE_ENABLED`) |
 | volatility | 4 | **ACTIVE** |
 | volume | 3 | **ACTIVE** |
 
@@ -87,7 +85,7 @@ Key architectural properties:
 │  │  1. Prepare   — balance, state reconciliation              │ │
 │  │  2. Scan      — aggregated prices, cheapest listings       │ │
 │  │  3. Prefetch  — bulk fees (customized-fees), pump detect   │ │
-│  │  4. Evaluate  — 30+ filters, Kelly, value detection        │ │
+│  │  4. Evaluate  — risk, Kelly, spread gate, value detection  │ │
 │  │  5. Execute   — slippage check + buy                       │ │
 │  │  6. Postproc  — auto-resale, reprice, telemetry            │ │
 │  └────────────────────────────────────────────────────────────┘ │
@@ -104,17 +102,17 @@ Key architectural properties:
 ```
 src/
 ├── __main__.py                    # Entry point
-├── config.py                      # Pydantic BaseSettings (~415 lines)
+├── config.py                      # Pydantic BaseSettings (~470 lines)
 ├── inventory_manager.py           # DMarket inventory sync
 │
 ├── core/                          # Application infrastructure + trading engine
 │   ├── target_sniping/            # MAIN TRADING LOOP (20+ mixin files)
 │   │   ├── core.py                # SnipingLoop — main class, 10 mixins
 │   │   ├── cycle_orchestrator.py  # 6-stage pipeline orchestration
-│   │   ├── filter.py              # Candidate filtering (30+ checks)
-│   │   ├── filter_evaluator.py    # Per-candidate evaluation logic
-│   │   ├── microstructure_pipeline.py  # OBI/OFI/VWAP/VPIN/Hawkes/Bollinger/DEMA/MACD/Hurst
-│   │   ├── validations.py         # Standalone validation checks (520 lines)
+│   │   ├── filter.py              # Candidate filtering (risk, Kelly, spread gate)
+│   │   ├── buy_decision.py        # Profit checks, caps, Kelly sizing
+│   │   ├── microstructure_pipeline.py  # OBI/VWAP/VPIN/Hawkes/Bollinger/DEMA/MACD/Hurst (off)
+│   │   ├── validations.py         # Standalone validation checks (404 lines)
 │   │   ├── ranking.py             # Spread ranking + regime + trend
 │   │   ├── pricing.py             # Price calculations (float, pattern, fade)
 │   │   ├── execution.py           # Buy execution + slippage check
@@ -133,17 +131,13 @@ src/
 │   ├── daily_briefing.py          # Daily P&L + risk report
 │   ├── event_shield.py            # Event-driven trading shield
 │   ├── held_money.py              # Is the sale money DMarket holds inside `usd` of the balance
-│   ├── supply_tracking.py         # Supply monitoring
-│   ├── limit_orders.py            # Limit order management
 │   ├── live_shadow.py             # Shadow trading engine
 │   ├── shadow_engine.py           # Shadow/Paper trading engine
-│   ├── config_manager.py          # Runtime config reloader
 │   └── ...
 │
 ├── analysis/                      # Market microstructure + quantitative algorithms
 │   ├── algo_pack/                 # algorithm modules (see Reachability Table)
 │   │   ├── hmm_regime.py          # HMM 4-state regime detection
-│   │   ├── pair_trading.py        # Pair trading (cointegration)
 │   │   ├── hawkes.py              # Hawkes process (frenzy detection)
 │   │   ├── ewma.py                # EWMA + DEMA/MACD + adaptive Kelly
 │   │   ├── bayesian_stats.py      # Beta win-rate distribution
@@ -202,13 +196,10 @@ src/
 │   ├── notify_settings.py         # Report switches and quiet hours (/notify)
 │   └── control_bot/               # Full Telegram bot (24 files)
 │
-├── utils/                         # Vault, health server, charts, etc.
-├── reflexion/                     # State/Snapshot with rollback
-├── sandbox/                       # Bash sandbox
-├── cot_audit/                     # Chain-of-thought audit
-└── integration/                   # Agent facade (unified interface)
+├── collector/                     # Snapshot collector for the backtest
+└── utils/                         # Vault, health server, charts, etc.
 
-backtest/                          # Offline backtest v2 harness (no network, 11 files + keys/)
+backtest/                          # Offline backtest v2 harness (no network; main files, all of them — backtest/AGENTS.md)
 ├── __init__.py
 ├── fake_client.py                 # Strict offline DMarket client + _FeesMixin
 ├── decision_log_buffer.py         # decision_logs written once per tick (result-preserving)
@@ -234,10 +225,10 @@ flowchart TD
     AggDict -->|Prices| Filter[filter.py]
     
     subgraph Target Sniping Core
-        Filter -->|has_intra_spread, velocity gate| Strategy[demand_strategy.py]
-        Strategy -->|OBI/OFI| Risk[risk_manager.py]
+        Filter -->|no spread: demand score only| Strategy[demand_strategy.py]
+        Filter -->|price, equity| Risk[risk_manager.py]
         Risk -.->|pre/post trade checks| Exec
-        Strategy -->|Approved Offers| Exec[execution.py]
+        Filter -->|Approved Offers| Exec[execution.py]
         Exec -->|buy| API
     end
 
@@ -253,8 +244,8 @@ flowchart TD
 | **DMarket API** | External marketplace endpoints | JSON responses containing `best_bid` / `best_ask` |
 | **dmarket_parser.py** | JSON parsing (Python) | Reads raw JSON/dict, outputs Python dicts (`best_bid`, `best_ask`) |
 | **aggregated_prices** | In-memory cache | Holds current parsed prices (`best_bid`, `best_ask`) |
-| **filter.py** | Pre-trade filtering | Reads `best_bid`/`best_ask`, filters via `has_intra_spread`, `velocity gate` |
-| **demand_strategy.py** | OBI/OFI logic & selection | Reads filtered prices, outputs target items to snipe |
+| **filter.py** | Pre-trade filtering | Reads `best_bid`/`best_ask`, filters via risk gate, Kelly, `has_intra_spread` and profit checks; returns the buy |
+| **demand_strategy.py** | OBI/OFI demand score | Reads prices and counts, returns a score; does not start or stop a buy |
 | **execution.py** | API execution (buy, batch) | Reads targets, calls API, writes trade results to orchestrator |
 | **risk_manager.py** | Safety gates | Binary pass/block on pre-trade, halts on post-trade limits |
 | **cycle_orchestrator.py**| Orchestration | Reads trade results, orchestrates cycles and persistence |
@@ -272,7 +263,7 @@ flowchart TD
 - **Slippage Fallback (50edab6)**: Fallback to `current_listings[0]` allowed wrong prices to slip through. Fixed via fail-closed (`return None`).
 - **DRY_RUN Risk Code**: `adjusted_size_usd` continuous-math soft adjustments have no effect in PROD, as assets are indivisible and PROD `pre_trade_check` is a binary block.
 
-## Filter Pipeline (30+ stages)
+## Filter Pipeline
 
 ```
 Pre-validation     — title/itemId/price check, duplicate, locked, min price
@@ -281,23 +272,22 @@ Budget & balance   — effective_balance check
 Dynamic price cap  — max($5 floor, effective_balance × 10%)
 Risk gate          — drawdown freeze, daily loss, pump blacklist
 Kelly sizing       — Bayesian + EWMA adaptive (Half Kelly 50%)
-Microstructure     — OBI, OFI, VWAP, CVD, VPIN, adverse selection,
-                     vol regime, roll spread, Hawkes, Bollinger, DEMA,
-                     MACD, Hurst, HMM, slippage-at-risk, volume profile
-Liquidity gate     — minimum liquidity threshold
+Microstructure     — OFF by default (STRICT_MICROSTRUCTURE_FILTERS): OBI, VWAP, CVD,
+                     VPIN, adverse selection, vol regime, roll spread, Hawkes,
+                     Bollinger, DEMA, MACD, Hurst, HMM
+Liquidity gate     — daily spend limit; the sales filter is OFF (USE_LIQUIDITY_FILTER)
 Crash detection    — market crash signals
 Wash trading       — wash trade pattern detection
 Volatility         — volatility validation
-Order book depth   — depth analysis
-Spread gate        — intra-spread (DMarket-internal only; **Ранее:** oracle-валидация в `filter.py` → заменено на DMarket `agg_prices` в `2b8dcc0` 2026-08-05; комментарии обновлены в `cb70b75` 2026-11-25)
-List price calc    — DMarket best_bid / Avellaneda-Stoikov
+Spread gate        — the only entry condition: best_bid > best_ask + sell fee + margin, and the spread is at least 1.3 of the fee (DMarket-internal only; **Ранее:** oracle-валидация в `filter.py` → заменено на DMarket `agg_prices` в `2b8dcc0` 2026-08-05; комментарии обновлены в `cb70b75` 2026-11-25)
+List price calc    — DMarket best_bid; Avellaneda-Stoikov is OFF (AS_ENABLED)
 Value detection    — float premium, dirty BS, filler demand,
                      pattern/phase, sticker value, float-date
 Min margin check   — list_price < 1.02 × base → reject
-Fee evaluation     — buy + sell + withdrawal fees
+Fee evaluation     — sell + withdrawal fees (the buyer pays none)
 Saturation         — max same-item holdings
 Lock-aware cap     — ≤80% capital in trade-lock
-Composite score    — reject if < 0.2
+Composite score    — OFF by default; reject if < 0.2
 ```
 
 ## API Endpoints (Verified)
@@ -330,17 +320,16 @@ All 30 operations of the spec with units and limits: [DMARKET_API_FULL_SPEC.md](
 | Instrument | Description |
 |------------|-------------|
 | Half Kelly (50%) | `f* = win_rate - (1 - win_rate) / win_loss_ratio` |
-| Confidence-Weighted Kelly | Kelly with GARCH vol + HMM regime + entropy |
-| Fee-Aware Stop-Loss | Includes sell fees in loss calculation |
+| Confidence-Weighted Kelly | Kelly with Bayesian win rate, EWMA volatility and positive OFI |
+| Fee-Aware Stop-Loss | Fires when the lowest ask is 5% below the buy price (`STOP_LOSS_PCT` 10 minus 5 points kept for the fee); the offer never loses more than 15% after the real fee |
 | Fee-Aware Take-Profit | Includes sell fees in profit calculation |
-| Drawdown Freeze | Stop buys at >15% drawdown from peak |
+| Drawdown Freeze | Stop buys at >15% drawdown from peak; the soft halt stops them from 5% |
 | Pump Detector | 15% spike/1h → 24h blacklist |
 | Lock-Aware Cap | ≤80% capital in trade-lock |
-| Capital Velocity | Min 0.5× turnover/week |
-| HMM CRISIS Gate | Hard block all buys at CRISIS regime |
-| Capital Ledger | Atomic balance reservation |
+| Capital Velocity | OFF by default (`CAPITAL_VELOCITY_ENABLED`); min 0.5× turnover/week |
+| HMM CRISIS Gate | OFF by default (`STRICT_MICROSTRUCTURE_FILTERS`); hard block of all buys at CRISIS regime |
 | State Reconciliation | Virtual vs real inventory sync |
-| Portfolio Concentration | Collection + category + item limits |
+| Portfolio Concentration | Item limit only (`MAX_SAME_ITEM_HOLDINGS` = 3) |
 
 ## Execution Safety
 
@@ -364,7 +353,7 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 
 ## Backtest v2 (offline)
 
-Офлайн-харнесс для прогона реальной логики бота по замороженным снимкам `snap_*` / `ticks_*` (`csv.gz`) без сетевых запросов (`6f4f6c47`, 2026-12-06). На старых снимках (2026-10-08 — 2026-11-19) прогоны были, например bt-v2 и bt-v3; полный список — в `backtest/past_attempts.py`. На `data-v2` стратегия не запускалась: это будет после утверждения критериев.
+Офлайн-харнесс для прогона реальной логики бота по замороженным снимкам `snap_*` / `ticks_*` (`csv.gz`) без сетевых запросов (`6f4f6c47`, 2026-12-06). На старых снимках (2026-10-08 — 2026-11-19) прогоны были, например bt-v2 и bt-v3; полный список — в `backtest/past_attempts.py`. На `data-v2` стратегия не запускалась: это будет после 2027-02-17 00:00 UTC и утверждения критериев владельцем, один прогон.
 
 ### Модули (`backtest/`)
 
@@ -377,25 +366,23 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 | `backtest/history_index.py` | O6: копия `price_history` в памяти процесса бэктеста; `get_recent_prices` с семантикой SQL (`recorded_at > cutoff`, `ORDER BY recorded_at DESC`, равные метки — в порядке вставки), запись по-прежнему в SQLite |
 | `backtest/run_one.py` | Изолированный запуск одного прогона (`python -I -B`) |
 | `backtest/metrics.py` | Сетка P&L (`FEE_GRID = (0.02, 0.05, 0.07, 0.10)` × `bid`/`ask`), закрытые и открытые позиции отдельно, линейные перцентили (`method="linear"`), cluster bootstrap по `title` (`BOOTSTRAP_B = 10000`, `BOOTSTRAP_SEED = 20261205`), дельты режимов, детерминированный Markdown |
-| `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе; режимы `--cell` и `--aggregate-from` (P4) |
+| `backtest/run_matrix.py` | Оркестратор матрицы `4 × 2` (`MODES = ("M0", "M1", "M1-E3", "M1-S0")` × `BALANCES = (43.0, 1000.0)`), каждый прогон в отдельном подпроцессе; режимы `--cell` и `--aggregate-from` (P4). Константы — `backtest/matrix_config.py`, ворота — `backtest/matrix_gates.py`, отчёт — `backtest/matrix_report.py` |
 | `backtest/collected_data.py` | Собранные продажи и комиссии (`sales_*`, `fees_*`, `run_*`), видимые с конца запуска сборщика (`visibility="end"`) или с его начала (`"start"`, чувствительность) |
 | `backtest/signal_metrics.py` | M1 (доходность минус рынок остальных названий) и M2 (чистая доходность), единица — название, поправка Бенджамини–Хохберга, вывод `yes` / `no` / `not enough data`; без `--rho` (интервал M1) и `--rho-raw` (интервал M2) вывода нет |
 | `backtest/past_attempts.py` | Прошлые прогоны на реальных данных с источником и статусом; выводятся в отчёте матрицы и `signal_metrics` |
 | `backtest/price_dispersion.py` | σ и две ρ только по ценам, до первого прогона: `rho` без общего движения рынка (для M1), `rho_raw` с ним (для M2); на собранных данных требует утверждённые критерии и их sha256 |
 | `backtest/maker_scheme.py`, `backtest/maker_run.py` | Вариант C: покупка заявкой, продажа с витрины (исследование) |
-| `backtest/requirements-bt.lock` | Точные версии зависимостей для прогонов бэктеста (P4): `uv pip freeze` venv Deck, 210 пакетов; ограничения для `-r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock` |
+| `backtest/requirements-bt.lock` | Точные версии зависимостей для прогонов бэктеста (P4): 113 пакетов из `requirements.txt` и `requirements-dev.txt`; ограничения для `-r requirements.txt -r requirements-dev.txt -c backtest/requirements-bt.lock` |
 | `backtest/synth_repo.py` | Синтетический репозиторий снимков (2 названия, 6 тиков прогрева, перевёрнутый тик покупки, выход через 168 ч): `python -B -m backtest.synth_repo OUT_DIR` → `OUT_DIR/syn_repo`, `synth.json` (`data_commit`, `tree_hash`, `files_count`), `titles.json`; используется тестами `test_run_matrix.py` и синтетическим прогоном на GitHub. Не реальные данные |
 | `backtest/keys/bt-results-2CC1E58E.pub.asc` | Открытый ключ GnuPG владельца (отпечаток `2CC1E58EC479DFC26C4055AC72DC5F1B8692F15F`, подключ шифрования cv25519 `DF5A07A444726162FA8864AE69F6D8AEA8F5BACD`, до 2028-12-07) для шифрования результатов ячеек на GitHub; закрытый ключ только на Deck |
 | `backtest/bench.py` | Ручной синтетический бенчмарк (300 titles × 120 ticks: 60 warmup + 60 trading), запускающий `backtest/run_one.py` в изолированных подпроцессах |
 
 ### Изоляция процесса (`backtest/run_one.py`)
 
-- **Явное окружение:** `build_isolated_env` (`backtest/run_one.py:50-72`) формирует минимальный словарь окружения (`PATH`, `HOME`, `TZ="Europe/Bucharest"`, `PYTHONHASHSEED="0"`, `DMARKET_DATA_DIR`, `DRY_RUN="true"`, `TRADE_LOCK_HOURS="168"`, `PRICE_HISTORY_RECORDING_ENABLED`, `SEASONAL_TIMING_ENABLED`) без наследования секретов.
+- **Явное окружение:** `build_isolated_env` (`backtest/run_one.py:80-104`) формирует минимальный словарь окружения (`PATH`, `HOME`, `TZ="Europe/Bucharest"`, `PYTHONHASHSEED="0"`, `DMARKET_DATA_DIR`, `DRY_RUN="true"`, `TRADE_LOCK_HOURS="168"`, `PRICE_HISTORY_RECORDING_ENABLED`, `SEASONAL_TIMING_ENABLED`) без наследования секретов.
 - **Блокировка `dotenv`:** `_install_dotenv_guards` (`backtest/run_one.py:34-37`) подменяет `dotenv.load_dotenv` и `dotenv.dotenv_values` до импорта `src.*`.
-- **Временный каталог данных:** `_prepare_isolated_workdir` (`backtest/run_one.py:75-98`) переводит `cwd` и `DMARKET_DATA_DIR` во временный каталог (репозиторный `data/` не затрагивается).
-- **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:101-122`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
-
-### Ускорение: индекс истории цен (O6)
+- **Временный каталог данных:** `_prepare_isolated_workdir` (`backtest/run_one.py:107-130`) переводит `cwd` и `DMARKET_DATA_DIR` во временный каталог (репозиторный `data/` не затрагивается).
+- **Пост-импортная проверка:** `_verify_post_import_isolation` (`backtest/run_one.py:133-155`) проверяет отсутствие имён из `SECRET_ENV_NAMES`, `Config.DMARKET_SECRET_KEY is None`, `Config.DRY_RUN is True` и подмену `src.utils.vault.load_dotenv`.
 
 ### Ускорение: пакетная запись `decision_logs`
 
@@ -409,6 +396,8 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 
 - `BacktestConfig.native_hmm` (по умолчанию `False`); `backtest/run_one.py` передаёт `True` только для `M1-ALL` и `M1-ALLC`. `backtest/hmm_native.py` на время прогона заменяет `HMMRegimeDetector.calibrate` версией из `backtest/hmm_rs/hmm.rs` (один файл без зависимостей, команда сборки — в docstring `hmm_native.py`). Библиотеки нет — работает Python, в логе предупреждение. Перед установкой обе версии сверяются побитово, при расхождении прогон останавливается. При правке `hmm_regime.py` менять и `hmm.rs`. Бот и `src/` Rust не используют. Тесты: `tests/backtest/test_hmm_native.py` (без `rustc` пропускаются).
 
+### Ускорение: индекс истории цен (O6)
+
 - `BacktestConfig.history_index` (по умолчанию `False`); `backtest/run_one.py` всегда передаёт `history_index=True`. На время прогона `HistoryIndex` (`backtest/history_index.py`) подменяет у экземпляра `price_db` три метода: `record_prices_batch` (запись в SQLite + в копию), `get_recent_prices` (из копии под `_db_lock`), `cleanup_old_prices` (удаление в SQLite + в копии); после прогона подмена снимается. Остальные чтения `price_history` идут в SQLite; `src/` не изменён. В результат пишутся `history_index` и `history_index_ties` (число равных меток времени у одного названия; ожидается 0).
 - **Ранее:** в режимах M1 каждый тик `PumpDetector.check_price` (`src/risk/pump_detector.py:219`) читал `get_recent_prices(title, days=2)` из SQLite для всех 300 названий (`cycle_orchestrator.py:420-424`); профиль P1 (py-spy, 2026-12-07): ≈ 61% времени, ≈ 2.8 с на торговый тик, прогноз прогона M1 ≈ 6.3 ч → заменено 2026-12-08 (запись `CHANGELOG.md` «Backtest: in-memory price_history index (O6)»). **Причина:** лимит 6 ч на job GitHub Actions и оговорка O6 (ускорения только в `backtest/`, только сохраняющие результат). Тесты: `tests/backtest/test_history_index.py` (совпадение с SQL на случайных последовательностях, в т.ч. с равными метками; JSON прогона M1 с индексом и без — одинаков).
 
@@ -419,45 +408,45 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 - Сознательные расхождения с Deck: 300 названий (D10); `TRADE_LOCK_HOURS=168` (D6) с 2026-12-17 совпадает с `src/config.py`. Самоанализ (`scheduler.py:236-237`) вне `run_cycle` не моделируется — `MIN_SPREAD_PCT` весь прогон 1.5.
 - **Ранее:** бэктест шёл с `Config` по умолчанию (`MIN_SPREAD_PCT=6.0`, `MAX_SAME_ITEM_HOLDINGS=3`, `PRICE_RANGE_SCAN_ENABLED=True`) → заменено 2026-12-06 (запись `CHANGELOG.md` «Backtest: Deck configuration profile (O5 v2)»). **Причина:** решение владельца бэктестить конфигурацию бота на Deck; из 10 расхождений `.env` Deck на путь покупки влияют три поля (оговорка O5 v2). Тесты: `tests/backtest/test_config_profile.py`.
 
-### Ворота `run_matrix` (`backtest/run_matrix.py:87-139`)
+### Ворота `run_matrix` (`backtest/matrix_gates.py:38-90`)
 
 Перед чтением содержимого снимков `_run_preflight_gates` проверяет:
-1. Флаг однократного запуска `--i-understand-single-run` (`run_matrix.py:102-103`).
-2. Новый `--out-dir` (каталог не должен существовать, `run_matrix.py:105-106`).
-3. Чистое рабочее дерево (`git status --porcelain` пуст, `run_matrix.py:111-117`).
-4. `HEAD == tag bt-v4` (`REQUIRED_TAG = "bt-v4"`, `run_matrix.py:40,119-126`); для `--cell` тег задаёт `--required-tag` (`bt-v4` или `bt-v4-probe`, `CELL_TAGS`, `run_matrix.py:41`).
-5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `run_matrix.py:129-132`).
-6. Число файлов снимков (`len(paths) == --expect-files`, `run_matrix.py:134-137`).
+1. Флаг однократного запуска `--i-understand-single-run` (`matrix_gates.py:53-54`).
+2. Новый `--out-dir` (каталог не должен существовать, `matrix_gates.py:56-57`).
+3. Чистое рабочее дерево (`git status --porcelain` пуст, `matrix_gates.py:62-68`).
+4. `HEAD == tag bt-v4` (`REQUIRED_TAG = "bt-v4"`, `matrix_config.py:13`, `matrix_gates.py:70-77`); для `--cell` тег задаёт `--required-tag` (`bt-v4`, `bt-v4-probe`, `bt-s2-before`, `bt-s2-after`, `bt-sig-a`, `bt-sig-ab`; `CELL_TAGS`, `run_matrix.py:63`).
+5. Хэш дерева снимков (`tree_hash == --expect-tree-hash`, `matrix_gates.py:79-83`).
+6. Число файлов снимков (`len(paths) == --expect-files`, `matrix_gates.py:85-88`).
 
-- **Ранее:** `REQUIRED_TAG = "bt-v1"` → стало `"bt-v2"` 2026-12-08 (запись `CHANGELOG.md` «Backtest: matrix cells and aggregation for GitHub Actions (P4)»). **Причина:** официальный прогон матрицы идёт на коде с O5 v2 + O6 + P4 (тег `bt-v1` = `e5499f3f`, до O6); план `research/dmarket-bt-github-speedup-plan-2026-12-07.md`.
+- **Ранее:** `REQUIRED_TAG = "bt-v1"` → стало `"bt-v2"` 2026-12-08 (запись `CHANGELOG.md` «Backtest: matrix cells and aggregation for GitHub Actions (P4)»). **Причина:** официальный прогон матрицы идёт на коде с O5 v2 + O6 + P4 (тег `bt-v1` = `e5499f3f`, до O6); план `research/dmarket-bt-github-speedup-plan-2026-12-07.md` (файл не сохранился).
 - **Ранее:** `REQUIRED_TAG = "bt-v2"`, `EXPECTED_DATASET_SHA256 = 2207734d…fccd` → стало `"bt-v3"` и `4f6bebcc…26cd` 2026-12-11. **Причина:** в движке бэктеста изменена формула денег (списываются все купленные строки, не только `idle`) и оценка капитала по тикам (учитываются `listed`/`selling`), поэтому результаты `bt-v2` с новыми несравнимы; прежний ожидаемый sha256 не совпадал ни с `sha256_manifest`, ни с `sha256_concat` (отчёт bt-v2: `Matches expected sha256 … False`), новое значение — `sha256_manifest` из манифестов всех ячеек bt-v2.
 - **Ранее:** `REQUIRED_TAG = "bt-v3"` → стало `"bt-v4"` 2026-12-11 (O3b). В `bt-v3` бэктест покупал на перевёрнутых тиках (O3: ask < bid), поэтому результаты `bt-v3` с `bt-v4` несравнимы.
 - O3b (2026-12-11): `BUY_INVERTED = False` в `run_matrix.py` — на тиках ask < bid фейковый клиент не выставляет оффер (в данных до сборщика 1.3 такой ask — P2P-цена); `run_one --no-buy-inverted`; ключ `buy_inverted` в манифесте (входит в `MANIFEST_IDENTITY_KEYS`). Выходы и оценка капитала перевёрнутые тики и раньше игнорировали (`is_valid_quote`).
-- Ограничение датасета `ed8c5f6d` (2026-12-13): `get_aggregated_prices` фейкового клиента отдаёт ask снимка как есть, а в снимках сборщика до 1.3 он включает P2P. Бот шлёт `includeP2p: false` (спецификация `docs.dmarket.com/v1/swagger.html`, сверено 2026-12-13: «filter.includeP2p: Optional, defaults to true. offerBestPrice and offerCount include active P2P listings … Send false for DMarket offers only.»). Живой ответ `logs/api/20261211-132022_aggregated-prices.json` на 5 предметах: ask DMarket выше ask с P2P на всех пяти (с P2P → без P2P, центы: 86→120, 52→89, 80→282, 71→298, 50→143); на трёх перевёрнутых с P2P предметах офферы DMarket есть и стоят выше бида (282/7 шт. при биде 182, 298/1454 при 238, 143/304 при 91). Восстановить ask DMarket из снимков нельзя (признака P2P в них нет), поэтому ask в бэктесте на `ed8c5f6d` занижен; на перевёрнутых тиках покупку P2P-листинга исключает только O3b. Данные без P2P — только у сборщика 1.3 (`INCLUDE_P2P = False`, `src/collector/obi_collector.py:34`).
+- Ограничение датасета `ed8c5f6d` (2026-12-13): `get_aggregated_prices` фейкового клиента отдаёт ask снимка как есть, а в снимках сборщика до 1.3 он включает P2P. Бот шлёт `includeP2p: false` (спецификация `docs.dmarket.com/v1/swagger.html`, сверено 2026-12-13: «filter.includeP2p: Optional, defaults to true. offerBestPrice and offerCount include active P2P listings … Send false for DMarket offers only.»). Живой ответ `logs/api/20261211-132022_aggregated-prices.json` на 5 предметах: ask DMarket выше ask с P2P на всех пяти (с P2P → без P2P, центы: 86→120, 52→89, 80→282, 71→298, 50→143); на трёх перевёрнутых с P2P предметах офферы DMarket есть и стоят выше бида (282/7 шт. при биде 182, 298/1454 при 238, 143/304 при 91). Восстановить ask DMarket из снимков нельзя (признака P2P в них нет), поэтому ask в бэктесте на `ed8c5f6d` занижен; на перевёрнутых тиках покупку P2P-листинга исключает только O3b. Данные без P2P — только у сборщика 1.3 (`INCLUDE_P2P = False`, `src/collector/obi_collector.py:39`).
 
 ### Ячейки и сборка отчёта (P4)
 
-- `--cell NAME` (`execute_cell`, `run_matrix.py:398`): те же ворота, один прогон ячейки из `CELLS` (`M0_43` … `M1-S0_1000`, `run_matrix.py:44`) → `runs/NAME.json` и `runs/NAME.manifest.json` (sha256 JSON, `data_commit`, `tree_hash`, `files_count`, sha256 датасета, `code_head`, `code_tag`, `buy_inverted`, `synthetic_test`, версия/сборка Python, платформа, версия SQLite, `elapsed_s`). `buy_inverted` в манифест пишется из JSON прогона; если он не равен `BUY_INVERTED`, ячейка останавливается до записи манифеста (2026-12-13, находка аудита: флаг `--no-buy-inverted` мог не дойти до `run_one`).
-- `--aggregate-from DIR` (`aggregate_cells`, `run_matrix.py:482`): те же ворота; ищет `*.manifest.json` в любой вложенности; требует ровно 8 ячеек без дублей, sha256 каждого JSON = манифест, поля `MANIFEST_IDENTITY_KEYS` (`run_matrix.py:47`) одинаковы во всех ячейках и совпадают с аргументами и локальным `HEAD`, `buy_inverted` в JSON каждой ячейки равен манифесту; пишет `report.json`, `report.md`, `cells_manifest.json`.
-- Отчёт собирает одна функция `_build_matrix_report` (`run_matrix.py:325`) для обоих путей; `python_version` в сводном отчёте берётся из манифестов. Тест: сводный отчёт из 8 ячеек байт-в-байт равен отчёту последовательной матрицы.
+- `--cell NAME` (`execute_cell`, `run_matrix.py:282`): те же ворота, один прогон ячейки из `CELLS` (`M0_43` … `M1-S0_1000`, `matrix_config.py:14`) → `runs/NAME.json` и `runs/NAME.manifest.json` (sha256 JSON, `data_commit`, `tree_hash`, `files_count`, sha256 датасета, `code_head`, `code_tag`, `buy_inverted`, `synthetic_test`, версия/сборка Python, платформа, версия SQLite, `elapsed_s`). `buy_inverted` в манифест пишется из JSON прогона; если он не равен `BUY_INVERTED`, ячейка останавливается до записи манифеста (2026-12-13, находка аудита: флаг `--no-buy-inverted` мог не дойти до `run_one`).
+- `--aggregate-from DIR` (`aggregate_cells`, `run_matrix.py:379`): те же ворота; ищет `*.manifest.json` в любой вложенности; требует ровно 8 ячеек без дублей, sha256 каждого JSON = манифест, поля `MANIFEST_IDENTITY_KEYS` (`run_matrix.py:72`) одинаковы во всех ячейках и совпадают с аргументами и локальным `HEAD`, `buy_inverted` в JSON каждой ячейки равен манифесту; пишет `report.json`, `report.md`, `cells_manifest.json`.
+- Отчёт собирает одна функция `_build_matrix_report` (`matrix_report.py:95`) для обоих путей; `python_version` в сводном отчёте берётся из манифестов. Тест: сводный отчёт из 8 ячеек байт-в-байт равен отчёту последовательной матрицы.
 - `--cell` и `--aggregate-from` взаимоисключающие; без них — прежний последовательный прогон всех 8 ячеек.
-- `--required-tag` (P4b, только с `--cell`): `bt-v4` (по умолчанию) или `bt-v4-probe` — пробный прогон на GitHub (реальные `M0_43`, `M1_43` до официального). Ворота проверяют `HEAD == <тег>^{commit}`, в манифест пишется `code_tag=<тег>`; сборка принимает только `bt-v4`, поэтому ячейки пробы в официальный отчёт не попадут.
+- `--required-tag` (P4b, только с `--cell`): `bt-v4` (по умолчанию), `bt-v4-probe` — пробный прогон на GitHub (реальные `M0_43`, `M1_43` до официального), `bt-s2-*` — этап 2 аудита алгоритмов, `bt-sig-*` — проверка сигнала на `data-v2`. Ворота проверяют `HEAD == <тег>^{commit}`, в манифест пишется `code_tag=<тег>`; сборка принимает только `bt-v4`, поэтому ячейки пробы в официальный отчёт не попадут.
 - **Ранее:** `--cell` требовал только тег `bt-v2` → стало: `--required-tag` 2026-12-08 (запись `CHANGELOG.md` «Backtest: probe tag and synthetic data module for GitHub runs (P4b)»). **Причина:** push тега `bt-v2` запускает официальный прогон, поэтому проба на реальных данных под тегом `bt-v2` невозможна; решение владельца 2026-12-08 («Флаг тега в коде»).
 
 ### Прогон матрицы на GitHub Actions (P5)
 
-- Workflow `.github/workflows/backtest-matrix.yml` (2026-12-08, фраза владельца «разрешаю: правка .github/workflows»). Запуск только push тега: `bt-v4-synth` — 8 ячеек на синтетике (`backtest/synth_repo.py`, job `synth-repo` строит один репозиторий данных и передаёт его артефактом), `bt-v4-probe` — реальные `M0_43` и `M1_43` с `--required-tag bt-v4-probe`, `bt-v4` — официальные 8 ячеек (до 2026-12-11 — `bt-v2*`, затем `bt-v3*`). Без `workflow_dispatch` и расписания; `permissions: contents: read`; секретов нет.
+- Workflow `.github/workflows/backtest-matrix.yml` (2026-12-08, фраза владельца «разрешаю: правка .github/workflows»). Запуск только push тега: `bt-v4-synth` — 8 ячеек на синтетике (`backtest/synth_repo.py`, job `synth-repo` строит один репозиторий данных и передаёт его артефактом), `bt-v4-probe` — реальные `M0_43` и `M1_43` с `--required-tag bt-v4-probe`, `bt-v4` — официальные 8 ячеек (до 2026-12-11 — `bt-v2*`, затем `bt-v3*`), `bt-s2-before` и `bt-s2-after` — `M1_1000` и `M1-ALL_1000`. Без `workflow_dispatch` и расписания; `permissions: contents: read`; секретов нет.
 - Ячейка: checkout тега (actions на полных SHA, `persist-credentials: false`) → тег = HEAD, чистое дерево → для реальных данных `git fetch --depth=1` коммита `ed8c5f6d…`, tree `2bd628d7…`, 510 файлов → Python 3.14.8 → venv в `$RUNNER_TEMP` с `-c backtest/requirements-bt.lock` и сверкой `pip freeze` с lock → `run_matrix --cell` (вывод только в лог-файл) → в сводку job только манифест (ячейка, тег, коммит, sha256 JSON, версии, время) → JSON и лог шифруются открытым ключом `backtest/keys/bt-results-2CC1E58E.pub.asc` → артефакт `<вид>-<ячейка>`: `.gpg` + манифест, хранение 7 дней.
 - Сборка отчёта — на Deck: `gh run download`, расшифровка `<ячейка>.json.gpg` → `<ячейка>.json` рядом с манифестом, `run_matrix --aggregate-from` (для синтетики — `--synthetic-test --repo-root <synth>/syn_repo` из артефакта `synth-repo`).
 - Правило «единственный прогон»: официальный — первый прогон по тегу `bt-v4`; Re-run только при сбое инфраструктуры и до просмотра результатов.
 
 ### Синтетический режим
 
-Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v4` (`run_matrix.py:109-111`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`run_matrix.py:178`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `run_matrix.py:38,99-100`).
+Флаг `--synthetic-test` в `backtest/run_matrix.py` отключает проверки чистого дерева и тега `bt-v4` (`matrix_gates.py:62`), помечает Markdown-отчёт заголовком `SYNTHETIC — НЕ РЕЗУЛЬТАТ` (`matrix_report.py:48`) и запрещён при `--data-commit`, равном `FROZEN_REAL_DATA_COMMIT` (`ed8c5f6d512bb9e59d7dba2b1857efcb286ed994`, `matrix_config.py:11`, `matrix_gates.py:50-51`).
 
 ### Тесты
 
-- `tests/backtest/` — 7 файлов, 61 тест (`test_backtest_v2.py`, `test_backtest_metrics.py`, `test_fast_sleep.py`, `test_run_matrix.py`, `test_config_profile.py`, `test_history_index.py`, `test_bt_lock.py`).
+- `tests/backtest/` — 24 файла, 196 тестов (2027-01-01); список — `ls tests/backtest/`.
 
 ---
 
@@ -467,7 +456,7 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 |------|---------|
 | `src/core/target_sniping/core.py` | Main SnipingLoop (10 mixins) |
 | `src/core/target_sniping/cycle_orchestrator.py` | 6-stage pipeline |
-| `src/core/target_sniping/filter.py` | 30+ filter evaluation |
+| `src/core/target_sniping/filter.py` | Candidate evaluation: risk, Kelly, spread gate |
 | `src/core/target_sniping/execution.py` | Buy execution + slippage check |
 | `src/core/target_sniping/position_guard.py` | Fee-aware stop-loss/take-profit |
 | `src/api/dmarket_api_client/targets.py` | PATCH /exchange/v1/offers-buy |
@@ -480,4 +469,4 @@ Since 2026-12-24 `src/api/dmarket_api_client/user_targets.py` can list, create a
 
 ---
 
-🦅 *DMarket Quantitative Engine | v16.2 Architecture | 2026-07-22*
+🦅 *DMarket Quantitative Engine | v16.2 Architecture | 2027-01-01*

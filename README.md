@@ -2,15 +2,15 @@
 
 # DMarket Quantitative Engine
 
-Актуально на 2026-12-19 (HEAD `287872d7`). Изменения — `CHANGELOG.md`.
+Актуально на 2027-01-01 (HEAD `31e1ead7`). Изменения — `CHANGELOG.md`.
 
-### Order Book Imbalance (OBI) Trading Bot for DMarket Marketplace
+### Bid/Ask Spread Trading Bot for DMarket Marketplace
 
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
-![Strategy](https://img.shields.io/badge/Strategy-OBI%20Demand-44CC11)
-![Version](https://img.shields.io/badge/Version-17.11-purple)
+![Strategy](https://img.shields.io/badge/Strategy-Bid%2FAsk%20Spread-44CC11)
+![Version](https://img.shields.io/badge/Version-16.2-purple)
 
-*Автономная торговая система на основе Order Book Imbalance (OBI) сигналов.*
+*Автономная торговая система: покупает, только если лучшая заявка DMarket выше лучшей витрины на комиссию и маржу.*
 *Статус: исследование, `DRY_RUN`. Прибыльность стратегии не подтверждена, см. [результаты проверки](#результаты-проверки).*
 
 </div>
@@ -33,14 +33,15 @@
 ## О проекте
 
 DMarket Quantitative Engine — это автономный торговый бот для площадки DMarket,
-который отбирает предметы по **Order Book Imbalance (OBI)**: соотношению заявок на покупку и лотов на продажу.
+который покупает предмет, только если лучшая заявка выше лучшей витрины на комиссию и маржу.
+**Order Book Imbalance (OBI)**, соотношение заявок и лотов, покупку не вызывает и не отменяет: его изменение (OFI) лишь поднимает предел цены по Келли.
 
 ### Ключевые особенности
 
 | Особенность | Описание |
 |---|---|
-| **OBI Strategy** | Queue Imbalance (Gould & Bonart 2016); Stoikov Micro-Price (2017) считается, но на решение не влияет |
-| **Demand-Based** | Отбор по спросу: bid_count / ask_count не ниже порога своей цены |
+| **OBI** | Queue Imbalance (Gould & Bonart 2016) и Stoikov Micro-Price (2017) считаются, но на решение о покупке не влияют |
+| **Demand-Based** | Оценка спроса: bid_count / ask_count не ниже порога своей цены. Считается, когда нужного спреда нет, поэтому сама покупки не даёт |
 | **Adaptive Thresholds** | Пороги по ценовым сегментам ($0.50-$20) |
 | **Stop-Loss** | Срабатывает при падении витрины на 5%; цена продажи не ниже убытка 15% после комиссии |
 | **Peak Avoidance** | Штраф к оценке, если цена выше 7-дневной медианы больше чем на 15% |
@@ -65,7 +66,7 @@ DMarket Quantitative Engine — это автономный торговый б�
 
 ### Академическое обоснование
 
-Стратегия основана на **Order Book Imbalance (OBI)** — микроструктурном сигнале,
+Исходная идея стратегии — **Order Book Imbalance (OBI)**, микроструктурный сигнал,
 который на биржах с узким спредом предсказывает следующее движение цены по соотношению
 покупателей и продавцов в стакане. На DMarket эта связь не подтвердилась
 (см. [результаты проверки](#результаты-проверки)).
@@ -81,11 +82,11 @@ DMarket Quantitative Engine — это автономный торговый б�
 ```
 1. Получить агрегированные данные DMarket (bid_count, ask_count, best_bid, best_ask)
 2. Рассчитать Queue Imbalance: Q = bid_count / ask_count
-3. Отсеять Q ниже порога своей цены (таблица ниже)
+3. Сравнить Q с порогом своей цены (таблица ниже): это оценка спроса, покупку она не вызывает и не отменяет
 4. Рассчитать нормированный OBI: obi = (bid_count - ask_count) / (bid_count + ask_count)
-5. Проверить объём, спред и расчётный срок удержания
+5. Для той же оценки проверить объём, спред и расчётный срок удержания
 6. Peak avoidance: снизить оценку на 15% (10% при росте), если цена >15% выше 7-дневной медианы
-7. Проверить прибыль после комиссии: best_bid должен превышать ask на комиссию и маржу
+7. Единственное условие входа — прибыль после комиссии: best_bid должен превышать ask на комиссию и маржу
 8. Купить по цене ask; предмет заблокирован 7 дней (правило DMarket)
 9. После блокировки выставить на витрину; переоценка раз в сутки, стоп-лосс, тейк-профит
 ```
@@ -127,7 +128,8 @@ Max Hold сравнивается с расчётным сроком `(коми�
 - Q почти не связан с ростом цены за 7 дней: ранговая корреляция 0.03.
 - Условие прибыли из шага 7 на данных без P2P-лотов почти не выполняется, поэтому бот не покупает.
   Это защита от убыточных сделок, а не ошибка: пороги не ослаблять без нового бэктеста.
-- Следующая проверка — на данных сборщика 1.3 (витрина без P2P-лотов, сделки, комиссии).
+- Следующая проверка — на данных сборщика 1.3 (витрина без P2P-лотов, сделки, комиссии). Сбор `data-v2` идёт
+  до 2027-02-17 00:00 UTC; потом владелец утверждает критерии, и делается один прогон.
 
 ---
 
@@ -142,8 +144,8 @@ Max Hold сравнивается с расчётным сроком `(коми�
 
 ```bash
 # Клонировать репозиторий
-git clone https://github.com/your-repo/Dmarket_bot-main.git
-cd Dmarket_bot-main
+git clone https://github.com/Dykij/Dmarket_bot.git
+cd Dmarket_bot
 
 # Создать виртуальное окружение
 python -m venv .venv
@@ -177,9 +179,9 @@ ENVIRONMENT=development
 # DRY RUN режим (без реальных сделок)
 DRY_RUN=true python -m src
 
-# Production режим
-DRY_RUN=false python -m src
 ```
+
+Реальную торговлю включает только владелец, по его решению после бэктеста; условия — [docs/deployment.md](docs/deployment.md), раздел «Перед включением реальной торговли».
 
 ---
 
@@ -217,10 +219,10 @@ DRY_RUN=false python -m src
 
 | Параметр | Значение по умолчанию | Описание |
 |----------|----------------------|----------|
-| `DEMAND_STRATEGY_ENABLED` | `True` | Включить OBI стратегию |
-| `DEMAND_MAX_HOLD_DAYS` | `3.0` | Срок, после которого стоп продаёт предмет; короче блокировки |
+| `DEMAND_STRATEGY_ENABLED` | `True` | Считать оценку спроса по OBI; покупку она не вызывает |
+| `DEMAND_MAX_HOLD_DAYS` | `3.0` | Срок, после которого стоп продаёт предмет; только для покупок с меткой `demand`, таких сейчас не бывает |
 | `DEMAND_ADAPTIVE_THRESHOLDS` | `True` | Адаптивные пороги по цене |
-| `MAX_SNIPING_PRICE_USD` | `25.00` | Максимальная цена предмета |
+| `MAX_SNIPING_PRICE_USD` | `25.00` | Максимальная цена предмета, только если переменная задана в окружении; иначе max($5, 10% доступного баланса) |
 | `MIN_SPREAD_PCT` | `6.0` | Минимальный спред, % |
 | `FEE_RATE` | `0.05` | Не используется в решениях |
 | `TARGET_FEE_RATE` | `0.025` | Не используется в решениях |
@@ -251,7 +253,7 @@ src/
 │   └── dmarket_api_client/     # DMarket REST API v2
 ├── core/
 │   └── target_sniping/         # Торговый пайплайн
-│       ├── demand_strategy.py  # OBI стратегия (v17.2)
+│       ├── demand_strategy.py  # Оценка спроса по OBI
 │       ├── filter.py           # Фильтрация кандидатов
 │       ├── position_guard.py   # Stop-loss, take-profit
 │       └── execution.py        # Исполнение сделок
@@ -263,9 +265,9 @@ src/
 ### Пайплайн (один цикл, ~30 секунд)
 
 ```
-Scanner → Aggregated Prices → OBI Filter → Demand Score → Peak Check → Execute
+Scanner → Aggregated Prices → Risk + Kelly → Spread Gate → Profit Check → Execute
    │           │                  │              │             │           │
-   │     bid/ask counts   Q >= порога?    score calc    median check   buy/sell
+   │     best bid/ask      лимиты, просадка  bid > ask   после комиссии  buy/sell
    │           │                  │              │             │           │
    └───────────┴──────────────────┴──────────────┴─────────────┴───────────┘
 ```
@@ -274,7 +276,7 @@ Scanner → Aggregated Prices → OBI Filter → Demand Score → Peak Check →
 
 ## Backtest
 
-Офлайн-бэктест v2 (`backtest/`) запускает логику бота в изолированном процессе без сети и без чтения `.env` (подробнее см. `docs/ARCHITECTURE.md`, раздел «Backtest v2 (offline)»).
+Офлайн-бэктест v2 (`backtest/`) запускает логику бота в изолированном процессе без сети и без чтения `.env` (подробнее см. `docs/ARCHITECTURE.md`, раздел «Backtest v2 (offline)»). До 2027-02-17 00:00 UTC и до утверждения критериев владельцем прогоны запрещены.
 
 Схема «купить заявкой, продать с витрины» на реальных сделках — `backtest/maker_scheme.py`.
 
@@ -288,14 +290,14 @@ Scanner → Aggregated Prices → OBI Filter → Demand Score → Peak Check →
 .venv/bin/python -I -B backtest/run_one.py \
   --snapshots-dir <SNAPSHOTS_DIR> \
   --output-json <OUTPUT_JSON> \
-  --mode {M0,M1,M1-E3,M1-S0} \
+  --mode {M0,M1,M1-E3,M1-S0,M1-ALL,M1-ALLC} \
   --start-balance <START_BALANCE> \
   --min-run-id <MIN_RUN_ID>
 
 # Справка по запуску матрицы 4x2 (M0, M1, M1-E3, M1-S0 x $43/$1000)
 .venv/bin/python -B -m backtest.run_matrix --help
 
-# Запуск матрицы 4x2 (константа замороженного датасета в backtest/run_matrix.py:38 — ed8c5f6d512bb9e59d7dba2b1857efcb286ed994)
+# Запуск матрицы 4x2 (константа замороженного датасета в backtest/matrix_config.py:11 — ed8c5f6d512bb9e59d7dba2b1857efcb286ed994)
 .venv/bin/python -B -m backtest.run_matrix \
   --data-commit <DATA_COMMIT> \
   --expect-tree-hash <EXPECT_TREE_HASH> \
@@ -327,6 +329,6 @@ MIT License — см. [LICENSE](LICENSE) для деталей.
 
 <div align="center">
 
-**DMarket Quantitative Engine v17.2** | Order Book Imbalance Strategy
+**DMarket Quantitative Engine v16.2** | Bid/Ask Spread Strategy
 
 </div>

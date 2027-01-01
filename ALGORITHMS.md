@@ -1,10 +1,10 @@
 # ALGORITHMS.md — Полная документация по алгоритмам DMarket Bot
 
-Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+Актуально на 2027-01-01 (HEAD `31e1ead7`). Изменения — `CHANGELOG.md`.
 
-> **Версия:** v15.9 | **Дата:** 16 июля 2026  
-> **Количество алгоритмов:** 20  
-> **Тесты:** 48/48 algo_pack + 215/215 risk + 1549 total
+> **Описание написано для:** v15.9, 16 июля 2026; сверено с кодом v16.2  
+> **Разделов:** 20; §10, §12, §13 и §14 описывают удалённый код  
+> **Тесты (16 июля 2026):** 48/48 algo_pack + 215/215 risk + 1549 total
 
 ---
 
@@ -38,25 +38,25 @@
 
 ## Обзор
 
-DMarket бот использует **20 количественных алгоритмов** для принятия торговых решений. Каждый алгоритм решает конкретную задачу:
+Покупку решает спред: лучшая заявка выше лучшей витрины на комиссию и маржу (`docs/ARCHITECTURE.md`). Из алгоритмов ниже по умолчанию
+на покупку влияют только §8 и §9 (размер по Келли), §7 меняет порядок кандидатов. Проверки §1–§6, §16–§18 и §20
+выключены: `STRICT_MICROSTRUCTURE_FILTERS=False`.
 
 | Категория | Алгоритмы | Назначение |
 |-----------|-----------|------------|
 | **Детекция ажиотажа** | Hawkes Process | Блокировка покупок при FOMO |
-| **Волатильность** | Bollinger Bands, Dual EWMA, Parkinson | Squeeze detection, regime classification |
-| **Моментум** | DEMA, TEMA, EMA Crossover, MACD | Быстрые кросоверы без лага |
+| **Волатильность** | Bollinger Bands, EWMA, Parkinson | Squeeze detection, regime classification |
+| **Моментум** | DEMA, EMA Crossover, MACD | Быстрые кросоверы без лага |
 | **Режим рынка** | Markov HMM, Hurst Exponent | Trending vs Ranging, regime strength |
 | **Позиционирование** | Bayesian Kelly, Half Kelly | Адаптивный размер позиции |
-| **Оптимизация** | Ternary Search, Binary Search | Оптимальные цены продажи и спреды |
 | **Microstructure** | OBI, VPIN, VWAP, Kyle, Roll | Анализ стакана и потоков |
-| **Скорость** | Sliding Window (Monotone Deque) | O(1) операции |
 
 ---
 
 ## 1. Hawkes Process (v15.9)
 
 ### Что это
-Самовозбуждающийся точечный процесс, моделирующий кластеризацию событий. Каждое событие (появление листинга) временно увеличивает вероятность следующего.
+Самовозбуждающийся точечный процесс, моделирующий кластеризацию событий. Каждое событие (сделка) временно увеличивает вероятность следующего.
 
 ### Формула
 ```
@@ -73,23 +73,17 @@ DMarket бот использует **20 количественных алгор
 ### Где внедрён
 - **Файл:** `src/analysis/algo_pack/hawkes.py`
 - **Пайплайн:** `microstructure_pipeline.py` → шаг 12
-- **Действие:** BLOCK buying при intensity > 3x baseline (frenzy)
+- **Действие:** BLOCK buying при intensity > 3x средней частоты сделок предмета (frenzy)
 
 ### Как работает в боте
 ```python
-# Собираем timestamps из trade records
-timestamps = [tr["timestamp"] for tr in trade_records]
+# Время сделок из trade records
+timestamps = [tr["timestamp"] for tr in trade_records if tr["timestamp"] > 0]
 
-# Оцениваем интенсивность
-hawkes = HawkesEstimator(baseline=0.01, alpha=0.5, beta=0.1)
-for ts in timestamps:
-    hawkes.update(ts)
+# Интенсивность сейчас относительно средней частоты сделок этого предмета
+burst = hawkes_burst_ratio(timestamps, now=clock.now_ts())
 
-# Проверяем активность
-ratio = hawkes.get_intensity_ratio()  # current / baseline
-activity = classify_activity_level(ratio)
-
-if activity == "frenzy":  # ratio > 3.0
+if burst is not None and classify_activity_level(burst) == "frenzy":  # > 3.0
     return None  # Блокируем покупку
 ```
 
@@ -129,7 +123,7 @@ Bandwidth = (Upper - Lower) / MA(N)
 ### Где внедрён
 - **Файл:** `src/analysis/microstructure/volatility.py`
 - **Пайплайн:** `microstructure_pipeline.py` → шаг 13
-- **Ranking:** `ranking.py` → boost/penalize score
+- **Ranking:** `ranking.py` → boost/penalize score; не срабатывает: история цен в ранжирование не передаётся
 - **Действие:** BLOCK buying при %B > 1.0 (overbought)
 
 ### Как работает в боте
@@ -167,7 +161,7 @@ if squeeze == "squeeze" and pctb < 0.3:
 ### Что это
 Улучшенные EMA с уменьшенным лагом:
 - **DEMA** (Double EMA): -50% lag
-- **TEMA** (Triple EMA): -70% lag
+- **TEMA** (Triple EMA): -70% lag; функция удалена в `9bd7f8df` (2026-12-14), вызовов не было
 
 ### Формула
 ```
@@ -262,7 +256,7 @@ H = log(R/S) / log(N)
 ### Где внедрён
 - **Файл:** `src/analysis/algo_pack/regime_detector.py`
 - **Пайплайн:** `microstructure_pipeline.py` → шаг 16 (informational)
-- **Ranking:** boost +8% при H > 0.6, +5% при H < 0.4
+- **Ranking:** boost +8% при H > 0.6, +5% при H < 0.4; не срабатывает: история цен в ранжирование не передаётся
 - **Composite Score:** компонент `hurst` (вес 0.5)
 
 ### Как работает в боте
@@ -278,14 +272,7 @@ elif hurst < 0.4:
 ```
 
 ### Двойная верификация
-Hurst используется вместе с Markov HMM для подтверждения режима:
-```python
-regime, hurst, params = regime_with_hurst(detector, prices, change, vol)
-
-# Если HMM и Hurst disagree — снижаем confidence
-if regime == "trending" and hurst < 0.4:
-    params.kelly_mult *= 0.7  # Conflict!
-```
+**Ранее:** `regime_with_hurst()` сверяла Hurst с Markov-режимом → удалена без замены в `9bd7f8df` (2026-12-14). **Причина:** вызовов не было.
 
 ### Источник
 - Mandelbrot, B. (1972) "Statistical Methodology for Nonperiodic Cycles"
@@ -334,7 +321,7 @@ EMA_t = α × x_t + (1 - α) × EMA_{t-1}
 
 ### Где внедрён
 - **Файл:** `src/analysis/algo_pack/ewma.py`
-- **Kelly:** `adaptive_kelly_fraction()` в `filter.py`
+- **Kelly:** `adaptive_kelly_fraction()` в `buy_decision.py`
 
 ---
 
@@ -347,12 +334,12 @@ EMA_t = α × x_t + (1 - α) × EMA_{t-1}
 ```
 Prior: Beta(2, 2) — слабо информативный
 Posterior: Beta(2 + wins, 2 + losses)
-Conservative: нижняя граница 80% credible interval
+Conservative: нижняя граница 80% credible interval (функция есть, Kelly берёт среднее posterior)
 ```
 
 ### Где внедрён
 - **Файл:** `src/analysis/algo_pack/bayesian_stats.py`
-- **Kelly:** `bayesian_kelly()` в `filter.py`
+- **Kelly:** `BetaDistribution.mean` в `buy_decision.py`
 
 ---
 
@@ -362,8 +349,8 @@ Conservative: нижняя граница 80% credible interval
 Поиск оптимальной скидки продажи через ternary search. Максимизирует expected profit = margin × P(fill).
 
 ### Где внедрён
-- **Файл:** `src/analysis/algo_pack/sell_optimizer.py`
-- **Продажа:** `find_optimal_sell_price()` в `filter_evaluator.py`
+- **Ранее:** `sell_optimizer.py` → удалён без замены в `9bd7f8df` (2026-12-14). **Причина:** мёртвый код.
+- **Сейчас:** цена продажи — `src/core/target_sniping/resale_pricing.py`, без подбора скидки.
 
 ---
 
@@ -374,7 +361,7 @@ Conservative: нижняя граница 80% credible interval
 
 ### Формула
 ```
-trend_strength = LIS_length / window_length
+trend_strength = LIS / (LIS + LDS)   # LDS — длина наибольшей убывающей подпоследовательности
 
 1.0 = идеальный uptrend
 0.5 = random walk
@@ -383,7 +370,7 @@ trend_strength = LIS_length / window_length
 
 ### Где внедрён
 - **Файл:** `src/analysis/algo_pack/trend_strength.py`
-- **Ranking:** boost +10% при ts > 0.6
+- **Ranking:** boost +10% при ts > 0.6; не срабатывает: история цен в ранжирование не передаётся
 
 ---
 
@@ -393,8 +380,7 @@ trend_strength = LIS_length / window_length
 O(1) amortized min/max через монотонный дек. Используется для VWAP, OBI, Volume Profile.
 
 ### Где внедрён
-- **Файл:** `src/analysis/algo_pack/sliding_window.py`
-- **Microstructure:** все оконные операции
+- **Ранее:** `sliding_window.py` → удалён без замены в `9bd7f8df` (2026-12-14). **Причина:** мёртвый код.
 
 ---
 
@@ -419,8 +405,7 @@ O(1) amortized min/max через монотонный дек. Использу�
 - Fast < Slow × 0.7 → CONTRACTING (безопасно)
 
 ### Где внедрён
-- **Файл:** `src/analysis/algo_pack/ewma.py`
-- **Risk:** regime detection
+- **Ранее:** функция в `ewma.py` → удалена без замены в `9bd7f8df` (2026-12-14). **Причина:** мёртвый код.
 
 ---
 
@@ -435,7 +420,7 @@ P_micro = mid_price + c × spread × obi
 ```
 
 ### Где внедрён
-- **Файл:** `src/analysis/microstructure/obi.py`
+- **Файл:** `src/analysis/microstructure/obi.py`; считается в `demand_strategy.py`, на решение о покупке не влияет
 
 ---
 
@@ -446,7 +431,7 @@ P_micro = mid_price + c × spread × obi
 
 ### Где внедрён
 - **Файл:** `src/analysis/microstructure/volume.py`
-- **Фильтр:** блокирует при VPIN > threshold
+- **Фильтр:** блокирует при VPIN > 0.8 (`VPIN_THRESHOLD`); выключен (`VPIN_ENABLED=False`)
 
 ---
 
@@ -484,13 +469,14 @@ Point of Control — цена с максимальным объёмом тор�
 
 ### Где внедрён
 - **Файл:** `src/analysis/microstructure/volatility.py`
+- **Продажа:** `resale_pricing.py` может сдвигать цену к POC сделок за 30 дней; выключено (`VOLUME_PROFILE_ENABLED=False`)
 
 ---
 
 ## 20. Composite Score
 
 ### Что это
-Взвешенная комбинация всех сигналов для ранжирования кандидатов.
+Взвешенная комбинация всех сигналов для отсева кандидатов (ниже 0.2 — отказ). Выключена: `COMPOSITE_SCORE_ENABLED=False`.
 
 ### Компоненты (v15.9)
 | Компонент | Вес | Что измеряет |
@@ -517,6 +503,8 @@ Point of Control — цена с максимальным объёмом тор�
 ---
 
 ## Как алгоритмы совмещаются
+
+Схема v15.9 (июль 2026), историческая запись. Текущий порядок — `docs/ARCHITECTURE.md`, раздел «Filter Pipeline».
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -583,4 +571,4 @@ Point of Control — цена с максимальным объёмом тор�
 
 ---
 
-*Последнее обновление: 16 июля 2026*
+*Последнее обновление: 1 января 2027*

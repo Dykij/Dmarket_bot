@@ -1,3 +1,5 @@
+> **Отчёт на 2026-11-28, не текущее состояние.** Текущее — `docs/ARCHITECTURE.md` и `CHANGELOG.md`.
+
 # MEMORY — DMarket Quantitative Engine (v14.9)
 
 Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.

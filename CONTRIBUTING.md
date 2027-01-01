@@ -1,6 +1,6 @@
-# Contributing to DMarket Quantitative Engine (v14.9)
+# Contributing to DMarket Quantitative Engine (v16.2)
 
-Current as of 2026-11-28 (HEAD `3a1174d`). Changes: `CHANGELOG.md`.
+Current as of 2027-01-01 (HEAD `31e1ead7`). Changes: `CHANGELOG.md`.
 
 First off, thank you for considering contributing to DMarket Quantitative Engine! 🎉
 
@@ -92,12 +92,14 @@ git checkout -b fix/bug-description
 - Update documentation as needed
 - Ensure all tests pass
 
-### Key Modules (v14.9)
+### Key Modules
 
-- `src/reflexion/` — State snapshots and rollback
-- `src/workflow/` — Async pipeline orchestration
-- `src/sandbox/` — Safe shell execution
-- `src/cot_audit/` — Chain-of-thought formatting
+- `src/core/target_sniping/` — Trading loop
+- `src/api/dmarket_api_client/` — DMarket API client
+- `src/risk/` — Risk limits
+- `src/db/` — SQLite storage
+
+What every file does: `AGENTS.md` in each folder.
 
 ### 3. Commit Changes
 
@@ -144,19 +146,19 @@ We use **Ruff** for linting and formatting:
 make lint
 
 # Auto-fix issues
-make lint-fix
+make fix
 
 # Format code
 make format
 
 # Type checking
-make typecheck
+make check-types
 ```
 
 ### Style Rules
 
 1. **Line Length**: Maximum 100 characters
-2. **Imports**: Organized with isort
+2. **Imports**: At the top of the file; no tool sorts them (`ruff` checks `E` and `F` only)
 3. **Type Hints**: Always use type annotations
 4. **Docstrings**: Google style for all public functions
 5. **Async**: Use `async/await` for I/O operations
@@ -186,10 +188,10 @@ async def fetch_market_data(
         >>> print(data["price"])
         10.50
     """
-    async with httpx.AsyncClient() as client:
-        response = await client.get(f"/api/items/{item_id}")
-        response.raise_for_status()
-        return response.json()
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"https://example.com/items/{item_id}") as response:
+            response.raise_for_status()
+            return await response.json()
 ```
 
 ## Testing
@@ -211,34 +213,31 @@ make test
 make test-cov
 
 # Specific module
-make test-module MODULE=arbitrage
+make test-module MODULE=algo_pack
 
 # Fast tests (skip slow ones)
 make test-fast
-
-# Watch mode
-make test-watch
 ```
 
 ### Test Example
 
 ```python
 import pytest
-from src.dmarket.arbitrage_scanner import ArbitrageScanner
+
+from src.utils.units import cents_to_usd, usd_to_cents
 
 
-@pytest.mark.asyncio
-async def test_scan_level_returns_opportunities():
-    """Test that scan_level returns arbitrage opportunities."""
+@pytest.mark.parametrize("cents", [1, 86, 2000])
+def test_cents_survive_conversion(cents):
+    """A price in cents is the same after the conversion to dollars and back."""
     # Arrange
-    scanner = ArbitrageScanner(api_client=mock_api)
+    usd = cents_to_usd(cents)
 
     # Act
-    results = await scanner.scan_level("standard", "csgo")
+    result = usd_to_cents(usd)
 
     # Assert
-    assert len(results) > 0
-    assert results[0]["profit"] > 0
+    assert result == cents
 ```
 
 ## Pull Request Process
@@ -271,9 +270,9 @@ async def test_scan_level_returns_opportunities():
 - [ ] No merge conflicts
 - [ ] Meaningful commit messages
 
-### PR Template
+### PR Description
 
-Our PR template will guide you through providing:
+There is no PR template. Describe:
 
 - Description of changes
 - Type of change (bug fix, feature, etc.)
@@ -335,7 +334,7 @@ make qa
 make clean
 
 # Update dependencies
-make upgrade
+make update-deps
 ```
 
 ### VSCode Setup
@@ -368,7 +367,7 @@ Recommended settings (`.vscode/settings.json`):
 
 ```bash
 # Run with debug mode
-DEBUG=true python -m src
+LOG_LEVEL=DEBUG python -m src
 
 # DRY_RUN mode (no real trades)
 DRY_RUN=true python -m src
@@ -390,4 +389,4 @@ By contributing, you agree that your contributions will be licensed under the sa
 
 
 ---
-🦅 *DMarket Quantitative Engine | v14.9 | June 2026*
+🦅 *DMarket Quantitative Engine | v16.2 | January 2027*

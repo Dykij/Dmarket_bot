@@ -1,34 +1,34 @@
 # DMarket Bot — Strategy Roadmap
 
-Current as of 2026-11-29 (HEAD `fbc8663`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
+Current as of 2027-01-01 (HEAD `31e1ead7`). Current state — `docs/ARCHITECTURE.md` (`Current State`), changes — `CHANGELOG.md`.
 
-> **Tests:** 1912 passed (`DRY_RUN=true`)
+> **Tests:** the count is not kept here; run the full suite from `AGENTS.md` (`DRY_RUN=true`)
 > **Fees:** real fee per title from `customized-fees` (`src/utils/fee_utils.py:118`), 10% outside the list; live read 2026-11-28: `defaultFee` 10%, `reducedFees` 2%.
-> **OBI/OFI 6-week test:** collected 2026-10-08…11-19, stopped 2026-11-21 — no economically significant signal (owner decision).
+> **OBI/OFI 6-week test:** collected 2026-10-08…11-19, stopped 2026-11-21 — no economically significant signal (owner decision). Now collecting `data-v2` (collector 1.3) until 2027-02-17 00:00 UTC; then the owner approves the criteria and one backtest is run.
 
 ---
 
-## Vision (v17.3)
+## Vision
 
-The DMarket bot is a **Demand-Based Trading Engine** that:
+The DMarket bot is a **spread trading engine** that:
 
-1. **Finds** high-demand items via Order Book Imbalance (OBI) and Order Flow Imbalance (OFI)
-2. **Buys** at DMarket ask, sells at DMarket best_bid (via `_current_agg_prices`)
-3. **Falls back** to intra-market spread sniping for liquid items
+1. **Buys** only when best_bid is above best_ask by the sell fee plus the margin
+2. **Pays** the DMarket ask, lists near the best_bid after the 7-day lock, never below cost plus margin
+3. **Scores** demand by Order Book Imbalance (OBI); the score does not start or stop a buy
 4. **Uses only DMarket data** — **Previously:** external oracles (`oracle`, Market.CSGO, Waxpeer, CSFloat, Steam) → removed without replacement in `2b8dcc0` (2026-08-05) / `cb70b75` (2026-11-25).
 5. **Compounds** capital through high-frequency, low-margin volume trading
 6. **Defends** with risk gates: drawdown freeze, Kelly sizing, lock-aware cap, stop-loss/take-profit
 
-The bot operates **only inside DMarket**, using a **dual-signal pipeline**:
-- **OBI DEMAND signal** (primary): normalized OBI + OFI momentum + queue imbalance
-- **SPREAD signal** (secondary): best_bid > best_ask × margin
+The bot operates **only inside DMarket**, with one entry condition:
+- **SPREAD** (required): best_bid > best_ask × (1 + sell fee + margin)
+- **OBI demand score** (not an entry): normalized OBI, queue imbalance; positive OFI raises the Kelly price limit
 
 ---
 
 ## Current Strategy Scope (`src/core/target_sniping/`)
 
 - **Previously:** `oracle` (`oracle_ask`, `ORACLE_TOP_K_VALIDATE`, external CSFloat/Skinport plans) → removed without replacement in `2b8dcc0` (2026-08-05) and `cb70b75`–`36de495` (2026-11-25–2026-11-26).
-- **Current execution:** `SnipingLoop` (`src/core/target_sniping/core.py:49`), buy via `PATCH /exchange/v1/offers-buy` (`src/api/dmarket_api_client/targets.py:80`), resale via `POST /marketplace-api/v2/offers:batchCreate` (`offers.py:78`), `DRY_RUN=True` (`src/config.py:236`), `FEE_RATE=0.05` (`src/config.py:42`).
+- **Current execution:** `SnipingLoop` (`src/core/target_sniping/core.py:50`), buy via `PATCH /exchange/v1/offers-buy` (`src/api/dmarket_api_client/targets.py:27`), resale via `POST /marketplace-api/v2/offers:batchCreate` (`offers.py:78`), `DRY_RUN=True` (`src/config.py:241`), `FEE_RATE=0.05` (`src/config.py:42`) is not used for decisions.
 - **Vault:** `src/utils/vault.py:17` (`Vault` secret storage).
 
 *(Legacy v14.9 projection tables and external-venue plans were superseded by DMarket-only architecture in `docs/ARCHITECTURE.md`.)*
@@ -40,11 +40,11 @@ The bot operates **only inside DMarket**, using a **dual-signal pipeline**:
 - **Trading CS2 skins involves real financial risk**
 - **Value Detection is experimental** — rarity premiums may not materialize
 - **Bot may lose money due to:** market volatility, trade locks, fees, liquidity, API errors, DMarket policy changes
-- **v14.9 mitigations:** Dual-signal pipeline, drawdown freeze (15%), Half Kelly, reserve buffer, lock-aware cap, plus value detection that only trades items with measurable intrinsic premium
-- **Always start with DRY_RUN=true, test ≥48h, then enable live trading**
+- **Mitigations:** Spread gate after the real fee, drawdown freeze (15%), Half Kelly, reserve buffer, lock-aware cap, plus value detection that only trades items with measurable intrinsic premium
+- **Keep DRY_RUN=true: only the owner enables live trading, after the backtest (`docs/deployment.md`)**
 
 
-🦅 *DMarket Value Scanner | v14.9 | June 2026*
+🦅 *DMarket Value Scanner | v16.2 | January 2027*
 
 ---
 

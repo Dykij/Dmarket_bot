@@ -1,8 +1,8 @@
-# SYSTEM_FLOW — DMarket Quantitative Engine (v17.3)
+# SYSTEM_FLOW — DMarket Quantitative Engine (v16.2)
 
-Актуально на 2026-11-28 (HEAD `3a1174d`). Изменения — `CHANGELOG.md`.
+Актуально на 2027-01-01 (HEAD `31e1ead7`). Изменения — `CHANGELOG.md`.
 
-Логическая цепочка работы бота в режиме **v17.3 (30+ algorithms, 30+ filters, DMarket-only)**.
+Логическая цепочка работы бота (только DMarket). Пометка `[off]` — шаг по умолчанию выключен в `src/config.py`.
 
 ---
 
@@ -14,65 +14,65 @@ START CYCLE (run_cycle)
   ├── 1. _stage_prepare
   │      ├── Balance check (effective = total - reserved)
   │      ├── Dynamic max price = max($5 floor, effective × 10%)
-  │      ├── State Reconciliation (every 10 cycles)
+  │      ├── State Reconciliation (every 20 cycles)
   │      └── Cycle counters reset
   │
   ├── 2. _stage_scan
-  │      ├── DMarket aggregated-prices (100 titles)
+  │      ├── DMarket aggregated-prices (40 TRACKED_TITLES + held and found items)
   │      ├── Cheapest listings fetch
   │      └── Secondary scans: float/phase, price-range, low-fee
   │
   ├── 3. _stage_prefetch
-  │      ├── Bulk fee lookup (4 tiers)
+  │      ├── Reduced fee list refresh (customized-fees; other titles cost 10%)
   │      ├── Pump detection scan per title
   │      ├── Sales cache (for CVD/VPIN)
   │      └── Dynamic margin calculation
   │
   ├── 4. _stage_evaluate (parallel, semaphore=10)
   │      ├── Rank candidates by spread
-  │      └── For each candidate: _evaluate_candidate() — 30+ filter stages
+  │      └── For each candidate: _evaluate_candidate():
   │           ├── Pre-validation (title, itemId, price, duplicate, locked)
   │           ├── Bait detection
   │           ├── Budget & balance check
   │           ├── Dynamic price cap (balance-aware)
   │           ├── Risk gate (drawdown freeze, daily loss, pump blacklist)
   │           ├── Kelly sizing (Bayesian + EWMA, Half Kelly 50%)
-  │           ├── Microstructure pipeline (15+ signals):
-  │           │   OBI, OFI, VWAP, CVD, VPIN, adverse selection,
+  │           ├── [off] Microstructure pipeline (STRICT_MICROSTRUCTURE_FILTERS=False):
+  │           │   OBI, queue imbalance, VWAP, CVD, VPIN, adverse selection,
   │           │   vol regime, roll spread, Hawkes, Bollinger, DEMA,
-  │           │   MACD, Hurst, HMM regime, slippage-at-risk, volume profile
-  │           ├── Liquidity gate + crash detection
+  │           │   MACD, Hurst, HMM regime
+  │           ├── Daily spend limit + crash detection (liquidity filter is [off])
   │           ├── Wash trading detection
-  │           ├── Volatility validation + order book depth
-  │           ├── Spread/opportunity gate (DMarket-internal only)
+  │           ├── Volatility validation
+  │           ├── Spread gate: best_bid > best_ask + fee + margin (the only entry condition)
   │           ├── Value detection layers:
   │           │   float premium, dirty BS, filler demand,
   │           │   pattern/phase, sticker value, float-date
   │           ├── Minimum margin check
-  │           ├── Fee evaluation (buy + sell + withdrawal)
+  │           ├── Fee evaluation (sell + withdrawal; the buyer pays no fee)
   │           ├── Saturation check (max same-item holdings)
   │           ├── Lock-aware inventory cap (≤80%)
-  │           └── Composite microstructure score (reject if < 0.2)
+  │           └── [off] Composite microstructure score (reject if < 0.2)
   │
   ├── 5. _stage_execute
   │      ├── Slippage protection (re-verify listing prices, abort if >5%)
   │      ├── Pre-trade risk check (fee-aware)
   │      ├── Inventory cap (cumulative tracking, atomic gate)
   │      ├── PATCH /exchange/v1/offers-buy
-  │      │   └── Idempotency: SHA256(item_id + price_cents)[:16]
+  │      │   └── No idempotency key; a buy_intents row is written first (live only)
   │      └── Response parsing → virtual inventory recording
   │
   └── 6. _stage_postprocess
          ├── Auto-resale
          │   ├── DMarket best_bid pricing (via _current_agg_prices)
          │   ├── Avellaneda-Stoikov reservation price (if enabled)
-         │   ├── VWAP bands + DOM gap-aware pricing
+         │   ├── VWAP bands + DOM gap-aware pricing (if enabled)
          │   └── POST /marketplace-api/v2/offers:batchCreate
-         ├── Repricing unsold offers (every 200 cycles)
+         ├── Repricing unsold offers (every 60 cycles)
          │   └── POST /marketplace-api/v2/offers:batchUpdate
          ├── Telegram notifications
          ├── Telemetry + cycle metrics
-         └── State Reconciliation (periodic)
+         └── Equity update for the drawdown limits
 ```
 
 ---
@@ -80,14 +80,15 @@ START CYCLE (run_cycle)
 ## Signal Pipeline
 
 ```
-OBI DEMAND SIGNAL (primary):
+OBI DEMAND SCORE (does not start a buy):
   normalized_obi = (bid_count - ask_count) / (bid_count + ask_count)
   OFI = OBI_current - OBI_previous (momentum)
   demand_ratio = bid_count / ask_count (queue imbalance)
-  → BUY if demand_ratio > threshold AND OFI > -0.1 AND obi_norm > -0.3
+  → computed only when the spread is missing; such a candidate is then rejected by the spread gate
+  → positive OFI raises the Kelly price limit; OFI < -0.1 halves the score
 
-SPREAD SIGNAL (fallback):
-  best_bid > best_ask × (1 + FEE_RATE + WITHDRAWAL_FEE + MIN_MARGIN)
+SPREAD CONDITION (the only entry):
+  best_bid > best_ask × (1 + sell_fee + WITHDRAWAL_FEE + MIN_MARGIN), sell_fee = get_sell_fee_rate(title, price)
   → Classic intra-market spread arbitrage (pure DMarket-internal)
 ```
 
@@ -126,20 +127,20 @@ BALANCE GATE:
   if item.price > max_price → SKIP
 
 DRAWDOWN GATE:
-  if balance < peak_balance * 0.85 → FREEZE (sell-only mode)
+  if equity (cash + inventory) < peak * 0.95 → soft halt, no buys; < peak * 0.85 → FREEZE (sell-only mode)
 
 KELLY GATE:
   f* = win_rate - (1 - win_rate) / win_loss_ratio
   position_size = capital * 0.50 * f*  (Half Kelly)
-  Adjusted by: GARCH volatility + HMM regime + entropy regime
+  Adjusted by: EWMA volatility of the title, positive OFI
 
-VELOCITY GATE:
+VELOCITY GATE [off]:
   weekly_sales / avg_balance < 0.5 → PAUSE BUYING
 
 LOCK-AWARE CAP:
-  if trade-locked items > 80% of max → SKIP new buys
+  if locked value + price > 80% of effective balance → SKIP new buys
 
-HMM CRISIS GATE:
+HMM CRISIS GATE [off]:
   if regime == CRISIS → HARD BLOCK ALL BUYS
 
 PUMP DETECTOR:
@@ -153,10 +154,10 @@ PUMP DETECTOR:
 | Control | File | Description |
 |---------|------|-------------|
 | Slippage Protection | `execution.py` | Re-verify listing prices; abort if >5% increase |
-| Idempotency Keys | `targets.py` | SHA256(item_id + price_cents)[:16] |
+| Buy Intent | `execution.py` | Live only: a `buy_intents` row is written before the request; idempotency keys do not exist in the API |
 | Inventory Cap | `execution.py` | Cumulative tracking prevents intra-batch overspending |
 | Circuit Breaker | `backoff.py` | 5 consecutive failures → circuit OPEN |
-| Stop-Loss | `position_guard.py` | Auto-sell if price drops below threshold (uses best_bid) |
+| Stop-Loss | `position_guard.py` | Auto-sell when the lowest ask falls 5% below the buy price (after the 7-day lock) |
 | Take-Profit | `position_guard.py` | Auto-sell if price rises above threshold (uses best_bid) |
 
 ---
@@ -169,7 +170,7 @@ PUMP DETECTOR:
 | Sell (batch) | POST | `/marketplace-api/v2/offers:batchCreate` |
 | Reprice (batch) | POST | `/marketplace-api/v2/offers:batchUpdate` |
 | Cancel (batch) | POST | `/marketplace-api/v2/offers:batchDelete` |
-| User offers | GET | `/exchange/v1/user-offers` |
+| User offers | GET | `/marketplace-api/v2/user/offers` |
 | User inventory | GET | `/marketplace-api/v2/user/inventory` |
 | Aggregated prices | POST | `/marketplace-api/v1/aggregated-prices` |
 | Last sales | GET | `/trade-aggregator/v1/last-sales` |
@@ -188,4 +189,4 @@ PUMP DETECTOR:
 
 ---
 
-🦅 *DMarket Quantitative Engine | v17.3 | 2026-08-05*
+🦅 *DMarket Quantitative Engine | v16.2 | 2027-01-01*

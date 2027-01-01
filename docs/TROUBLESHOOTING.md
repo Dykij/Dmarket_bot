@@ -99,6 +99,6 @@ Telegram не принял разметку, и сообщение отправ�
 | `[VELOCITY] …x < 0.5x. Skipping.` | Оборот капитала за неделю ниже `CAPITAL_VELOCITY_MIN` | Проверка выключена с 2026-12-17 (`CAPITAL_VELOCITY_ENABLED=False`); строка появится, только если её включить |
 | `[LOCK-CAP] …` (уровень debug) | Под trade-lock больше `LOCK_AWARE_LIQUID_FRACTION` капитала | Ждать снятия lock |
 
-Максимальная цена покупки: `max(MAX_SNIPING_PRICE_FLOOR, баланс × MAX_SNIPING_PRICE_BALANCE_FRACTION)` = `max($5, 10% баланса)`; если в окружении задан `MAX_SNIPING_PRICE_USD`, используется он; в любом случае не больше доступного баланса (`src/core/target_sniping/cycle_orchestrator.py:118-125`).
+Максимальная цена покупки: `max(MAX_SNIPING_PRICE_FLOOR, баланс × MAX_SNIPING_PRICE_BALANCE_FRACTION)` = `max($5, 10% баланса)`; если в окружении задан `MAX_SNIPING_PRICE_USD`, используется он; в любом случае не больше доступного баланса (`src/core/target_sniping/cycle_orchestrator.py:130-137`).
 
 Пороги меняются только после полного бэктеста (`AGENTS.md`).

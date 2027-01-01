@@ -9,7 +9,7 @@ We release patches for security vulnerabilities. Which versions are eligible for
 | Version | Supported          |
 | ------- | ------------------ |
 | Current (`HEAD`) | :white_check_mark: |
-| Legacy (`< 18.x`) | :x:              |
+| Older commits | :x:              |
 
 ## Reporting a Vulnerability
 
@@ -17,7 +17,7 @@ We release patches for security vulnerabilities. Which versions are eligible for
 
 Instead, please report them via GitHub Security Advisories:
 
-1. Go to the [Security tab](https://github.com/Dykij/DMarket-Telegram-Bot/security/advisories)
+1. Go to the [Security tab](https://github.com/Dykij/Dmarket_bot/security/advisories)
 2. Click "Report a vulnerability"
 3. Fill out the form with as much detail as possible
 
@@ -61,7 +61,7 @@ Please include the following information in your report:
 3. **Bot Token**
    - Keep your Telegram bot token secret
    - Regenerate token if compromised
-   - Use webhook mode with HTTPS in production
+   - Run one process per token: the panel works by polling only, a second copy causes a conflict
 
 4. **Dependencies**
    - Keep dependencies up to date
@@ -84,7 +84,7 @@ Please include the following information in your report:
    - Use `semgrep` and `SecurityAuditor` (`src/risk/security_auditor.py:5`)
    - Never hardcode credentials
    - Use encryption / vault (`src/utils/vault.py:17`) and `0o600` DB permissions (`src/db/price_history/core.py:104-105`)
-   - Keep `DRY_RUN=True` by default (`src/config.py:236`)
+   - Keep `DRY_RUN=True` by default (`src/config.py:241`)
 
 4. **Rate Limiting**
    - Implement rate limiting for all external APIs
@@ -102,7 +102,7 @@ This project includes:
 - ✅ Secrets detection (pre-commit hooks)
 - ✅ DRY_RUN mode for testing
 - ✅ Circuit breaker for API protection
-- ✅ Sentry error monitoring
+- ✅ Error reports to Telegram (`src/risk/error_reporter.py`)
 
 ## Disclosure Policy
 

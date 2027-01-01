@@ -1,3 +1,5 @@
+> **Отчёт на 2026-11-29, не текущее состояние.** Текущая схема — `docs/DATABASE.md`.
+
 # Анализ базы данных — DMarket Bot
 
 Актуально на 2026-11-29 (HEAD `fbc8663`). Текущее состояние — `docs/ARCHITECTURE.md` (`Current State`), изменения — `CHANGELOG.md`.
