@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - 2026-11-28
 
+### 2027-01-01 — Docs: the signature and the date of SECURITY.md (docs-audit-5) (`0a2d9654`)
+- **Before:** `SECURITY.md` ended with the same signature twice, "v14.9 | June 2026", and with "Last Updated: December 28, 2025". The bot is v16.2 (`src/config.py:150`). The audit of the documents (docs-audit, entry below) missed it.
+- **After:** one signature, "v16.2 | January 2027", and "Last Updated: January 1, 2027".
+- **How:** only `SECURITY.md` is changed. The lines were found by a new local script, `check_docs.py`: it compares the file names, the `file:line` references, the settings with their defaults and the version of the bot in the 18 current documents with the code. The script is in `.claude/`, which is not in git.
+- **Addition to the entry below:** `9021f4bb` also contains two lines that were corrected after the report of the audit had been checked. `docs/CS2_FINANCIAL_INSTRUMENTS.md:252`: the multipliers of the `opportunity` events are 1.2-1.5 in the calendar, so they raise the required margin too; the report said "below 1". `docs/ARCHITECTURE.md:282`: besides the entry condition, the spread has to be at least 1.3 of the fee (`src/core/target_sniping/validations.py:376`).
+- **Why:** owner's task, part 5 of the audit of the infrastructure, Proceed-docs-audit-5, 2027-01-01.
+- **Verification:** `check_docs.py` on the 18 documents: WRONG=2 before, these two signatures only, WRONG=0 after. The code, the tests and the settings are not changed and no test reads the file, so the test suite was not run.
+- **Known limitations:** the 48 historical documents were not compared with the code. The script does not check the meaning of a text.
+
 ### 2027-01-01 — Docs: the documents describe the bot as the code works today (docs-audit) (`9021f4bb`)
 - **Before:** `README.md`, `ALGORITHMS.md`, `SYSTEM_FLOW.md`, `docs/ARCHITECTURE.md` and `docs/STRATEGY_ROADMAP.md` called Order Book Imbalance (OBI) the signal that starts a buy, and showed checks that are switched off as working. `REAL_MODE_GUIDE.md` had a check by a real `PATCH` buy, the command `gh secret set DRY_RUN` and a schedule with real deals from the third week. The documents named different versions of the bot, removed modules, `make` targets that do not exist and the wrong address of the repository. `docs/README.md` and `docs/SECURITY.md` pointed to the old description of the database. Five old reports had no mark that they are old.
 - **After:** the documents say that a buy has one entry condition: the best bid is above the best ask by the sell fee plus the margin. OBI neither starts nor stops a buy; positive OFI only raises the Kelly price limit. Steps that are off by default are marked as off. Real trading is enabled only by the owner, after the collection of `data-v2` (until 2027-02-17 00:00 UTC), the approval of the criteria and one backtest. The five old reports begin with a line with their date.
